@@ -26,6 +26,7 @@ static class InventoryChecks {
     public static void Run(Model model,Action<bool,string> expect){
         using(var scene=Scene())
         using(var lens=new Lens(false,true)){
+            lens.TestBuild.Hybrid=true;
             Game.Fixture=scene;Game.Pointer=new Point(2138,394);
             Game.Shots=0;
             Game.ShiftDown=false;Game.AltDown=false;Game.OtherKey=false;
@@ -61,10 +62,18 @@ static class InventoryChecks {
             expect(Game.Shots==4 && build.NeedsCheck(chest) && build.Saved(chest)==null &&
                 lens.TestItem.Changes.Length==0 && lens.TestItem.Focus.Contains("Gear changed"),"hide old stats until inspection");
             expect(!build.IsTracked(chest) && build.Inventory.Reminder().Contains("body armour"),"pending slot is named and no longer confirmed");
+            Func<Build,string> helmet=profile=>{
+                var life=model.Read(new[]{"Stone Guard","Ancestral Tiara","Evasion Rating: 121","+90 to maximum Life","+22 to Intelligence"},profile);
+                var shield=model.Read(new[]{"Frost Ward","Ancestral Tiara","Energy Shield: 212","+22 to Intelligence"},profile);
+                return Comparison.Match(life,shield,true,false,profile,Rectangle.Empty).Checklist.Pick.Action;
+            };
+            expect(helmet(before)=="Use candidate for Hybrid" && helmet(build)=="Keep equipped before Hybrid",
+                "a changed chest no longer supports a Hybrid helmet recommendation");
             expect(before.Saved(chest)==original && !before.NeedsCheck(chest),"inventory snapshot is independent");
             Game.Pointer=new Point(2138,394);
             begin();finish();
             expect(Game.Shots==5 && !build.NeedsCheck(chest) && build.Saved(chest)!=null,"Alt on replaced gear restores the reference");
+            expect(helmet(build)==helmet(before),"reinspection restores the pairing");
             lens.TestTracking(false);
             begin();finish();
             expect(Game.Shots==6 && lens.Showing && build.Saved(chest)==null,"disabled tracking still inspects with Alt");
