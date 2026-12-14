@@ -21,6 +21,7 @@ static class Game {
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr mode);
 #if TEST
     public static bool Mock;
+    public static int Shots;
     public static Bitmap Fixture;
     public static Point Pointer;
 #endif
@@ -55,7 +56,7 @@ static class Game {
     }
     public static Bitmap Take(Rectangle r){
 #if TEST
-        if(Mock)return Fixture.Clone(r,PixelFormat.Format32bppArgb);
+        if(Mock){Shots++;return Fixture.Clone(r,PixelFormat.Format32bppArgb);}
 #endif
         var b=new Bitmap(r.Width,r.Height,PixelFormat.Format32bppArgb);
         try{using(var g=Graphics.FromImage(b)) g.CopyFromScreen(r.Location,Point.Empty,r.Size);}

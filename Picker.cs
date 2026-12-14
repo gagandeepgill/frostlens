@@ -65,7 +65,7 @@ class Picker:Form {
         Caption("Your build",24,39,25,ink);
         Caption("Inspect an item",375,39,25,ink);
         list.Items.AddRange(profiles.All.ToArray());list.Items.Add("+  New custom build");
-        if(last!=null)slots.Items.Add("Last hover   ·   "+last.Name);
+        if(last!=null)slots.Items.Add("Last check   ·   "+last.Name);
         foreach(var n in Examples.Names)slots.Items.Add("Example   ·   "+n);
         SelectBox(list,"Build",24,320);SelectBox(slots,"Preview gear",375,501);
         slots.SelectedIndex=0;
@@ -77,7 +77,7 @@ class Picker:Form {
         Add(heading,0,87,320,24,preset);
         comparison.BackColor=BackColor;comparison.ForeColor=ink;comparison.BorderStyle=BorderStyle.None;
         comparison.Font=new Font("Cambria",16,GraphicsUnit.Pixel);comparison.IntegralHeight=false;
-        comparison.AccessibleName="Saved item to hovered item";Add(comparison,0,112,319,71,preset);
+        comparison.AccessibleName="Saved item to checked item";Add(comparison,0,112,319,71,preset);
         Add(ring1,0,186,155,33,preset);Add(ring2,162,186,155,33,preset);
         ring1.Text="Ring 1";ring2.Text="Ring 2";
         ring1.Click+=(s,e)=>SelectRing(1);
@@ -157,7 +157,7 @@ class Picker:Form {
                 saved!=null?"This session   ·   "+saved.Name+Environment.NewLine+saved.Summary:
                 value!=null?"Use this "+slot+" as your reference? Check the numbers before saving.":
                 index<0?"No clear values for this "+slot+". Check the item in game.":
-                "Hover your equipped "+slot+" in game, then reopen the guide to compare it.";
+                "Press Ctrl+F8 over your "+slot+" in game, then reopen the guide to compare it.";
             apply.Text=clearing || pending!=null || switchRing?"Apply changes":"Use this build";
             if(clearing || pending!=null){
                 // Preview the choice without mutating the active profile on Cancel.
@@ -165,13 +165,13 @@ class Picker:Form {
                 i=Examples.Regrade(i,draft);
                 if(pending!=null){
                     i.Focus=pending.Summary+"   ·   Ready to save";
-                    i.Why="Apply, then hover another item of the same type.";
+                    i.Why="Apply, then check another item of the same type.";
                 }
             }
         }
         comparison.Visible=i.Changes.Length!=0;
         advice.Visible=i.Changes.Length==0;
-        heading.Text=i.Changes.Length==0?"YOUR NEXT STEP":"SAVED   →   HOVERED";
+        heading.Text=i.Changes.Length==0?"YOUR NEXT STEP":"SAVED   →   CHECKED";
         comparison.Items.Clear();
         comparison.Items.AddRange(i.Changes);
         preview.Render(i,b,index<0);

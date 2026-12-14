@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 class Build {
     public string Name, Want="", Avoid="", Gear="";
     public bool Crit, Hybrid, Custom, Mid;
-    readonly Dictionary<string,Reference> references=new Dictionary<string,Reference>();
+    Dictionary<string,Reference> references=new Dictionary<string,Reference>();
     public int Ring=1;
     string Key(string slot){return slot=="rings" && Ring==2?"rings2":slot;}
     public Build ForRing(int n){
@@ -22,6 +22,14 @@ class Build {
         return references.TryGetValue(Key(slot),out value)?value:null;
     }
     public void Remember(Reference r){references[Key(r.Slot)]=r;}
+    public void ReplaceGear(IEnumerable<Reference> pieces,Reference first,Reference second){
+        var next=pieces.ToDictionary(r=>r.Slot);
+        if(first!=null)next["rings"]=first;
+        if(second!=null)next["rings2"]=second;
+        references=next;
+        if(first==null && second!=null)Ring=2;
+        else if(second==null)Ring=1;
+    }
     public void Forget(string slot){references.Remove(Key(slot));}
     public Build(string name){Name=name;}
     public static List<Build> Defaults(){

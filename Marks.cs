@@ -159,6 +159,7 @@ class Marks : Glass {
     }
 }
 
+#if TEST
 // Recheck visible text and the spaces around it without running OCR over the tint.
 sealed class HoverStamp {
     public readonly Rectangle Card;
@@ -203,10 +204,5 @@ sealed class HoverStamp {
         }
         return true;
     }
-    public bool Stable(){
-        Point p=Game.Mouse;
-        int radius=Math.Max(22,Card.Width/13);
-        var cursor=new Rectangle(p.X-Card.X-radius,p.Y-Card.Y-radius,radius*2,radius*2);
-        using(var shot=Game.Take(Card))return Matches(shot,cursor);
-    }
 }
+#endif

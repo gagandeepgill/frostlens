@@ -2,7 +2,7 @@
 
 ## Getting started with Ice Shot
 
-Hover an identified item. Read the short check by the tooltip first. Diamonds identify useful stats. Three matching stats can still have small values, so check the numbers before swapping. If the area around an item is busy, open the snowflake in the tray to see the same advice on the last item.
+Hover an identified item and press **Ctrl+F8** once. Read the short check by the tooltip first. Diamonds identify useful stats. Three matching stats can still have small values, so check the numbers before swapping. If the area around an item is busy, open the snowflake in the tray to see the same advice on the last item.
 
 - During the campaign, follow [Fubgun’s leveling guide](https://mobalytics.gg/poe-2/builds/ice-shot-deadeye-leveling-guide). Look for movement speed on boots and added attack damage on rings and gloves.
 - At your first maps, use Early. If you keep dying, compare life, evasion and elemental resistances before chasing more damage.
@@ -10,10 +10,20 @@ Hover an identified item. Read the short check by the tooltip first. Diamonds id
 
 ## Compare your gear
 
-1. Hover a piece you're wearing. Click the snowflake in the Windows tray to open the gear guide.
-2. Check the name and numbers under Last hover. For rings, choose **Ring 1** or **Ring 2**. Select **Use as my …** and **Apply changes**. The active ring is the one future hovers compare against. You can switch rings without overwriting either one.
-3. Hover another item of the same type. The arrow goes from saved to hovered. For example, 20% → 30% means ten percentage points more movement speed. The guide lists the shared stats, with changed values first.
-4. After a swap, repeat the first two steps. To remove a reference, select the gear type, choose **Clear**, then apply. **Undo** reverts a pending edit. **Cancel** exits without applying it.
+### Load your equipped gear together
+
+1. In [Path of Building Community for PoE 2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), import your character’s **items**. Selecting a character list alone won’t work.
+2. Right-click the FrostLens snowflake. Choose **Import equipped gear from PoB 2…** and select `poe_api_response.json` in Path of Building’s working folder. [PoB’s downloader](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dev/src/Classes/PoEAPI.lua) writes the latest response there when it has write access. Another request may replace it. Keep that file private.
+3. Verify the character, league, active build and matched positions before choosing **Yes**. This replaces the current build’s references for this session and clears unmatched positions. Choose **No** to keep your existing set. The import uses weapon set 1, even if you’re playing with another set.
+4. Hover a candidate and press **Ctrl+F8**. The arrow goes from equipped to candidate. For boots, 20% → 30% means ten percentage points more movement speed. Click the snowflake for the full list of shared stats. Select Ring 1 or Ring 2 when comparing rings.
+
+This is a snapshot. Repeat the import after swapping gear or restarting FrostLens. No login or API key goes into FrostLens. If the file is missing, the base is unknown, or the values can’t be read, you can still set an individual reference.
+
+### Set or clear one reference
+
+1. Press **Ctrl+F8** over an equipped item. Open the snowflake and check the name and values under Last check.
+2. For rings, choose **Ring 1** or **Ring 2**. Select **Use as my …** and **Apply changes**.
+3. To remove a reference, select the gear type, choose **Clear**, then apply. **Undo** reverts a pending edit. **Cancel** exits without applying it.
 
 Each built-in Ice Shot profile can remember a bow, quiver, helmet, body armour, gloves, boots, belt, amulet and two rings. These references last until you close FrostLens. FrostLens can't see what you equip. You choose the references. Examples cannot replace real items.
 
@@ -21,15 +31,15 @@ Compare only the numbers shown. FrostLens keeps physical and elemental bow damag
 
 ## Setup
 
-Run FrostLens.exe on Windows with English OCR installed. Use the English PoE 2 client in windowed or borderless mode. Hover an identified item. You can move within its inventory box or across a visible tooltip. FrostLens follows the tooltip until PoE 2 hides or changes it, or loses focus.
+Run FrostLens.exe on Windows with English OCR installed. Use the English PoE 2 client in windowed or borderless mode. Hold the pointer still over a visible tooltip and press Ctrl+F8. Highlights clear after eight seconds, more than six pixels of movement or loss of focus. If the tooltip changes without moving the cursor, the old marks can remain until timeout. Press again for a fresh check.
 
 The legend fits under the name on the left. A current Greatbow estimate can appear on the right. Each side shrinks independently to fit clear space. Crowded tooltips use an external bar above or below the item. Narrow bars wrap the legend into two rows. If there’s no clear space, FrostLens skips that label and keeps the stat colors. Green means damage, blue defense, purple high priority for this build and yellow situational. Original means no tint. Diamonds mark targets for the selected gear slot. Verify actual rolls, resistance caps and skill requirements before switching items.
 
-Click the snowflake in the Windows system tray, or run FrostLens.exe again, to switch builds. The picker can rescore the last hover. Right-click the snowflake to hide the color legend, show the detailed side panel, pause or exit. The build is saved under %LOCALAPPDATA%/FrostLens/profiles.tsv. Display toggles last for the session.
+Click the snowflake in the Windows system tray, or run FrostLens.exe again, to switch builds. The picker can rescore the last checked item. Right-click the snowflake to hide the color legend, show the detailed side panel, pause or exit. The build is saved under %LOCALAPPDATA%/FrostLens/profiles.tsv. Display toggles last for the session.
 
 ## How it works
 
-The external click-through window tints blue, pale cyan and muted gold pixels in recognized stat rows. PoE 2 still renders the original letters. The legend and hint use Cambria. The app samples visible screen pixels locally when the game is active. It sends no game input and uses no clipboard, process memory, saved screenshots or network service. It does not modify game files or expose hidden Alt data or market prices.
+The external click-through window tints blue, pale cyan and muted gold pixels in recognized stat rows. PoE 2 still renders the original letters. The legend and hint use Cambria. A Ctrl+F8 press reads one local screen crop while the game is active. The timer checks window focus, position and expiry without capturing pixels. It sends no game input and uses no clipboard, process memory, saved screenshots or network service. It does not modify game files or expose hidden Alt data or market prices.
 
 Windows OCR can miss modifiers or read numbers incorrectly. Overlapping cards, tinted displays, very small text and unusual layouts may affect recognition. Tier labels in details are estimates from value ranges. Use the game's advanced display to confirm.
 
@@ -51,11 +61,17 @@ From Git Bash on x64 Windows with .NET Framework 4.8 and the Windows 10 SDK inst
     ./bin/Check.exe picker
     ./bin/Check.exe guide-stage
 
-Run Check.exe motion with the normal app closed to observe how long each highlight stays visible as you move. The test tracks movement distance and highlight changes for up to three minutes. It sends no input and saves no screenshots.
+Use the background command for generated equipment, OCR and detached picker checks. The other stages open native test windows. No test requires PoE 2.
 
-The stage and picker tests use a generated card and a separate test profile. The optional Check.exe live test cycles the four built-in presets on a stationary game hover for up to 45 seconds. Exit the normal app before that test. The test prints counts of matching screen pixels. No image is saved.
+## Equipment import and screen reads, December 14, 2026
 
-## Checks on December 14, 2026
+[GGG’s developer rules](https://www.pathofexile.com/developer/docs) limit screen and clipboard reads to one per manual keypress. Earlier builds repeatedly captured the screen on hover. Keep those builds closed. The old live test modes have also been removed. The [character endpoint](https://www.pathofexile.com/developer/docs/reference#account-characters) requires account:characters. FrostLens makes no API calls and only reads a selected JSON file. [GGG’s terms](https://www.pathofexile.com/legal/terms-of-use-and-privacy-policy) restrict reverse engineering. The app never inspects the game installation.
+
+The old timer failed the zero-capture test before a keypress. Check.MotionChecks counts reads on synthetic frames, including focus loss during OCR, overlapping presses, movement, timeout and a missing tooltip. Check.EquipmentChecks exercises all ten positions across four presets, including separate rings, partial replacement, linked keywords and malformed input. No real export, physical shortcut or native dialog has been verified for this change.
+
+## Earlier checks on December 14, 2026
+
+These notes describe older builds. The continuous hover tests below are historical.
 
 1. Correctness. The picker originally colored added cold damage but omitted it from the target count. Stripping digits leaves the word “to” between the two damage values. Targets.cs now accepts that form on quivers, gloves, rings and bows. Check.cs reproduces the original failure and checks the corrected quiver and bow counts.
 2. Regressions. A click on the native test legend reached the underlying test form. Coverage includes cursor and edge fallbacks, ambiguous rows, unchanged original colors, loss of a stable tooltip and recovery from a corrupt profile without overwriting it.
@@ -102,7 +118,5 @@ Check.GuidePickerChecks covers confirming, undoing, canceling and clearing a ref
 ## All-slot checks, Dec 14
 
 The original reference reader rejected the quiver fixture. Check.SlotChecks now covers every supported gear type with each of the four built-in profiles. It also exercises individual ring replacement, mixed damage types, duplicate lines, missing values and total defenses. The background suite passed 539 checks. BackgroundPickerChecks uses detached controls and verifies that the picker never creates a desktop window. It doesn't exercise window activation or visual alignment.
-
-Launch FrostLens.exe once with `--check-hover` and redirected standard output for a ten-minute local status trace. It reports foreground changes, slot types, row counts, visibility, eligibility, shared stat counts and stable rechecks. It doesn't save item names or screenshots. A duplicate launch with this flag exits without opening the picker.
 
 The 2560 × 1369 PoE 2 session showed stable overlays on gloves, body armour, a helmet, a quiver, boots and a belt. The overlay hid when the game lost focus. No shared comparison was recorded in that session. The numeric comparisons, including rings, were verified using fixtures.
