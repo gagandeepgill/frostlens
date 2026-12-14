@@ -1,5 +1,7 @@
 # FrostLens
 
+[Explore four beginner comparison mockups](concepts/README.md). The separate preview compares example items. The live app highlights stats that fit the build and cannot tell what you currently wear.
+
 Run FrostLens.exe on Windows with English OCR installed. Use the English PoE 2 client in windowed or borderless mode. Hover an identified item. You can move within its inventory box or across a visible tooltip. FrostLens follows the tooltip until PoE 2 hides or changes it, or loses focus.
 
 The horizontal legend sits above the detected title. If it would cross the window edge or pointer, it replaces the bottom hint when space permits. Green means damage, blue defense, purple high priority for this build and yellow situational. Original means no tint. Diamonds mark targets for the selected gear slot. A fit counts types of stats, not their strength. Verify actual rolls, resistance caps and skill requirements before switching items.
