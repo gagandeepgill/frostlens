@@ -14,7 +14,7 @@ class Stat {
     public System.Drawing.Rectangle Box;
 }
 class Item {
-    public string Name, Slot, Base, Summary, Focus;
+    public string Name, Slot, Base, Summary, Focus, Why, Comparison;
     public string State;
     public int Matched,TitleTop;
     public System.Drawing.Rectangle TitleBox,BaseBox;

@@ -9,6 +9,13 @@ using System.Text.RegularExpressions;
 class Build {
     public string Name, Want="", Avoid="", Gear="";
     public bool Crit, Hybrid, Custom, Mid;
+    readonly Dictionary<string,Reference> references=new Dictionary<string,Reference>();
+    public Reference Saved(string slot){
+        Reference value;
+        return references.TryGetValue(slot,out value)?value:null;
+    }
+    public void Remember(Reference r){references[r.Slot]=r;}
+    public void Forget(string slot){references.Remove(slot);}
     public Build(string name){Name=name;}
     public static List<Build> Defaults(){
         return new List<Build>{

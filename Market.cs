@@ -10,8 +10,11 @@ static class Market {
     public static readonly DateTime Checked=new DateTime(2026,12,14,13,25,0,DateTimeKind.Local);
     static string Key(string s){return Regex.Replace(s.ToLowerInvariant(),"[^a-z0-9]","");}
     public static double PhysicalDps(Item item){
-        var m=Regex.Match(item.Summary,@"Physical Damage\s*:?\s*(\d+)\s*[-–]\s*(\d+)",RegexOptions.IgnoreCase);
-        var speed=Regex.Match(item.Summary,@"Attacks Per Second\s*:?\s*(\d+[.,]\d+)",RegexOptions.IgnoreCase);
+        var physical=item.Properties.Where(s=>s.StartsWith("Physical Damage",StringComparison.OrdinalIgnoreCase)).ToArray();
+        var rates=item.Properties.Where(s=>s.StartsWith("Attacks Per Second",StringComparison.OrdinalIgnoreCase)).ToArray();
+        if(physical.Length!=1 || rates.Length!=1)return 0;
+        var m=Regex.Match(physical[0],@"^Physical Damage\s*:?\s*(\d{1,4})\s*[-–]\s*(\d{1,4})$",RegexOptions.IgnoreCase);
+        var speed=Regex.Match(rates[0],@"^Attacks Per Second\s*:?\s*(\d[.,]\d{1,2})$",RegexOptions.IgnoreCase);
         double a,b,aps;
         if(!m.Success || !speed.Success || !double.TryParse(m.Groups[1].Value,out a) ||
             !double.TryParse(m.Groups[2].Value,out b) ||
@@ -36,6 +39,9 @@ static class Market {
         string label=dps.ToString("0",CultureInfo.InvariantCulture)+" pDPS";
         if(now<Checked.Date||now>Checked.AddHours(24))return label+"   ·   Recheck Greatbow asks in tray";
         current=true;
-        return label+"   ·   Est. "+Range+" div   ·   "+DateLabel;
+        return label+"   ·   "+AskingPrice;
+    }
+    public static string AskingPrice {
+        get{return "Est. "+Range+" div   ·   "+DateLabel;}
     }
 }

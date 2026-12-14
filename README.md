@@ -1,10 +1,27 @@
 # FrostLens
 
-[Explore four beginner comparison mockups](concepts/README.md). The separate preview compares example items. The live app highlights stats that fit the build and cannot tell what you currently wear.
+## Getting started with Ice Shot
+
+Hover an identified item. Read the short check by the tooltip first. Diamonds identify useful stats. Three matching stats can still have small values, so check the numbers before swapping. If the area around an item is busy, open the snowflake in the tray to see the same advice on the last item.
+
+- During the campaign, follow [Fubgun’s leveling guide](https://mobalytics.gg/poe-2/builds/ice-shot-deadeye-leveling-guide). Look for movement speed on boots and added attack damage on rings and gloves.
+- At your first maps, use Early. If you keep dying, compare life, evasion and elemental resistances before chasing more damage.
+- Once you survive comfortably, try Midgame for quiver damage and speed. Hybrid is for Ghost Dance. Critical is optional if you invest in critical hits. See [the build guide](https://mobalytics.gg/poe-2/builds/ice-shot-deadeye).
+
+## Compare a bow or boots
+
+1. Hover the item you're wearing. Click the snowflake in the Windows tray.
+2. Check the item name and value under Last hover. Select **Use as my bow** or **Use as my boots**, then **Apply changes**.
+3. Hover another item of that type. The arrow runs from the saved number to the hovered number. For example, 20% → 30% means ten percentage points more movement speed. Check life and resistances before swapping.
+4. After changing gear, save the new item the same way. To remove a reference, select that gear type, choose **Clear**, then apply.
+
+FrostLens compares only physical damage per second on the bow or the movement speed bonus on the boots. Elemental damage, skill levels, arrows and other stats can change which item you prefer. FrostLens can’t detect what you equip. Each built-in profile keeps its own two references in memory until exit. Example items can’t become references. The [comparison mockups](concepts/README.md) show separate experiments with example data.
+
+## Setup
 
 Run FrostLens.exe on Windows with English OCR installed. Use the English PoE 2 client in windowed or borderless mode. Hover an identified item. You can move within its inventory box or across a visible tooltip. FrostLens follows the tooltip until PoE 2 hides or changes it, or loses focus.
 
-The legend fits under the name on the left. A current Greatbow estimate can appear on the right. Each side shrinks independently to fit clear space. Crowded tooltips use an external bar above or below the item. Narrow bars wrap the legend into two rows. If there’s no clear space, FrostLens skips that label and keeps the stat colors. Green means damage, blue defense, purple high priority for this build and yellow situational. Original means no tint. Diamonds mark targets for the selected gear slot. A fit counts types of stats, not their strength. Verify actual rolls, resistance caps and skill requirements before switching items.
+The legend fits under the name on the left. A current Greatbow estimate can appear on the right. Each side shrinks independently to fit clear space. Crowded tooltips use an external bar above or below the item. Narrow bars wrap the legend into two rows. If there’s no clear space, FrostLens skips that label and keeps the stat colors. Green means damage, blue defense, purple high priority for this build and yellow situational. Original means no tint. Diamonds mark targets for the selected gear slot. Verify actual rolls, resistance caps and skill requirements before switching items.
 
 Click the snowflake in the Windows system tray, or run FrostLens.exe again, to switch builds. The picker can rescore the last hover. Right-click the snowflake to hide the color legend, show the detailed side panel, pause or exit. The build is saved under %LOCALAPPDATA%/FrostLens/profiles.tsv. Display toggles last for the session.
 
@@ -29,6 +46,7 @@ From Git Bash on x64 Windows with .NET Framework 4.8 and the Windows 10 SDK inst
     ./bin/Check.exe
     ./bin/Check.exe stage
     ./bin/Check.exe picker
+    ./bin/Check.exe guide-stage
 
 Run Check.exe motion with the normal app closed to observe how long each highlight stays visible as you move. The test tracks movement distance and highlight changes for up to three minutes. It sends no input and saves no screenshots.
 
@@ -70,3 +88,10 @@ On Dec 14, the live motion test held one highlight across 87 samples with up to 
 Detect.Find estimates the capture width from the game height. A dark capture margin alone doesn't tell us how wide the item is. Corners.Find checks for the title border on each side and reserves space around the cursor, all OCR boxes and the first modifier. It also checks pixels for content OCR missed. The external bars use the original screen crop. Bright inventory art can suppress a label. The checks run when a hover is recognized.
 
 Check.CornerChecks covers 720, 900, 1080, 1369, 1440 and 2160 pixel heights. It also uses the ten example item types with short headers and a long line across both corners. The native Skull Wrap test passed a click through the left legend. A saved Dire Bane capture had room for two 166 × 136 pixel panels and still matched the hover detector after compositing. These are fixture and capture checks. The earlier live results above predate this layout.
+
+
+## Gear guide checks, Dec 14
+
+Check.GuideChecks covers four Ice Shot profiles and ten example item types. Boots with 1% movement speed, 1 life and 1% fire resistance used to earn “Strong fit”. They now prompt a speed comparison. A bow with attack speed in the fourth property lost its comparison when the calculation read only the three-line summary. Market.PhysicalDps now checks the complete property list and rejects duplicate or malformed values.
+
+Check.GuidePickerChecks covers confirming, undoing, canceling and clearing a reference. The native guide-stage uses fictional boots and exits without writing a profile. The saved Dire Bane capture read 335 physical damage per second. The 290 comparison value came from an example bow. A busy background can suppress the inline strip. No live game test was performed for the guide change.

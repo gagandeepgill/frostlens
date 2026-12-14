@@ -10,7 +10,12 @@ class Picker:Form {
     readonly ComboBox list=new ComboBox(),slots=new ComboBox();
     readonly TextBox name=new TextBox(),want=new TextBox(),avoid=new TextBox(),gear=new TextBox();
     readonly Label info=new Label(), goals=new Label(), advice=new Label(),descriptor=new Label();
-    readonly Button apply=new Button();
+    readonly Button apply=new Button(),remember=new Button(),forget=new Button();
+    readonly Label reference=new Label();
+    readonly Color brass=PanelView.Gold;
+    Reference pending;
+    bool clearing;
+    string referenceSlot;
     readonly Panel fields=new Panel(),preset=new Panel();
     readonly CardPreview preview=new CardPreview();
     readonly Color ink=PanelView.White,ice=PanelView.Ice;
@@ -19,56 +24,76 @@ class Picker:Form {
         c.SetBounds(x,y,w,h);(parent??this).Controls.Add(c);
     }
     void Caption(string text,int x,int y,float size,Color color,Control parent=null){
-        Add(new Label{Text=text,ForeColor=color,Font=new Font("Segoe UI",size,FontStyle.Bold,GraphicsUnit.Pixel),AutoEllipsis=true},x,y,345,29,parent);
+        Add(new Label{Text=text,ForeColor=color,Font=new Font(size>=20?"Cambria":"Segoe UI",size,FontStyle.Bold,GraphicsUnit.Pixel),AutoEllipsis=true},x,y,327,31,parent);
     }
     void Field(TextBox t,string label,int y){
         Caption(label,0,y,14,ink,fields);
         t.BorderStyle=BorderStyle.FixedSingle;t.MaxLength=90;t.AccessibleName=label;
-        t.BackColor=Color.FromArgb(25,41,57);t.ForeColor=ink;
+        t.BackColor=Color.FromArgb(40,39,36);t.ForeColor=ink;
         Add(t,0,y+23,318,29,fields);
         t.TextChanged+=(s,e)=>RefreshCard();
     }
     void SelectBox(ComboBox c,string label,int x,int width){
         c.DropDownStyle=ComboBoxStyle.DropDownList;c.AccessibleName=label;
         c.FlatStyle=FlatStyle.Flat;c.Font=new Font("Segoe UI",17,FontStyle.Regular,GraphicsUnit.Pixel);
-        c.BackColor=Color.FromArgb(37,53,65);c.ForeColor=ink;
+        c.BackColor=Color.FromArgb(47,44,39);c.ForeColor=ink;
+        c.DrawMode=DrawMode.OwnerDrawFixed;
+        c.ItemHeight=25;
+        c.DrawItem+=(s,e)=>{
+            if(e.Index<0)return;
+            bool focus=(e.State&DrawItemState.Selected)!=0;
+            var fill=focus?Color.FromArgb(68,56,37):c.BackColor;
+            using(var brush=new SolidBrush(fill))e.Graphics.FillRectangle(brush,e.Bounds);
+            TextRenderer.DrawText(e.Graphics,c.GetItemText(c.Items[e.Index]),c.Font,Rectangle.Inflate(e.Bounds,-4,0),
+                focus?brass:ink,TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+        };
         Add(c,x,81,width,32);
     }
     public Picker(Profiles store,Model m,Item latest){
         profiles=store;model=m;last=latest;
-        Text="FrostLens • Switch build";DoubleBuffered=true;
+        Text="FrostLens  •  Gear guide";DoubleBuffered=true;
         StartPosition=FormStartPosition.CenterScreen;MaximizeBox=false;MinimizeBox=false;
         FormBorderStyle=FormBorderStyle.FixedDialog;AutoScaleMode=AutoScaleMode.None;
         Font=new Font("Segoe UI",16,GraphicsUnit.Pixel);
-        BackColor=Color.FromArgb(12,19,25);ForeColor=ink;
+        BackColor=Color.FromArgb(17,18,18);ForeColor=ink;
         ClientSize=new Size(902,614);
-        Caption("FROSTLENS     /     BUILD SETTINGS",24,17,14,ice);
-        Caption("Choose your build",24,43,22,ink);
-        Caption("Preview gear",375,43,22,ink);
+        Caption("F R O S T L E N S      /      G E A R   G U I D E",24,14,12,brass);
+        Caption("Your build",24,39,25,ink);
+        Caption("Inspect an item",375,39,25,ink);
         list.Items.AddRange(profiles.All.ToArray());list.Items.Add("+  New custom build");
         if(last!=null)slots.Items.Add("Last hover   ·   "+last.Name);
         foreach(var n in Examples.Names)slots.Items.Add("Example   ·   "+n);
         SelectBox(list,"Build",24,320);SelectBox(slots,"Preview gear",375,501);
         slots.SelectedIndex=0;
-        info.ForeColor=ice;Add(info,24,125,326,58);
-        Add(preset,24,188,325,287);
-        Caption("Gear priorities",0,0,17,ink,preset);
-        goals.ForeColor=PanelView.Gold;Add(goals,0,34,318,69,preset);
-        advice.ForeColor=ink;Add(advice,0,109,318,106,preset);
-        descriptor.ForeColor=PanelView.Muted;descriptor.Font=new Font("Segoe UI",14,GraphicsUnit.Pixel);Add(descriptor,0,218,318,69,preset);
-        Add(fields,24,187,324,281);
+        info.ForeColor=PanelView.Muted;Add(info,25,121,319,63);
+        Add(preset,24,193,325,337);
+        Caption("WHAT TO LOOK FOR",0,0,13,brass,preset);
+        goals.ForeColor=ink;Add(goals,0,25,322,65,preset);
+        Caption("YOUR NEXT STEP",0,97,13,brass,preset);
+        advice.ForeColor=ink;Add(advice,0,120,322,67,preset);
+        descriptor.ForeColor=PanelView.Muted;descriptor.Font=new Font("Segoe UI",15,GraphicsUnit.Pixel);Add(descriptor,0,185,322,43,preset);
+        reference.ForeColor=ice;reference.Font=new Font("Segoe UI",14,GraphicsUnit.Pixel);
+        Add(reference,0,234,322,57,preset);
+        foreach(var btn in new[]{remember,forget}){
+            btn.FlatStyle=FlatStyle.Flat;btn.FlatAppearance.BorderColor=Color.FromArgb(116,92,58);
+            btn.ForeColor=brass;btn.Font=new Font("Segoe UI",14,FontStyle.Regular,GraphicsUnit.Pixel);
+        }
+        Add(remember,0,294,208,36,preset);Add(forget,216,294,102,36,preset);
+        remember.Click+=(s,e)=>{pending=Reference.Read(last);clearing=false;RefreshCard();};
+        forget.Click+=(s,e)=>{clearing=pending==null && !clearing;pending=null;RefreshCard();};
+        Add(fields,24,187,324,343);
         Field(name,"Profile name",0);name.MaxLength=27;
         Field(want,"Priority stats, separated by commas",68);
         Field(avoid,"Low priority, separated by commas",136);
         Field(gear,"Gear types, or leave blank for any",204);
-        Add(new Label{Text="Diamonds mark targets. Green is damage, blue defense, purple priority and yellow situational. Other stats keep their color.",ForeColor=PanelView.Muted,Font=new Font("Segoe UI",14,GraphicsUnit.Pixel)},24,471,321,65);
+        Add(new Label{Text="Try your rules on an example. Diamonds mark the stats you picked.",ForeColor=PanelView.Muted,Font=new Font("Segoe UI",14,GraphicsUnit.Pixel)},0,281,320,59,fields);
         Add(preview,375,130,501,459);
-        apply.ForeColor=BackColor;apply.BackColor=ice;apply.FlatStyle=FlatStyle.Flat;apply.FlatAppearance.BorderSize=0;
+        apply.ForeColor=BackColor;apply.BackColor=brass;apply.FlatStyle=FlatStyle.Flat;apply.FlatAppearance.BorderSize=0;
         apply.Font=new Font("Segoe UI",16,FontStyle.Bold,GraphicsUnit.Pixel);
         var cancel=new Button{Text="Cancel",FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.Cancel};
         Add(apply,133,546,211,44);Add(cancel,24,546,98,44);CancelButton=cancel;AcceptButton=apply;
         list.SelectedIndexChanged+=(s,e)=>RefreshBuild();
-        slots.SelectedIndexChanged+=(s,e)=>RefreshCard();
+        slots.SelectedIndexChanged+=(s,e)=>{ResetReference();RefreshCard();};
         apply.Click+=(s,e)=>Accept();
         list.SelectedItem=profiles.Selected;
         Shown+=(s,e)=>{Activate();list.Focus();};
@@ -80,11 +105,8 @@ class Picker:Form {
         fields.Visible=edit;preset.Visible=!edit;
         name.Text=edit&&b!=null?b.Name:"";want.Text=edit&&b!=null?b.Want:"";
         avoid.Text=edit&&b!=null?b.Avoid:"";gear.Text=edit&&b!=null?b.Gear:"";
-        info.Text=edit?"Try cast speed or maximum life. Low priority wins ties.":
-            b.Hybrid?"Use an ES helmet, evasion chest and hybrid boots for Ghost Dance.":
-            b.Crit?"Optional crit setup. Choose this after investing in critical hits.":
-            b.Mid?"Non-crit. Improve quiver damage and speed. Keep elemental resists capped.":
-            "Early maps. Prioritize life, evasion and elemental resistances.";
+        ResetReference();
+        info.Text=b==null?"Enter the stats you want. Low priority wins ties.":Guide.Stage(b);
         apply.Text=edit?"Save and use build":"Use this build";
         loading=false;RefreshCard();
     }
@@ -96,10 +118,51 @@ class Picker:Form {
         int index=slots.SelectedIndex-(last==null?0:1);
         var i=index<0?Examples.Regrade(last,b):model.Read(Examples.Items[index],b);
         if(i==null)return;
+        if(!b.Custom){
+            referenceSlot=i.Slot;
+            var saved=b.Saved(i.Slot);
+            var value=index<0?Reference.Read(last):null;
+            bool comparable=i.Slot=="bows" || i.Slot=="boots";
+            string slot=i.Slot=="boots"?"boots":"bow";
+            bool same=value!=null && saved!=null && saved.Name==value.Name && saved.Value==value.Value;
+            remember.Visible=value!=null && pending==null && !clearing && !same;
+            remember.Text="Use as my "+slot;
+            forget.Visible=saved!=null || pending!=null;
+            forget.Text=pending!=null || clearing?"Undo":"Clear";
+            reference.Text=!comparable?"Hover a bow or boots to set up a comparison.":
+                clearing?"Apply to clear the saved "+slot+" for this build.":
+                pending!=null?"Apply to remember "+pending.Name+" for this session. "+pending.Summary:
+                saved!=null?"This session   ·   "+saved.Name+Environment.NewLine+saved.Summary:
+                value!=null?"Wearing this "+(slot=="bow"?"bow":"pair")+"? Confirm the value before saving it for this session.":
+                index<0?"No clear "+(slot=="bow"?"physical damage rate":"movement speed bonus")+". Check the item in game.":
+                "Hover your equipped "+slot+" in game, then reopen the guide to compare it.";
+            apply.Text=clearing || pending!=null?"Apply changes":"Use this build";
+            if(clearing || pending!=null){
+                // Preview the choice without mutating the active profile on Cancel.
+                var draft=new Build(b.Name){Crit=b.Crit,Mid=b.Mid,Hybrid=b.Hybrid};
+                i=Examples.Regrade(i,draft);
+                if(pending!=null){
+                    i.Focus=pending.Summary+"   ·   Ready to save";
+                    i.Why="Apply, then hover another item to compare this stat.";
+                }
+            }
+        }
         preview.Render(i,b,index<0);
-        goals.Text=i.State=="Off build"?"Outside this build’s gear types":string.Join("    /    ",i.Targets.Select(t=>t.Name));
-        advice.Text=i.Focus;
-        descriptor.Text="Fire, cold and lightning    75% each\nChaos resistance    30–50% suggested\nFull Spirit setup    30+ on amulet";
+        goals.Text=i.State=="Off build"?"Outside this build’s gear types":string.Join("   ·   ",i.Targets.Select(t=>t.Name));
+        advice.Text=b.Hybrid?"Keep this setup while you use Ghost Dance. Check your energy shield after a swap.":
+            b.Crit?"Use Midgame if you aren’t building around critical hits yet.":
+            b.Mid?"Try Hybrid if you add Ghost Dance, or Critical if your gear supports critical hits.":
+            "Switch to Midgame when you survive maps comfortably and need more damage.";
+        descriptor.Text="A diamond marks a stat your build wants.";
+    }
+    void ResetReference(){pending=null;clearing=false;referenceSlot=null;}
+    protected override void OnPaint(PaintEventArgs e){
+        base.OnPaint(e);
+        using(var line=new Pen(Color.FromArgb(92,76,52))){
+            e.Graphics.DrawLine(line,359,23,359,589);
+            e.Graphics.DrawLine(line,24,183,342,183);
+            e.Graphics.DrawLine(line,24,534,342,534);
+        }
     }
     void Accept(){
         var b=list.SelectedItem as Build;
@@ -110,6 +173,10 @@ class Picker:Form {
             }
             if(b==null){b=new Build(label){Custom=true};profiles.All.Add(b);}
             b.Name=label;b.Want=needs;b.Avoid=Clean(avoid);b.Gear=Clean(gear);
+        }
+        if(!b.Custom){
+            if(clearing && referenceSlot!=null)b.Forget(referenceSlot);
+            if(pending!=null)b.Remember(pending);
         }
         Choice=b;DialogResult=DialogResult.OK;
     }
