@@ -115,6 +115,13 @@ sealed class Reference {
     }
     IEnumerable<string> Keys(Build b){return Priority(b).Where(numbers.ContainsKey).Distinct();}
     public string Summary {get{var key=Keys(null).First();return key+"  "+numbers[key];}}
+    public bool CanTrackOver(Reference previous){
+        // A checklist can match without a usable number. Also reject an
+        // incomplete reread of an item we already know in more detail.
+        if(Ambiguous || numbers.Count==0)return false;
+        return previous==null || previous.Name!=Name || numbers.Count>=previous.numbers.Count ||
+            numbers.Any(p=>previous.Get(p.Key)!=p.Value);
+    }
     public bool Same(Reference other){
         return other!=null && other.Slot==Slot && Name==other.Name && numbers.Count==other.numbers.Count &&
             numbers.All(p=>other.Get(p.Key)==p.Value);
