@@ -31,7 +31,7 @@ class CardPreview:Control {
     public CardPreview(){DoubleBuffered=true;AccessibleRole=AccessibleRole.StaticText;}
     public void Render(Item gear,Build build,bool last){
         Gear=gear;Profile=build;Last=last;
-        AccessibleName=build.Name+", "+gear.Name+", "+gear.State+". "+gear.Focus+" "+string.Join(", ",gear.Stats.Select(x=>(x.Matches?"Target ":"")+x.Text));
+        AccessibleName=build.Name+", "+gear.Name+", "+gear.State+". "+gear.Focus+". "+gear.Why+" "+string.Join(", ",gear.Stats.Select(x=>(x.Matches?"Target ":"")+x.Text));
         Invalidate();
     }
     protected override void OnPaint(PaintEventArgs e){

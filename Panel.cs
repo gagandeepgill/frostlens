@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 
 class PanelView : Glass {
     static Color C(string s){return ColorTranslator.FromHtml("#"+s);}
-    public static readonly Color Bg=C("10171D"),Muted=C("B1BECA"),Gold=C("FFDB88"),White=C("F4F2E9"),Ice=C("9CD7F2");
+    public static readonly Color Bg=C("131414"),Muted=C("C1BBAF"),Gold=C("E7C382"),White=C("F6EFDE"),Ice=C("A5D4D6");
     public static readonly Color[] colors={C("73F5A6"),C("65D9FF"),C("E2A0FF"),C("FFDA72"),C("F7A7A3"),Muted};
     static string[] labels={"Attack","Defense","Utility","Optional","Low fit","Other"};
     Item item;
@@ -63,30 +63,28 @@ class PanelView : Glass {
         g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         g.SmoothingMode=SmoothingMode.AntiAlias;
         using(var bg=new SolidBrush(Bg))g.FillRectangle(bg,0,0,W,h);
-        using(var grad=new LinearGradientBrush(new Rectangle(1,1,W-2,70),C("1D303B"),Bg,90f))
+        using(var grad=new LinearGradientBrush(new Rectangle(1,1,W-2,70),C("31291F"),Bg,90f))
             g.FillRectangle(grad,1,1,W-2,70);
         using(var border=new Pen(C("716044"))){
             g.DrawRectangle(border,1,1,W-2,h-2);
             g.DrawLine(border,17,BodyStart(v)-1,W-17,BodyStart(v)-1);
         }
         Label(g,b.Name.ToUpperInvariant(),18,12,335,14,Ice,true);
-        Label(g,sample?"SAMPLE":"FROSTLENS",357,12,114,13,Muted,true,true);
-        Label(g,v.Name,17,35,280,24,White,true,false,true);
+        Label(g,sample?"EXAMPLE":"FROSTLENS",350,12,121,13,Muted,true,true);
+        Label(g,v.Name,17,35,269,24,Gold,true,false,true);
         Label(g,v.Name==v.Base?v.Slot.ToUpperInvariant():v.Base,292,42,180,16,Muted,false,true,true);
         if(HasSummary(v))Label(g,v.Summary,18,68,454,16,Muted,false,false,true);
         int y=BodyStart(v)-65;
-        bool off=v.State=="Off build";
-        Color signal=v.State=="Strong fit"?C("8FE3BE"):v.Matched>0?Gold:Muted;
-        Label(g,v.State,18,y,175,20,signal,true);
-        if(!off)Label(g,v.Matched+" of "+v.Targets.Length+" priorities seen",205,y+3,266,16,White,false,true);
-        var missing=v.Targets.Where(t=>!t.Hit).Select(t=>t.Name).ToList();
-        string summary=off?"Outside the selected gear types":missing.Count>0?"Check for   "+string.Join("  ·  ",missing):"All listed priorities found. Compare the rolls.";
-        Label(g,summary,18,y+32,455,16,White);
+        bool off=v.State=="Off build", unclear=v.State=="Check reading";
+        Label(g,v.Focus,18,y,454,20,unclear?Gold:White,true,false,true);
+        string note=off?"Outside the selected gear types":unclear?"One or more values are unclear":
+            v.Matched+" of "+v.Targets.Length+" priorities seen   ·   Check the values before swapping";
+        Label(g,note,18,y+32,455,15,Muted);
         y=BodyStart(v);
         if(!compact){
-            Label(g,"BUILD FIT",18,y+7,82,13,Muted,true);
+            Label(g,"ROLE",18,y+7,82,13,Muted,true);
             Label(g,"MODIFIER",107,y+7,220,13,Muted,true);
-            Label(g,"EST. TIER / RANGE",335,y+7,136,13,Muted,true,true);
+            Label(g,"ROLL RANGE",335,y+7,136,13,Muted,true,true);
             y+=28;
             foreach(var s in v.Stats.Take(12)){
                 int k=(int)s.Kind;
@@ -100,11 +98,11 @@ class PanelView : Glass {
                 Label(g,s.Detail,353,y+8,118,14,Muted,false,true);
                 y+=34;
             }
-            Label(g,v.Stats.Count>12?"More modifiers visible in game":"Estimated from visible rolls   ·   T1 is strongest",18,y+7,455,14,Muted);
+            Label(g,v.Stats.Count>12?"More modifiers visible in game":"Estimated ranges   ·   Tier 1 is the strongest roll",18,y+7,455,14,Muted);
             y+=32;
         }
-        using(var focus=new SolidBrush(C("192830")))g.FillRectangle(focus,1,y+1,W-2,47);
-        Label(g,v.Focus,18,y+13,455,16,Ice,true);
+        using(var focus=new SolidBrush(C("24231F")))g.FillRectangle(focus,1,y+1,W-2,47);
+        Label(g,v.Why,18,y+13,455,16,Gold,false,false,true);
     }
     protected override void OnPaint(PaintEventArgs e){
         if(item==null)return;

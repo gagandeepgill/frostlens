@@ -207,12 +207,116 @@ class Check {
             }
         }
     }
+    static void GuideChecks(Model m){
+        var builds=Build.Defaults();
+        var early=builds[0];
+        var bow=m.Read(new[]{"Dire Bane","Greatbow","Bow","Physical Damage: 177-350","Elemental Damage: 5-10","Critical Hit Chance: 6.50%","Attacks per Second: 1.27","18% increased Physical Damage"},early);
+        var read=Reference.Read(bow);
+        Expect(read!=null && read.Value==335,"attack speed beyond three summary fields");
+        var malformed=Examples.Regrade(bow,early);
+        malformed.Properties[3]="Attacks per Second: 1.2.7";
+        Expect(Reference.Read(malformed)==null,"ambiguous attack speed");
+        malformed.Properties[3]="Attacks per Second: 1,27";
+        Expect(Reference.Read(malformed).Value==335,"decimal comma");
+        malformed.Properties.Add("Attacks Per Second: 1.15");
+        Expect(Reference.Read(malformed)==null,"two attack speeds");
+        var boots=m.Read(Examples.Items[2],early);
+        early.Remember(Reference.Read(boots));
+        early.Remember(read);
+        Expect(early.Saved("boots").Value==30 && early.Saved("bows").Value==335,"two separate references");
+        var slower=m.Read(new[]{"Bound Boots","20% increased Movement Speed","+50 to maximum Life"},early);
+        Expect(slower.Focus.Contains("30% → 20%"),"boots from saved to hovered");
+        var second=m.Read(Examples.Items[5],early);
+        Expect(second.Focus.Contains("335 → 131") && second.Why.Contains("Dire Bane"),"bow reference and direction");
+        Expect(!Examples.Regrade(second,builds[1]).Focus.Contains("→"),"separate profiles");
+        early.Forget("bows");
+        Expect(early.Saved("bows")==null && early.Saved("boots")!=null,"forget one comparison");
+        foreach(string mod in new[]{"20% increased Movement Speed while moving","-20% increased Movement Speed","20% reduced Movement Speed","to maximum Life"}){
+            var item=m.Read(new[]{"Bound Boots",mod,"+50 to maximum Life"},early);
+            Expect(Reference.Read(item)==null && !item.Focus.Contains("→"),"unsafe comparison "+mod);
+        }
+        var blurry=m.Read(new[]{"Bound Boots","20% increased Movement Speed","to maximum Life"},early);
+        Expect(blurry.State=="Check reading" && Reference.Read(blurry)==null && blurry.Focus.Contains("unclear"),"incomplete OCR");
+        var path=System.IO.Path.Combine("bin",Guid.NewGuid().ToString("N")+".tsv");
+        var temp=new Profiles(path);
+        temp.Selected.Remember(read);temp.Save();
+        Expect(new Profiles(path).Selected.Saved("bows")==null,"session references stay out of profiles");
+        System.IO.File.Delete(path);
+        foreach(var b in builds)foreach(var data in Examples.Items){
+            var item=m.Read(data,b);
+            var same=Examples.Regrade(item,b);
+            Expect(!string.IsNullOrEmpty(item.Focus) && !string.IsNullOrEmpty(item.Why) &&
+                same.Focus==item.Focus && same.Why==item.Why && !item.State.Contains("fit") &&
+                !item.Focus.Contains("upgrade"),"guidance across profiles "+b.Name+" "+item.Name);
+        }
+        Expect(m.Read(Examples.Items[3],early).Focus.Contains("reservations"),"Spirit depends on setup");
+        Expect(m.Read(Examples.Items[1],builds[2]).Focus.Contains("energy shield"),"hybrid helmet");
+        Expect(m.Read(Examples.Items[0],builds[1]).Focus.Contains("projectile speed"),"midgame quiver");
+        Expect(m.Read(Examples.Items[0],builds[3]).Focus.Contains("critical"),"critical quiver");
+    }
+    static void GuidePickerChecks(Model model){
+        var profiles=new Profiles(System.IO.Path.Combine("bin",Guid.NewGuid().ToString("N")+".tsv"));
+        var build=profiles.Selected;
+        var boots=model.Read(Examples.Items[2],build);
+        var old=Reference.Read(model.Read(new[]{"Bound Boots","20% increased Movement Speed"},build));
+        build.Remember(old);
+        Func<Picker,string,Button> button=(form,label)=>form.Controls.OfType<Panel>()
+            .SelectMany(p=>p.Controls.OfType<Button>()).SingleOrDefault(b=>b.Visible && b.Text==label);
+        using(var form=new Picker(profiles,model,boots)){
+            form.Show();Application.DoEvents();
+            button(form,"Use as my boots").PerformClick();
+            Expect(form.Controls.OfType<CardPreview>().Single().Gear.Focus.Contains("Ready to save"),"pending is not saved yet");
+            button(form,"Undo").PerformClick();
+            Expect(build.Saved("boots")==old && button(form,"Clear")!=null,"undo retains previous boots");
+            button(form,"Use as my boots").PerformClick();
+            form.CancelButton.PerformClick();
+            Expect(build.Saved("boots")==old,"cancel keeps session reference");
+        }
+        using(var form=new Picker(profiles,model,boots)){
+            form.Show();Application.DoEvents();
+            button(form,"Use as my boots").PerformClick();
+            form.AcceptButton.PerformClick();
+            Expect(build.Saved("boots").Value==30,"confirmed boots from last hover");
+        }
+        using(var form=new Picker(profiles,model,null)){
+            form.Show();Application.DoEvents();
+            var sample=form.Controls.OfType<ComboBox>().Single(c=>c.AccessibleName=="Preview gear");
+            sample.SelectedIndex=2;
+            Expect(button(form,"Use as my boots")==null,"example cannot become a reference");
+            button(form,"Clear").PerformClick();
+            button(form,"Undo").PerformClick();
+            Expect(build.Saved("boots").Value==30,"undo pending removal");
+            button(form,"Clear").PerformClick();
+            form.AcceptButton.PerformClick();
+            Expect(build.Saved("boots")==null,"clearing removes saved value");
+        }
+    }
     static int checks;
     static void Expect(bool success,string description){
         if(!success){Console.Error.WriteLine("Failed: "+description);Environment.Exit(1);}
         checks++;
     }
     [STAThread] public static void Main(string[] args){
+        if(args.Length>0 && args[0]=="guide-stage"){
+            Game.SetProcessDpiAwarenessContext(new IntPtr(-4));Application.EnableVisualStyles();
+            var profiles=new Profiles("bin/guide-test.tsv");
+            var model=new Model();
+            var boots=model.Read(Examples.Items[2],profiles.Selected);
+            using(var picker=new Picker(profiles,model,boots)){
+                picker.Text="FrostLens  •  Gear guide  /  Sample hover";
+                if(args.Length>1)picker.Shown+=(s,e)=>{
+                    using(var bmp=new Bitmap(picker.Width,picker.Height)){
+                        picker.DrawToBitmap(bmp,new Rectangle(Point.Empty,bmp.Size));
+                        bmp.Save(args[1],ImageFormat.Png);
+                    }
+                };
+                if(picker.ShowDialog()==DialogResult.OK){
+                    var saved=picker.Choice.Saved("boots");
+                    Console.WriteLine(saved==null?"No boots saved":saved.Summary);
+                }
+            }
+            return;
+        }
         if(args.Length>0&&args[0]=="motion-stage"){NativeMotion();return;}
         if(args.Length>0&&args[0]=="motion"){LiveCheck.Motion();return;}
         if(args.Length>0&&args[0]=="live"){LiveCheck.Run();return;}
@@ -292,6 +396,14 @@ class Check {
                 using(var layer=Legend.Compose(item,card,area,new Rectangle(Point.Empty,scene.Size),Point.Empty,def[0],true,out location))
                 using(var rendered=new Bitmap(card)){
                     using(var g=Graphics.FromImage(rendered))g.DrawImageUnscaled(layer,location.X-area.X,location.Y-area.Y);
+                    var noFoot=new Point(area.Left+area.Width/2,area.Bottom+12);
+                    Point topLeft;
+                    using(var top=Legend.Compose(item,card,area,new Rectangle(Point.Empty,scene.Size),noFoot,def[0],true,out topLeft)){
+                        Expect(topLeft.Y<area.Top+item.TitleTop && top.GetPixel(area.Width/2,area.Top+item.TitleTop-40-topLeft.Y).A>0,"lift guidance when pointer covers footer");
+                    }
+                    using(var none=Legend.Compose(item,card,area,new Rectangle(Point.Empty,scene.Size),noFoot,def[0],true,out topLeft,r=>false)){
+                        Expect(topLeft==area.Location && none.Size==area.Size,"hide advice when outside areas are occupied");
+                    }
                     Expect(new HoverStamp(card,area,item).Matches(rendered),"corner text does not invalidate hover");
                     Expect((layer.GetPixel(right.Left+6,right.Top+6).A!=0)==current,"only current asks inside");
                     Expect(item.TextBoxes.All(r=>!left.IntersectsWith(r)&&!right.IntersectsWith(r)),"clear of all OCR rows");
@@ -325,6 +437,8 @@ class Check {
                 }
             }
         }
+        var weak=m.Read(new[]{"Bound Boots","1% increased Movement Speed","+1 to maximum Life","+1% to Fire Resistance"},def[0]);
+        Expect(weak.State!="Strong fit" && weak.Focus.Contains("speed"),"weak rolls must prompt a speed comparison");
         var x=Preview.Example(m);
         var bow=m.Read(new[]{"Adherent Bow","Bow","18% Increased Physical Damage","Bow Attacks Fire An Additional Arrow","+20% to Maximum Quality","50% Reduced Projectile Range"},def[0]);
         Expect(bow.Stats[1].Kind==Kind.Key && bow.Stats[1].Detail!="value unclear","non-numeric additional arrow");
@@ -473,6 +587,8 @@ class Check {
             Console.WriteLine("Fixture elapsed "+sw.ElapsedMilliseconds+" ms");
         }
         CornerChecks(m,def[0]);
+        GuideChecks(m);
+        GuidePickerChecks(m);
         MotionChecks();
         Console.WriteLine(checks+" checks passed");
     }

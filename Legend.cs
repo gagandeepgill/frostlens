@@ -74,7 +74,7 @@ static class Legend {
         int height=Math.Max(35,game.Height/29);
         var header=new Rectangle(card.Left,card.Top+item.TitleTop-game.Height/66-height,card.Width,height);
         if(!key.IsEmpty && key.Top<card.Bottom)header.Y=key.Top-height;
-        bool lift=right.IsEmpty && !tip && item.TitleTop>0 && estimate!="" &&
+        bool lift=!tip && item.TitleTop>0 &&
             Fits(header,game,mouse,free);
         using(var marks=Marks.Render(item,source,game.Height,build,tip||lift,right.IsEmpty?estimate:"")){
             using(var ink=Graphics.FromImage(marks)){

@@ -81,20 +81,7 @@ static class Targets {
         int n=needs.Count(t=>t.Hit);
         bool partial=i.Stats.Any(s=>s.Detail=="value unclear");
         i.Matched=n;
-        i.State=!allowed?"Off build":needs.Length==0?"Check stats":n==0?"Low fit":
-            n>=Math.Min(3,needs.Length) && needs[0].Hit?"Strong fit":"Partial fit";
-        if(partial&&allowed&&n==0)i.State="Check stats";
-        if(!allowed)i.Focus=b.Custom?"Preferred gear: "+b.Gear:"Ice Shot uses a bow and quiver with life or hybrid defenses.";
-        else if(b.Custom)i.Focus="Look for   "+b.Want;
-        else if(i.Slot=="amulets"&&!needs[0].Hit)i.Focus="Check for 30+ Spirit to run the full gem setup.";
-        else if(i.Slot=="boots"&&!needs[0].Hit)i.Focus="Check movement speed before swapping boots.";
-        else if(i.Slot=="helmets"&&b.Hybrid)i.Focus="Compare total energy shield. Intelligence can help with gear.";
-        else if(i.Slot=="body armours")i.Focus=b.Hybrid?"Compare total evasion for Ghost Dance.":"Compare total evasion, then life and resistances.";
-        else if(i.Slot=="quivers")i.Focus=b.Crit?"Compare damage with crit chance and crit bonus.":b.Mid?"Aim for 3–4 damage and speed rolls.":"Start with added damage and attack speed.";
-        else if(i.Slot=="bows")i.Focus=b.Crit?"Compare bow DPS and crit before swapping.":"Compare total physical and elemental DPS.";
-        else if(i.Slot=="rings"||i.Slot=="gloves")i.Focus="Prefer flat cold or physical damage to attacks.";
-        else if(i.Slot=="belts")i.Focus="Check strength needs and elemental caps before swapping.";
-        else if(i.Slot=="amulets")i.Focus=b.Crit?"Spirit met. Compare projectile levels and crit.":"Spirit met. Look for extra projectile levels.";
-        else i.Focus="Check that fire, cold and lightning stay at 75%.";
+        i.State=!allowed?"Off build":partial?"Check reading":n==0?"No matches":"Stats found";
+        Guide.Explain(i,b);
     }
 }

@@ -112,13 +112,25 @@ class Marks : Glass {
                 using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,
                     FormatFlags=StringFormatFlags.NoWrap,Trimming=StringTrimming.EllipsisCharacter}){
                     g.FillRectangle(bg,bar);g.DrawRectangle(pen,bar);
-                    var missing=item.Targets.FirstOrDefault(t=>!t.Hit);
-                    string hint=item.State=="Off build"?"":missing==null?"  ·  Compare rolls":"  ·  Check "+missing.Name;
                     g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                     if(price==null)price=Market.Estimate(item,DateTime.Now);
-                    string caption=price==""?build.Name+"    /    "+item.State+hint:item.State+"   ·   "+price;
-                    if(price!="" && g.MeasureString(caption,font).Width>w-6)caption=price;
-                    g.DrawString(caption,font,Brushes.Wheat,bar,fmt);
+                    string caption=item.Focus;
+                    if(price!=""){
+                        caption=price;
+                        if(item.Comparison!=null){
+                            string compact=item.Comparison+"   ·   "+(price.EndsWith(Market.AskingPrice)?Market.AskingPrice:"Recheck prices");
+                            caption=g.MeasureString(compact,font).Width<=w-14?compact:item.Comparison;
+                        }
+                    }else if(g.MeasureString(build.Name+"   ·   "+caption,font).Width<=w-24){
+                        caption=build.Name+"   ·   "+caption;
+                    }else if(item.Comparison!=null && g.MeasureString(caption,font).Width>w-14){
+                        caption=item.Comparison;
+                    }
+                    var textBox=Rectangle.Inflate(bar,-6,0);
+                    float size=font.Size;
+                    while(size>13 && g.MeasureString(caption,font).Width*size/font.Size>textBox.Width)size--;
+                    using(var fit=new Font("Cambria",size,GraphicsUnit.Pixel))
+                        g.DrawString(caption,fit,Brushes.Wheat,textBox,fmt);
                 }
             }
         }
