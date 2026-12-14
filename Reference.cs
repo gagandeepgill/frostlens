@@ -9,6 +9,7 @@ sealed class Reference {
     public readonly string Name,Slot;
     readonly Dictionary<string,string> numbers=new Dictionary<string,string>();
     readonly HashSet<string> ambiguous=new HashSet<string>();
+    public bool Ambiguous {get{return ambiguous.Count!=0;}}
     const string Physical="Physical damage/sec", Elemental="Elemental damage/sec";
     const RegexOptions Options=RegexOptions.IgnoreCase|RegexOptions.CultureInvariant;
     static readonly Dictionary<string,string> labels=new Dictionary<string,string>{

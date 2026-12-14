@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 // Target presence is separate from roll size. A weaker roll can still match.
 sealed class ShiftChecklist {
     public readonly string Profile,Summary;
+    public readonly GearPick Pick;
     public readonly int Left,Right,Total;
     public readonly List<KeyValuePair<string,string>> Rows=new List<KeyValuePair<string,string>>();
 
@@ -39,8 +40,11 @@ sealed class ShiftChecklist {
             Add("Left only",gain);
             Add("Right only",loss);
         }else{
+            if(Total>0)Pick=equipped<0?GearPick.Choose(a,b,left,right,build):GearPick.Choose(b,a,right,left,build);
             Summary=Left+Right==0?"No targets matched":gain.Count>0 && loss.Count>0?"Trade-off":
                 gain.Count>0?"Candidate matches more":loss.Count>0?"Equipped matches more":"Same targets";
+            if(Pick!=null && Pick.Before!=null)
+                Rows.Add(new KeyValuePair<string,string>(build.Hybrid?"Before Hybrid":"Before Critical",Pick.Before));
             Add("Gain",gain);
             Add("Lose",loss);
         }
@@ -165,7 +169,8 @@ sealed class Comparison {
         }
         return Rectangle.Empty;
     }
-    int Extra {get{return 30+Checklist.Rows.Count*25;}}
+    int AdviceHeight {get{return Checklist.Pick==null?0:50;}}
+    int Extra {get{return AdviceHeight+30+Checklist.Rows.Count*25;}}
     int Height(int width,int count,bool goals){
         return (int)Math.Round(width*(58+28*count+(goals?Extra:0))/500.0);
     }
@@ -178,6 +183,7 @@ sealed class Comparison {
         using(var g=Graphics.FromImage(layer))
         using(var border=new Pen(Brass,1))
         using(var inset=new Pen(Color.FromArgb(97,Brass)))
+        using(var action=new Font("Cambria",22f,FontStyle.Bold,GraphicsUnit.Pixel))
         using(var title=new Font("Georgia",16f,GraphicsUnit.Pixel))
         using(var font=new Font("Cambria",19f,GraphicsUnit.Pixel))
         using(var small=new Font("Cambria",16f,GraphicsUnit.Pixel))
@@ -189,7 +195,8 @@ sealed class Comparison {
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             g.Clear(Color.FromArgb(246,11,10,12));
             bool goals=Checklist.Total>0 && size.Height>=Height(size.Width,0,true);
-            int banner=goals?65:42;
+            int offset=goals?AdviceHeight:0;
+            int banner=goals?65+offset:42;
             using(var bg=new LinearGradientBrush(new RectangleF(0,0,500,banner+1),Color.FromArgb(62,47,32),Color.FromArgb(18,15,15),90f))
                 g.FillRectangle(bg,1,1,498,banner);
             g.DrawRectangle(border,1,1,498,h-2);
@@ -203,15 +210,21 @@ sealed class Comparison {
                 if(g.MeasureString(text,f,1000,fmt).Width>w)f=small;
                 using(var ink=new SolidBrush(c))g.DrawString(text,f,ink,new RectangleF(x-w/2,y-14,w,28),fmt);
             };
-            label(equipped<0?"Equipped":equipped>0?"Candidate":"Left item",title,Ivory,89,23,152);
-            label(goals?Checklist.Profile:Reference.Label(left.Slot).ToUpperInvariant(),title,Ivory,250,23,195);
-            label(equipped>0?"Equipped":equipped<0?"Candidate":"Right item",title,Ivory,411,23,152);
+            if(offset>0){
+                var pick=Checklist.Pick;
+                label(pick.Action,action,pick.Upgrade?Gain:Color.Wheat,250,20,468);
+                label(pick.Reason,font,Ivory,250,42,468);
+                g.DrawLine(inset,24,56,476,56);
+            }
+            label(equipped<0?"Equipped":equipped>0?"Candidate":"Left item",title,Ivory,89,23+offset,152);
+            label(goals?Checklist.Profile:Reference.Label(left.Slot).ToUpperInvariant(),title,Ivory,250,23+offset,195);
+            label(equipped>0?"Equipped":equipped<0?"Candidate":"Right item",title,Ivory,411,23+offset,152);
             if(goals){
                 string suffix="/"+Checklist.Total+(Checklist.Total==1?" target":" targets");
-                label(Checklist.Left+suffix,small,Ivory,89,46,145);
-                label(Checklist.Right+suffix,small,Ivory,411,46,145);
-                label(Checklist.Summary,small,Color.Wheat,250,46,190);
-                int rowY=85;
+                label(Checklist.Left+suffix,small,Ivory,89,46+offset,145);
+                label(Checklist.Right+suffix,small,Ivory,411,46+offset,145);
+                label(Checklist.Summary,small,Color.Wheat,250,46+offset,190);
+                int rowY=85+offset;
                 foreach(var row in Checklist.Rows){
                     Color shade=row.Key=="Gain"?Gain:row.Key=="Lose"?Loss:
                         row.Key=="Still need"?Color.Wheat:Violet;

@@ -10,7 +10,13 @@ Alt and Shift are enabled by default. A fresh hold can read the screen even duri
 
 Hover an identified item and hold **Shift** still while PoE 2 displays both tooltips. FrostLens shows the selected build’s checklist and up to six shared numbers beside the tooltips. Release Shift to dismiss the comparison. Press again over the next item. No import or clipboard is needed.
 
-Read the two target counts first. **Gain** lists targets only the candidate meets. **Lose** lists targets only the equipped item meets. **Still need** lists targets neither meets, and **Both** lists targets they share. The checklist uses Alt’s rules for the active build and slot. Two elemental resistance rolls can meet one target. If both items meet that target, check the individual resistances before you swap.
+Read the recommendation first. **Use candidate** means the visible replacement improves at least one priority without a detected trade-off. **Use candidate for now** means it still misses a target. **Keep equipped** favors what you have. A conditional pick shows what to check before switching. For example, two pairs of boots can meet 3/3 targets but cost you 12 points of fire resistance and 3 Dexterity to swap. Verify your totals and requirements in game.
+
+When the two items favor different stages, Shift can show which to wear before switching and which to save. Select the intended Hybrid or Critical preset. FrostLens compares its priorities with Early on Hybrid helmets and boots or Critical quivers and amulets. When the choices reverse, it checks this preset’s saved gear for an evasion chest and energy shield helmet, or a crit roll on another bow, quiver or amulet. The visible helmet takes precedence over an old helmet reference. Without a confirmed pairing, the advice describes the choice *before* the switch. A saved piece can be stale. Verify Ghost Dance or crit investment yourself. Refresh the references after swapping.
+
+The recommendation uses readable build stats on both cards. Each target can be gained or lost. Shared stats compare like rolls, including both endpoints of a damage range. Bow damage rates already include local scaling and speed. Mixed gains and losses can be a **Trade-off**. Different elements, overlapping rolls and unclear readings can prevent a pick. Custom keywords still get the checklist without an automatic recommendation.
+
+**Gain** lists targets only the candidate meets. **Lose** lists targets only the equipped item meets. **Still need** lists targets neither meets, and **Both** lists targets they share. The checklist uses Alt’s rules for the active build and slot. Two elemental resistance rolls can meet one target. If both items meet that target, check the individual resistances before you swap.
 
 A trade-off means you gain one priority and lose another. More targets can still come with weaker rolls. These counts cover the visible items alone. FrostLens cannot determine your character’s resistance caps or total damage. A target can appear without a numerical comparison, for example when only one item has movement speed. Check the tooltips if text is obscured or unclear.
 
@@ -77,11 +83,18 @@ From Git Bash on x64 Windows with .NET Framework 4.8 and the Windows 10 SDK inst
     ./bin/Check.exe background
     ./bin/Check.exe shift-preview bin/shift-sample.png
     ./bin/Check.exe shift-checklist bin/shift-hybrid.png
+    ./bin/Check.exe shift-pick bin/helmet
     ./bin/Check.exe stage
     ./bin/Check.exe picker
     ./bin/Check.exe guide-stage
 
-Use the background command for generated equipment, OCR and detached picker checks. The other stages open native test windows. No test requires PoE 2.
+Use the background command for generated equipment, OCR and detached picker checks. The three shift commands render PNGs offscreen. Other stages can open native test windows. No test requires PoE 2.
+
+## Shift recommendations, December 14, 2026
+
+Check.PickChecks uses the same two helmets for both previews. A 90-life helmet wins before Hybrid. The 212-energy-shield candidate pairs with a saved 279-evasion chest for Ghost Dance. The shift-pick command writes helmet-before.png and helmet-ready.png. The extra Dexterity loss case used to hide the stage choice. It now keeps the pre-switch advice. Reversing the equipped marker reverses the comparison. No marker means no pick.
+
+Check.CompareChecks and Check.ChecklistChecks exercise the recommendation on generated frames through Windows OCR. These checks use sample values. They cannot establish actual equipment, passive allocation, complete character stats or live overlay placement.
 
 ## Build checklist checks, December 14, 2026
 

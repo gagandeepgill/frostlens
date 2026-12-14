@@ -130,12 +130,15 @@ class Check {
             Expect(pair!=null,"two distinct boot cards detected");
             Console.WriteLine("Shift fixture "+pair.Cards+" "+string.Join(", ",pair.Keys.Select(k=>k+" "+pair.Delta(k))));
             var box=pair.Place(frame,pointer);
+            Expect(pair.Checklist.Pick.Action=="Use candidate if your gear allows" && pair.Checklist.Pick.Reason=="−12% Fire resist  ·  −3 Dex",
+                "show both conditions even when all targets match");
+            Expect(box.Height>=320,"room for the build pick, its condition and all five readings");
             Expect(box.Height>200 && pair.Checklist.Total==3 && pair.Checklist.Left==3 && pair.Checklist.Right==3,"five shared rows and the Early boots checklist");
             Expect(!box.IsEmpty && !box.IntersectsWith(pair.Cards) && !box.Contains(pointer),"card placement");
             using(var layer=pair.Render(box.Size)){
                 if(output!=null){
                     using(var g=Graphics.FromImage(frame))g.DrawImageUnscaled(layer,box.Location);
-                    using(var image=frame.Clone(new Rectangle(357,226,1206,740),PixelFormat.Format32bppArgb))
+                    using(var image=frame.Clone(new Rectangle(357,226,1206,box.Bottom-190),PixelFormat.Format32bppArgb))
                         image.Save(output,ImageFormat.Png);
                 }
             }
@@ -194,6 +197,7 @@ class Check {
             Expect(pair!=null,"read both Hybrid boots");
             var list=pair.Checklist;
             Console.WriteLine("Hybrid changes "+string.Join(", ",pair.Keys.Select(k=>k+" "+pair.Delta(k))));
+            Expect(list.Pick.Action=="Keep equipped for now" && list.Pick.Reason.Contains("38% Fire resist on equipped"),"hold when a resistance disappears");
             Expect(list.Profile==hybrid.Name && list.Left==2 && list.Right==2 && list.Total==4,"Hybrid counts");
             Expect(list.Summary=="Trade-off" && list.Rows.Count==4 &&
                 list.Rows.Any(r=>r.Key=="Gain" && r.Value=="Move speed  ·  30%") &&
@@ -278,6 +282,83 @@ class Check {
             Expect(!box.IsEmpty && box.Height<85,"tight space keeps shared numbers");
             using(var layer=dense.Render(box.Size))Expect(layer.GetPixel(20,20).A>230,"numeric fallback paints");
         }
+    }
+    static void PickChecks(Model model,string output=null){
+        var presets=Build.Defaults();
+        var early=presets[0];var hybrid=presets[2];var crit=presets[3];
+        var area=new Rectangle(20,130,720,310);
+        Func<Build,string[],string[],GearPick> pick=(build,x,y)=>
+            Comparison.Match(model.Read(x,build),model.Read(y,build),true,false,build,area).Checklist.Pick;
+        var slow=new[]{"Bound Boots","+70 to maximum Life","15% increased Movement Speed"};
+        var fast=new[]{"Bound Boots","+70 to maximum Life","30% increased Movement Speed"};
+        var full=fast.Concat(new[]{"+28% to Fire Resistance"}).ToArray();
+        var upgrade=pick(early,slow,fast);
+        Expect(upgrade.Upgrade && upgrade.Action=="Use candidate for now" && upgrade.Reason.Contains("Move speed"),"temporary upgrade on equal target counts");
+        Expect(pick(early,slow,full).Action=="Use candidate","candidate fills all priorities");
+        Expect(pick(early,fast,slow).Action=="Keep equipped","do not downgrade a shared roll");
+        Expect(pick(early,fast,fast).Action=="No clear pick","ties have no winner");
+        var a=model.Read(slow,early);var b=model.Read(fast,early);
+        Expect(Comparison.Match(b,a,false,true,early,area).Checklist.Pick.Action==upgrade.Action,"equipped on right");
+        Expect(Comparison.Match(b,a,false,false,early,area).Checklist.Pick==null,"no recommendation without equipped marker");
+        Expect(pick(early,slow,new[]{"Bound Boots","+10 to maximum Life","30% increased Movement Speed"}).Action=="Trade-off","life versus speed");
+        Expect(pick(early,full,new[]{"Bound Boots","+80 to maximum Life","+35% to Cold Resistance","30% increased Movement Speed"}).Action=="No clear pick","different elements");
+        Expect(pick(early,slow,new[]{"Bound Boots","30% increased Movement Speed","+20 to maximum Life","+60 to maximum Life"}).Action=="Check both items","mixed duplicate and readable");
+        Expect(pick(early,slow,new[]{"Bound Boots","+70 to maximum Life","+18% to Cold and Fire Resistances"}).Action=="Check both items","combined resistances");
+        Expect(pick(early,slow,fast.Concat(new[]{"20% reduced Attack Speed"}).ToArray()).Action=="Check before swapping","unpriced penalty");
+        Expect(!pick(early,new[]{"Iron Ring","Adds 2 to 14 Cold Damage to Attacks"},new[]{"Iron Ring","Adds 5 to 10 Cold Damage to Attacks"}).Upgrade,"crossing damage ranges");
+        Expect(pick(early,new[]{"Iron Ring","Adds 2 to 9 Cold Damage to Attacks"},new[]{"Iron Ring","Adds 5 to 10 Cold Damage to Attacks"}).Upgrade,"both endpoints improve");
+        Expect(pick(early,new[]{"Amber Amulet","+29 to Spirit"},new[]{"Amber Amulet","+30 to Spirit"}).Upgrade,"cross the Spirit target");
+        var life=new[]{"Stone Guard","Ancestral Tiara","Evasion Rating: 121","+90 to maximum Life","+22 to Intelligence"};
+        var shield=new[]{"Frost Ward","Ancestral Tiara","Energy Shield: 212","+22 to Intelligence"};
+        Expect(pick(early,shield,life).Upgrade,"life and evasion for Early");
+        var later=pick(hybrid,life,shield);
+        Expect(later.Action=="Keep equipped before Hybrid" && later.Reason.Contains("Save candidate"),"save for transition with unknown chest");
+        var withDex=life.Concat(new[]{"+27 to Dexterity"}).ToArray();
+        var lessDex=shield.Concat(new[]{"+19 to Dexterity"}).ToArray();
+        Expect(pick(hybrid,withDex,lessDex).Action==later.Action,"losing Dex cannot turn a future pick into an immediate swap");
+        Expect(pick(hybrid,shield,life).Action=="Use candidate before Hybrid","temporary life piece");
+        hybrid.Remember(Reference.Read(model.Read(new[]{"Monastic Garb","Armour: 220","+54 to maximum Life"},hybrid)));
+        Expect(pick(hybrid,life,shield).Action==later.Action,"saved chest without evasion cannot confirm pairing");
+        hybrid.Remember(Reference.Read(model.Read(Examples.Items[4],hybrid)));
+        var frozen=hybrid.Snapshot();
+        hybrid.Forget("body armours");
+        var risk=pick(frozen,withDex,lessDex);
+        Expect(!risk.Upgrade && risk.Reason=="−8 Dex" && risk.Before.Contains("Life"),"a saved chest cannot clear a Dexterity requirement");
+        var now=pick(frozen,life,shield);
+        Expect(now.Action=="Use candidate for Hybrid" && now.Reason.Contains("279") && now.Reason.Contains("Ghost Dance"),"check saved pairing and passive");
+        Expect(pick(hybrid,life,shield).Action==later.Action && pick(frozen,shield,life).Action=="Keep equipped for Hybrid","snapshot and reverse direction");
+        foreach(var build in new[]{hybrid,frozen}){
+            var pair=Comparison.Match(model.Read(life,build),model.Read(shield,build),true,false,build,area);
+            Expect(pair.Checklist.Rows.First().Value=="Equipped  ·  Life  90","show the interim advantage even when not a Hybrid target");
+            using(var frame=new Bitmap(1920,1080)){
+                var box=pair.Place(frame,Point.Empty);
+                using(var layer=pair.Render(box.Size)){
+                    if(output!=null)layer.Save(output+(build==hybrid?"-before.png":"-ready.png"),ImageFormat.Png);
+                }
+            }
+        }
+        var speed=new[]{"Broadhead Quiver","18% increased Projectile Speed"};
+        var chance=new[]{"Broadhead Quiver","21% increased Critical Hit Chance for Attacks"};
+        Expect(pick(presets[1],chance,speed).Upgrade,"Midgame projectile speed");
+        crit.Remember(Reference.Read(model.Read(chance,crit)));
+        Expect(pick(crit,speed,chance).Action=="Keep equipped before Critical","saved same slot cannot bootstrap crit");
+        crit.Remember(Reference.Read(model.Read(Examples.Items[3],crit)));
+        Expect(pick(crit,speed,chance).Reason.Contains("saved amulet"),"saved crit complement");
+        var custom=new Build("Speed"){Custom=true,Want="movement speed",Gear="boots"};
+        Expect(pick(custom.ForRing(2),slow,fast)==null && custom.ForRing(2).Want==custom.Want,"custom rules snapshot and no guessed weights");
+        var bow=new[]{"Greatbow","Physical Damage: 170-250","Attacks Per Second: 1.40","50% increased Physical Damage"};
+        var weak=new[]{"Greatbow","Physical Damage: 70-110","Attacks Per Second: 1.55","40% increased Physical Damage","15% increased Attack Speed"};
+        Expect(pick(early,weak,bow.Concat(new[]{"50% reduced Projectile Range"}).ToArray()).Reason.Contains("50%"),"spell out the projectile penalty");
+        Expect(pick(crit,new[]{"Broadhead Quiver","+15% to Critical Damage Bonus"},new[]{"Broadhead Quiver","+21% to Critical Damage Bonus"}).Upgrade,"compare crit damage");
+        Expect(pick(early,new[]{"Broadhead Quiver","15% increased Bow Damage"},new[]{"Broadhead Quiver","25% increased Projectile Damage"}).Action=="No clear pick","distinct damage stats");
+        Expect(pick(hybrid,new[]{"Bound Boots","+20 to maximum Energy Shield"},new[]{"Bound Boots","Energy Shield: 75","+20 to maximum Energy Shield"}).Action=="No clear pick","missing defense total");
+        var ranged=pick(crit,weak.Concat(new[]{"+165 to Accuracy Rating"}).ToArray(),
+            bow.Concat(new[]{"+131 to Accuracy Rating","50% reduced Projectile Range"}).ToArray());
+        Expect(!ranged.Upgrade && ranged.Reason.Contains("−34 Accuracy") && ranged.Reason.Contains("50%"),"surface both costs of higher bow damage");
+        Expect(!pick(early,weak.Concat(new[]{"Bow Attacks fire an additional Arrow"}).ToArray(),bow).Upgrade,"no automatic recommendation when losing an arrow");
+        Expect(!pick(early,weak.Concat(new[]{"Elemental Damage: 2-"}).ToArray(),bow).Upgrade,"malformed secondary damage cannot support a pick");
+        Expect(pick(early,bow,weak).Action=="Keep equipped","more affixes cannot outvote physical damage per second");
+        Expect(pick(early,bow,weak.Concat(new[]{"Elemental Damage: 45-60"}).ToArray()).Action=="No clear pick","one-sided damage channel");
     }
     static void AdvancedChecks(Model model){
         var build=Build.Defaults()[0];
@@ -771,6 +852,7 @@ class Check {
             return;
         }
         if(args.Length>0&&args[0]=="shift-checklist"){ChecklistChecks(new Model(),args[1]);return;}
+        if(args.Length>0&&args[0]=="shift-pick"){PickChecks(new Model(),args[1]);return;}
         if(args.Length>0&&args[0]=="shift-preview"){CompareChecks(new Model(),args[1]);return;}
         bool background=args.Length>0 && args[0]=="background";
         if(!background && args.Length>0&&args[0]!="bow-preview"){Preview.Export(args[0]);return;}
@@ -1021,6 +1103,7 @@ class Check {
         else GuidePickerChecks(m);
         CompareChecks(m,null);
         ChecklistChecks(m,null);
+        PickChecks(m);
         AdvancedChecks(m);
         MotionChecks();
         Console.WriteLine(checks+" checks passed");
