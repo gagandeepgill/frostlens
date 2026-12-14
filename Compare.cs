@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -7,6 +8,73 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
+// Target presence is separate from roll size. A weaker roll can still match.
+sealed class ShiftChecklist {
+    public readonly string Profile,Summary;
+    public readonly int Left,Right,Total;
+    public readonly List<KeyValuePair<string,string>> Rows=new List<KeyValuePair<string,string>>();
+
+    public ShiftChecklist(Item a,Item b,Reference left,Reference right,int equipped,Build build){
+        Profile=build.Name;
+        if(build.Custom&&!build.Accepts(a.Slot))return;
+        Left=a.Matched;Right=b.Matched;Total=a.Targets.Length;
+        var gain=new List<string>();
+        var loss=new List<string>();
+        var missing=new List<string>();
+        var both=new List<string>();
+        // Each item was rated by Targets.Rate with the same build and slot.
+        for(int i=0;i<Total;i++){
+            var target=a.Targets[i];
+            bool l=target.Hit,r=b.Targets[i].Hit;
+            if(l==r){
+                (l?both:missing).Add(target.Name);
+                continue;
+            }
+            bool gained=equipped<0?r:l;
+            var label=build.Custom?target.Name:WithRoll(target.Name,l?left:right);
+            (gained?gain:loss).Add(label);
+        }
+        if(equipped==0){
+            Summary="Compare by side";
+            Add("Left only",gain);
+            Add("Right only",loss);
+        }else{
+            Summary=Left+Right==0?"No targets matched":gain.Count>0 && loss.Count>0?"Trade-off":
+                gain.Count>0?"Candidate matches more":loss.Count>0?"Equipped matches more":"Same targets";
+            Add("Gain",gain);
+            Add("Lose",loss);
+        }
+        Add("Still need",missing);
+        Add("Both",both);
+    }
+
+    // Show the observed roll on the side that meets a target. Never infer a zero
+    // or combine several elements into a single resistance number.
+    static string WithRoll(string name,Reference item){
+        string value=item.Get(name=="30+ Spirit"?"Spirit":name);
+        if(name=="Elemental resist"){
+            var elements=new[]{"Fire","Cold","Lightning"}.Where(e=>item.Get(e+" resist")!=null).ToArray();
+            if(elements.Length==1 && item.Get("All elemental resists")==null)
+                value=item.Get(elements[0]+" resist")+" "+elements[0].ToLowerInvariant();
+            if(elements.Length==0 && item.Get("All elemental resists")!=null)
+                value=item.Get("All elemental resists")+" all";
+        }
+        return value==null?name:name+"  ·  "+value;
+    }
+
+    void Add(string label,List<string> names){
+        string line="";
+        foreach(var name in names){
+            if(line.Length>0 && line.Length+5+name.Length>36){
+                Rows.Add(new KeyValuePair<string,string>(label,line));
+                label="";line="";
+            }
+            line+=(line.Length>0?"  ·  ":"")+name;
+        }
+        if(line.Length>0)Rows.Add(new KeyValuePair<string,string>(label,line));
+    }
+}
+
 // Both cards and their placement come from the same immutable frame.
 sealed class Comparison {
     readonly Reference left,right;
@@ -14,14 +82,20 @@ sealed class Comparison {
     public readonly string[] Keys;
     public readonly Rectangle Cards;
 
-    Comparison(Reference a,Reference b,int side,string[] keys,Rectangle cards){
-        left=a;right=b;equipped=side;Keys=keys;Cards=cards;
+    public readonly ShiftChecklist Checklist;
+    Comparison(Reference a,Reference b,int side,string[] keys,Rectangle cards,ShiftChecklist checklist){
+        left=a;right=b;equipped=side;Keys=keys;Cards=cards;Checklist=checklist;
     }
-    public static Comparison Match(Reference a,Reference b,bool wornLeft,bool wornRight,Build build,Rectangle cards){
-        if(a==null || b==null || wornLeft&&wornRight)return null;
-        var keys=a.Shared(b,build).ToArray();
-        if(keys.Length==0)return null;
-        return new Comparison(a,b,wornLeft?-1:wornRight?1:0,keys,cards);
+    public static Comparison Match(Item a,Item b,bool wornLeft,bool wornRight,Build build,Rectangle cards){
+        if(a==null || b==null || a.Slot!=b.Slot || wornLeft&&wornRight)return null;
+        var l=Reference.Read(a,forChecklist:true);
+        var r=Reference.Read(b,forChecklist:true);
+        if(l==null || r==null)return null;
+        int side=wornLeft?-1:wornRight?1:0;
+        var keys=l.Shared(r,build).ToArray();
+        var checklist=new ShiftChecklist(a,b,l,r,side,build);
+        if(keys.Length==0 && checklist.Total==0)return null;
+        return new Comparison(l,r,side,keys,cards,checklist);
     }
 
     static bool Equipped(Fragment line){
@@ -47,8 +121,8 @@ sealed class Comparison {
         b=Rectangle.Intersect(bounds,Rectangle.FromLTRB(Math.Max(split,b.Left),b.Top-h/18,b.Right,b.Bottom+h/23));
         var first=await Lines(frame,a).ConfigureAwait(false);
         var second=await Lines(frame,b).ConfigureAwait(false);
-        var l=Reference.Read(model.Read(first.Where(line=>!Equipped(line)),build));
-        var r=Reference.Read(model.Read(second.Where(line=>!Equipped(line)),build));
+        var l=model.Read(first.Where(line=>!Equipped(line)),build);
+        var r=model.Read(second.Where(line=>!Equipped(line)),build);
         return Match(l,r,first.Any(Equipped),second.Any(Equipped),build,Rectangle.Union(a,b));
     }
 
@@ -67,9 +141,18 @@ sealed class Comparison {
         int w=Math.Max(360,Math.Min(760,frame.Height*46/100));
         int x=Math.Max(0,Math.Min(frame.Width-w,Cards.Left+(Cards.Width-w)/2));
         int gap=Math.Max(5,frame.Height/180);
-        for(int count=Math.Min(6,Keys.Length);count>0;count--){
+        // Prefer a complete checklist, then as many shared rolls as fit.
+        // In a tight corner retain the old numeric panel if necessary.
+        if(Checklist.Total>0){
+            var full=Fit(frame,mouse,w,x,gap,true);
+            if(!full.IsEmpty)return full;
+        }
+        return Fit(frame,mouse,w,x,gap,false);
+    }
+    Rectangle Fit(Bitmap frame,Point mouse,int w,int x,int gap,bool goals){
+        for(int count=Math.Min(6,Keys.Length);count>=(goals?0:1);count--){
             Rectangle fallback=Rectangle.Empty;
-            int h=Height(w,count);
+            int h=Height(w,count,goals);
             int y=Math.Max(0,Math.Min(frame.Height-h,Cards.Top+(Cards.Height-h)/2));
             foreach(var box in new[]{new Rectangle(x,Cards.Bottom+gap,w,h),new Rectangle(x,Cards.Top-h-gap,w,h),
                 new Rectangle(Cards.Left-w-gap,y,w,h),new Rectangle(Cards.Right+gap,y,w,h)}){
@@ -82,7 +165,10 @@ sealed class Comparison {
         }
         return Rectangle.Empty;
     }
-    static int Height(int width,int count){return (int)Math.Round(width*(.116+.056*count));}
+    int Extra {get{return 30+Checklist.Rows.Count*25;}}
+    int Height(int width,int count,bool goals){
+        return (int)Math.Round(width*(58+28*count+(goals?Extra:0))/500.0);
+    }
 
     static readonly Color Brass=Color.FromArgb(173,133,81),Ivory=Color.FromArgb(235,211,166),
         Violet=Color.FromArgb(187,189,250),Gain=Color.FromArgb(148,222,171),Loss=Color.FromArgb(244,153,130);
@@ -102,24 +188,44 @@ sealed class Comparison {
             g.SmoothingMode=SmoothingMode.AntiAlias;
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             g.Clear(Color.FromArgb(246,11,10,12));
-            using(var bg=new LinearGradientBrush(new RectangleF(0,0,500,43),Color.FromArgb(62,47,32),Color.FromArgb(18,15,15),90f))
-                g.FillRectangle(bg,1,1,498,42);
+            bool goals=Checklist.Total>0 && size.Height>=Height(size.Width,0,true);
+            int banner=goals?65:42;
+            using(var bg=new LinearGradientBrush(new RectangleF(0,0,500,banner+1),Color.FromArgb(62,47,32),Color.FromArgb(18,15,15),90f))
+                g.FillRectangle(bg,1,1,498,banner);
             g.DrawRectangle(border,1,1,498,h-2);
             g.DrawRectangle(inset,4,4,492,h-8);
-            g.DrawLine(border,6,42,494,42);
+            g.DrawLine(border,6,banner,494,banner);
             foreach(int x in new[]{14,250,486}){
-                Marks.Diamond(g,x,42,5,Brass);
-                Marks.Diamond(g,x,42,3,Color.FromArgb(46,32,23));
+                Marks.Diamond(g,x,banner,5,Brass);
+                Marks.Diamond(g,x,banner,3,Color.FromArgb(46,32,23));
             }
             Action<string,Font,Color,float,float,float> label=(text,f,c,x,y,w)=>{
                 if(g.MeasureString(text,f,1000,fmt).Width>w)f=small;
                 using(var ink=new SolidBrush(c))g.DrawString(text,f,ink,new RectangleF(x-w/2,y-14,w,28),fmt);
             };
             label(equipped<0?"Equipped":equipped>0?"Candidate":"Left item",title,Ivory,89,23,152);
-            label(Reference.Label(left.Slot).ToUpperInvariant(),title,Brass,250,23,160);
+            label(goals?Checklist.Profile:Reference.Label(left.Slot).ToUpperInvariant(),title,Ivory,250,23,195);
             label(equipped>0?"Equipped":equipped<0?"Candidate":"Right item",title,Ivory,411,23,152);
-            for(int i=0;i<Keys.Length && Height(size.Width,i+1)<=size.Height;i++){
-                float y=64+28*i;
+            if(goals){
+                string suffix="/"+Checklist.Total+(Checklist.Total==1?" target":" targets");
+                label(Checklist.Left+suffix,small,Ivory,89,46,145);
+                label(Checklist.Right+suffix,small,Ivory,411,46,145);
+                label(Checklist.Summary,small,Color.Wheat,250,46,190);
+                int rowY=85;
+                foreach(var row in Checklist.Rows){
+                    Color shade=row.Key=="Gain"?Gain:row.Key=="Lose"?Loss:
+                        row.Key=="Still need"?Color.Wheat:Violet;
+                    label(row.Key,small,shade,76,rowY,124);
+                    var face=g.MeasureString(row.Value,font,1000,fmt).Width>343?small:font;
+                    using(var brush=new SolidBrush(Ivory))
+                    using(var align=new StringFormat(fmt){Alignment=StringAlignment.Near})
+                        g.DrawString(row.Value,face,brush,new RectangleF(143,rowY-14,343,28),align);
+                    rowY+=25;
+                }
+                if(size.Height>=Height(size.Width,1,true))g.DrawLine(border,18,rowY-8,482,rowY-8);
+            }
+            for(int i=0;i<Keys.Length && Height(size.Width,i+1,goals)<=size.Height;i++){
+                float y=64+(goals?Extra:0)+28*i;
                 string key=Keys[i],delta=Delta(key);
                 Color tint=delta.StartsWith("+",StringComparison.Ordinal)?Gain:Loss;
                 if(i!=0)g.DrawLine(inset,36,y-14,464,y-14);
