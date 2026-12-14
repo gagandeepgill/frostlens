@@ -157,7 +157,7 @@ class Picker:Form {
                 saved!=null?"This session   ·   "+saved.Name+Environment.NewLine+saved.Summary:
                 value!=null?"Use this "+slot+" as your reference? Check the numbers before saving.":
                 index<0?"No clear values for this "+slot+". Check the item in game.":
-                "Press Ctrl+F8 over your "+slot+" in game, then reopen the guide to compare it.";
+                "Hold Alt over your "+slot+" in game, then reopen the guide to compare it.";
             apply.Text=clearing || pending!=null || switchRing?"Apply changes":"Use this build";
             if(clearing || pending!=null){
                 // Preview the choice without mutating the active profile on Cancel.

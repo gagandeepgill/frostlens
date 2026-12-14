@@ -1,16 +1,22 @@
 # FrostLens
 
+## Inspect with Alt
+
+Hover an identified item, keep your pointer still and **hold Alt**. PoE 2 handles its normal inspection key. FrostLens waits at least 125 ms after detecting Alt, then reads one local screen area. It highlights readable stats in place and compares them with the reference saved for your build. **Release Alt** to clear the overlay. Press it again for the next item.
+
+Alt and Shift are enabled by default. A fresh hold can read the screen even during chat or combat while PoE 2 is in front and the pointer is over the game. Right-click the tray snowflake to turn off **Check one item on Alt**, **Compare visible items on Shift**, or both with **Pause all item checks**. Use one key at a time. A quick tap can end before the tooltip draws.
+
 ## Compare with Shift
 
 Hover an identified item and hold **Shift** still while PoE 2 displays both tooltips. FrostLens places up to six shared stats beside them. Release Shift to dismiss the comparison. Press again over the next item. No import or clipboard is needed.
 
 The columns follow the tooltips on screen. When exactly one card has a readable English “Equipped” or “Currently equipped” label, the other column shows the change from equipped to candidate. For example, 20% to 30% shows +10%, a gain of ten percentage points. Ranges keep both endpoints. Without a label, compare the left and right values directly. The panel skips unknown values, mixed slots, ambiguous pairs and layouts with no space.
 
-Shift is on by default. Each fresh hold with the game focused and the pointer inside it can read one local crop, even during chat or combat. To switch it off for this session, right-click the snowflake and uncheck **Compare visible items on Shift**. **Pause all item checks** stops both shortcuts. A quick tap, moving more than six pixels, switching windows or waiting eight seconds cancels the comparison. Shift checks leave your last Ctrl+F8 item and saved references alone.
+Shift checks leave your last Alt item and saved references alone.
 
 ## Getting started with Ice Shot
 
-Hover an identified item and press **Ctrl+F8** once. Read the short check by the tooltip first. Diamonds identify useful stats. Three matching stats can still have small values, so check the numbers before swapping. If the area around an item is busy, open the snowflake in the tray to see the same advice on the last item.
+Hover an identified item and hold **Alt**. Read the short check by the tooltip first. Diamonds identify useful stats. Three matching stats can still have small values, so check the numbers before swapping. If the area around an item is busy, open the snowflake in the tray to see the same advice on the last item.
 
 - During the campaign, follow [Fubgun’s leveling guide](https://mobalytics.gg/poe-2/builds/ice-shot-deadeye-leveling-guide). Look for movement speed on boots and added attack damage on rings and gloves.
 - At your first maps, use Early. If you keep dying, compare life, evasion and elemental resistances before chasing more damage.
@@ -23,13 +29,13 @@ Hover an identified item and press **Ctrl+F8** once. Read the short check by the
 1. In [Path of Building Community for PoE 2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), import your character’s **items**. Selecting a character list alone won’t work.
 2. Right-click the FrostLens snowflake. Choose **Import equipped gear from PoB 2…** and select `poe_api_response.json` in Path of Building’s working folder. [PoB’s downloader](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dev/src/Classes/PoEAPI.lua) writes the latest response there when it has write access. Another request may replace it. Keep that file private.
 3. Verify the character, league, active build and matched positions before choosing **Yes**. This replaces the current build’s references for this session and clears unmatched positions. Choose **No** to keep your existing set. The import uses weapon set 1, even if you’re playing with another set.
-4. Hover a candidate and press **Ctrl+F8**. The arrow goes from equipped to candidate. For boots, 20% → 30% means ten percentage points more movement speed. Click the snowflake for the full list of shared stats. Select Ring 1 or Ring 2 when comparing rings.
+4. Hover a candidate and hold **Alt**. The arrow goes from equipped to candidate. For boots, 20% → 30% means ten percentage points more movement speed. Click the snowflake for the full list of shared stats. Select Ring 1 or Ring 2 when comparing rings.
 
 This is a snapshot. Repeat the import after swapping gear or restarting FrostLens. No login or API key goes into FrostLens. If the file is missing, the base is unknown, or the values can’t be read, you can still set an individual reference.
 
 ### Set or clear one reference
 
-1. Press **Ctrl+F8** over an equipped item. Open the snowflake and check the name and values under Last check.
+1. Hold **Alt** over an equipped item until the highlights appear, then release it. Open the snowflake and check the name and values under Last check.
 2. For rings, choose **Ring 1** or **Ring 2**. Select **Use as my …** and **Apply changes**.
 3. To remove a reference, select the gear type, choose **Clear**, then apply. **Undo** reverts a pending edit. **Cancel** exits without applying it.
 
@@ -39,7 +45,7 @@ Compare only the numbers shown. FrostLens keeps physical and elemental bow damag
 
 ## Setup
 
-Run FrostLens.exe on Windows with English OCR installed. Use the English PoE 2 client in windowed or borderless mode. Hold the pointer still over a visible tooltip and press Ctrl+F8. Highlights clear after eight seconds, more than six pixels of movement or loss of focus. If the tooltip changes without moving the cursor, the old marks can remain until timeout. Press again for a fresh check.
+Run FrostLens.exe on Windows with English OCR installed. Use the English PoE 2 client in windowed or borderless mode. Release the key to clear the highlights. They also clear after eight seconds, more than six pixels of movement or loss of focus. If the tooltip changes without moving the cursor, the old marks can remain until timeout. Press again for a fresh check.
 
 The legend fits under the name on the left. A current Greatbow estimate can appear on the right. Each side shrinks independently to fit clear space. Crowded tooltips use an external bar above or below the item. Narrow bars wrap the legend into two rows. If there’s no clear space, FrostLens skips that label and keeps the stat colors. Green means damage, blue defense, purple high priority for this build and yellow situational. Original means no tint. Diamonds mark targets for the selected gear slot. Verify actual rolls, resistance caps and skill requirements before switching items.
 
@@ -47,7 +53,7 @@ Click the snowflake in the Windows system tray, or run FrostLens.exe again, to s
 
 ## How it works
 
-The external click-through window tints blue, pale cyan and muted gold pixels in recognized stat rows. PoE 2 still renders the original letters. The legend and hint use Cambria. Ctrl+F8 checks one item. Shift reads both cards from the same crop. The timer checks foreground focus, cursor position, expiry and Shift state. A held key cannot trigger a second read. It sends no game input and uses no clipboard, process memory, saved screenshots or network service. It does not modify game files or expose hidden Alt data or market prices.
+The external click-through window tints blue, pale cyan and muted gold pixels in recognized stat rows. PoE 2 still renders the original letters. The legend and hint use Cambria. Alt checks one item. Shift reads both cards from the same crop. The timer checks foreground focus, cursor position, expiry and modifier state. A held key cannot trigger a second read. It sends no game input and uses no clipboard, process memory, saved screenshots or network service. It leaves game files untouched. Only visible tooltip data is read.
 
 Windows OCR can miss modifiers or read numbers incorrectly. Overlapping cards, tinted displays, very small text and unusual layouts may affect recognition. Tier labels in details are estimates from value ranges. Use the game's advanced display to confirm.
 
@@ -71,6 +77,12 @@ From Git Bash on x64 Windows with .NET Framework 4.8 and the Windows 10 SDK inst
     ./bin/Check.exe guide-stage
 
 Use the background command for generated equipment, OCR and detached picker checks. The other stages open native test windows. No test requires PoE 2.
+
+## Alt checks, December 14, 2026
+
+The previous build failed the Alt hold test with zero captures. Check.MotionChecks now covers a single read per hold, release before and during OCR, movement, focus loss, timeout, disabled checks and overlapping modifiers. A missed read requires a fresh press.
+
+Check.AdvancedChecks initially failed on tier labels and roll ranges. Windows OCR now reads 16 from a generated +16 (13-19) life modifier. The test also checks the rendered tint against its text row. The original OCR boxes remain reserved for layout. Physical Alt timing, the game’s advanced layout and native overlay placement still require a desktop check.
 
 ## Shift checks, December 14, 2026
 

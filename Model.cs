@@ -85,6 +85,23 @@ class Model {
         }
         return row[b.Length];
     }
+    // Keep the OCR box intact for the tint. Only remove a displayed roll range
+    // if the actual value is present and lies inside both bounds.
+    static readonly Regex rangeHint=new Regex(
+        @"(?<![\d.,])(?<roll>\d{1,4}(?:[.,]\d{1,2})?)(?<unit>%?)\s*\(\s*(?<min>\d{1,4}(?:[.,]\d{1,2})?)\s*[-–]\s*(?<max>\d{1,4}(?:[.,]\d{1,2})?)\s*\)(?<tail>%?)(?![\d.,])");
+    static decimal Number(string text){
+        return decimal.Parse(text.Replace(',','.'),CultureInfo.InvariantCulture);
+    }
+    static string StatText(string text){
+        var row=Regex.Replace(text,@"(?i)^T[0-9]{1,2}(?:\s+|$)|\s+T[0-9]{1,2}$","");
+        if(!row.Contains("("))return row;
+        return rangeHint.Replace(row,m=>{
+            var actual=m.Groups["roll"].Value;
+            decimal value=Number(actual);
+            if(value<Number(m.Groups["min"].Value)||value>Number(m.Groups["max"].Value))return m.Value;
+            return actual+(m.Groups["unit"].Length+m.Groups["tail"].Length==0?"":"%");
+        });
+    }
     static string Clean(string s){
         s=s.Trim(' ','|','—','_','•',':').Replace("％","%").Replace("’","'").Replace("°/o","%").Replace("°/O","%");
         s=Regex.Replace(s,@"(?i)^(a[h]|at)t?acks per second","attacks per second");
@@ -139,7 +156,7 @@ class Model {
         }
         var summary=item.Properties;
         foreach(var part in parts.Skip(index+1)){
-            var s=part.Text;
+            var s=StatText(part.Text);
             string k=Key(s);
             if(Has(k,"unidentified|unldentified"))return null;
             if(Has(k,"inspect|pricecheck|compare|merchant|inventory|equipped|^corrupted$|sellvalue"))break;
