@@ -1,0 +1,87 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Windows.Forms;
+using System.Text.RegularExpressions;
+
+class Build {
+    public string Name, Want="", Avoid="", Gear="";
+    public bool Crit, Hybrid, Custom, Mid;
+    public Build(string name){Name=name;}
+    public static List<Build> Defaults(){
+        return new List<Build>{
+            new Build("Ice Shot · Early"),
+            new Build("Ice Shot · Midgame"){Mid=true},
+            new Build("Ice Shot · Hybrid"){Hybrid=true},
+            new Build("Ice Shot · Critical"){Crit=true}
+        };
+    }
+    static bool Includes(string text,string csv){
+        string key=Regex.Replace(text.ToLowerInvariant(),"[^a-z]","");
+        return csv.ToLowerInvariant().Split(',').Any(part=>{
+            var word=Regex.Replace(part,"[^a-z]","");
+            return word.Length>=2 && key.Contains(word);
+        });
+    }
+    public bool Accepts(string slot){
+        return Gear.Trim().Length==0||Gear.Split(',').Any(part=>{
+            var word=part.Trim().ToLowerInvariant();
+            return word.Length>=2 && (slot==word || slot==word+"s" || slot=="body armours" && new[]{"body armor","chest","chestpiece"}.Contains(word));
+        });
+    }
+    public Kind ColorFor(string s,string slot,bool supported){
+        if(Targets.Penalty(s))return Kind.Low;
+        if(Custom){
+            if(Includes(s,Avoid))return Kind.Low;
+            if(Accepts(slot)&&Includes(s,Want))return Kind.Key;
+            return Kind.Other;
+        }
+        if(!supported)return Kind.Other;
+        var kind=Model.Grade(s,Crit);
+        if(kind==Kind.Low)return kind;
+        if(s.IndexOf("energy shield",StringComparison.OrdinalIgnoreCase)>=0 && Hybrid)return Kind.Defense;
+        if(slot=="helmets" && Hybrid && s.IndexOf("intelligence",StringComparison.OrdinalIgnoreCase)>=0)return Kind.Key;
+        if(Mid && slot=="quivers" && s.IndexOf("projectile speed",StringComparison.OrdinalIgnoreCase)>=0)return Kind.Key;
+        if(slot=="amulets" && s.IndexOf("spirit",StringComparison.OrdinalIgnoreCase)>=0&&!Targets.EnoughSpirit(s))return Kind.Flex;
+        if(slot=="belts" && s.IndexOf("strength",StringComparison.OrdinalIgnoreCase)>=0)return Kind.Key;
+        return kind;
+    }
+    public string Description {get{
+        if(Custom)return "Your own rules";
+        if(Mid)return "Quiver damage and speed";
+        if(Hybrid)return "Energy shield and evasion";
+        if(Crit)return "Optional crit setup";
+        return "Life, evasion and resists";
+    }}
+    public override string ToString(){return Name;}
+}
+
+class Profiles {
+    public List<Build> All=Build.Defaults();
+    public Build Selected;
+    readonly string path;
+    public bool LoadError;
+    public Profiles(string file){
+        path=file;
+        Selected=All[0];
+        if(!File.Exists(path))return;
+        try{
+            var lines=File.ReadAllLines(path);
+            foreach(var line in lines.Skip(1)){
+                var p=line.Split('\t');
+                if(p.Length!=4 || p[0].Length==0 || p[1].Length==0 || All.Any(b=>b.Name==p[0]))throw new InvalidDataException();
+                All.Add(new Build(p[0]){Want=p[1],Avoid=p[2],Gear=p[3],Custom=true});
+            }
+            Selected=All.FirstOrDefault(b=>b.Name==lines.First())??All[0];
+        }catch(Exception){LoadError=true;}
+    }
+    public void Save(){
+        if(LoadError)throw new IOException("Could not read existing profiles. Original kept.");
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        var tmp=path+"."+Guid.NewGuid().ToString("N");
+        File.WriteAllLines(tmp,new[]{Selected.Name}.Concat(All.Where(b=>b.Custom).Select(b=>string.Join("\t",b.Name,b.Want,b.Avoid,b.Gear))));
+        if(File.Exists(path))File.Replace(tmp,path,null);else File.Move(tmp,path);
+    }
+}
