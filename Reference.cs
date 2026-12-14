@@ -135,6 +135,11 @@ sealed class Reference {
             .Select(k=>k+"   "+saved.Get(k)+" → "+Get(k)).ToArray();
     }
     public static void Apply(Item item,Build build,Reference current){
+        if(build.NeedsCheck(item.Slot)){
+            item.Focus="Gear changed  ·  Alt over equipped "+(item.Slot=="rings"?"ring "+build.Ring:Label(item.Slot));
+            item.Why="The icon changed. Check the equipped item to refresh its stats.";
+            return;
+        }
         var saved=build.Saved(item.Slot);
         if(saved==null)return;
         string ring=item.Slot=="rings"?"Ring "+build.Ring+"   ·   ":"";

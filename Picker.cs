@@ -149,12 +149,13 @@ class Picker:Form {
             bool same=value!=null && value.Same(saved);
             remember.Visible=value!=null && pending==null && !clearing && !same;
             remember.Text="Use as my "+slot;
-            forget.Visible=saved!=null || pending!=null;
+            forget.Visible=saved!=null || pending!=null || b.NeedsCheck(i.Slot);
             forget.Text=pending!=null || clearing?"Undo":"Clear";
             reference.Text=!comparable?"Choose an Ice Shot gear slot for comparisons.":
                 clearing?"Apply to clear the saved "+slot+" for this build.":
                 pending!=null?"Apply to remember "+pending.Name+" for this session. "+pending.Summary:
-                saved!=null?(b.IsTracked(i.Slot)?"Seen on Shift   ·   ":"This session   ·   ")+saved.Name+Environment.NewLine+saved.Summary:
+                b.NeedsCheck(i.Slot)?"Icon changed. Hold Alt over the equipped "+slot+" to refresh.":
+                saved!=null?(b.SeenOnAlt(i.Slot)?"Seen on Alt   ·   ":b.IsTracked(i.Slot)?"Seen on Shift   ·   ":"This session   ·   ")+saved.Name+Environment.NewLine+saved.Summary:
                 value!=null?"Use this "+slot+" as your reference? Check the numbers before saving.":
                 index<0?"No clear values for this "+slot+". Check the item in game.":
                 isRing?"Use Alt on a ring, then select its position here.":"Hold Shift to compare two items and remember your equipped "+slot+".";
@@ -180,7 +181,8 @@ class Picker:Form {
             b.Crit?"Use Midgame if you aren’t building around critical hits yet.":
             b.Mid?"Try Hybrid if you add Ghost Dance, or Critical if your gear supports critical hits.":
             "Switch to Midgame when you survive maps comfortably and need more damage.";
-        descriptor.Text="A diamond marks a stat your build wants.";
+        descriptor.Text=b.Inventory.Pending.Count==0?"A diamond marks a stat your build wants.":
+            b.Inventory.Reminder();
     }
     void SelectRing(int n){
         if(ring==n)return;
