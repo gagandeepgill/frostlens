@@ -83,6 +83,98 @@ class Check {
         }
         return b;
     }
+    static Bitmap Pair(bool marker=true,int gap=20){
+        var scene=new Bitmap(1920,1080);
+        using(var g=Graphics.FromImage(scene))
+        using(var f=new Font("Georgia",18,GraphicsUnit.Pixel))
+        using(var fmt=new StringFormat{Alignment=StringAlignment.Center})
+        using(var gold=new SolidBrush(Color.FromArgb(244,211,127)))
+        using(var blue=new SolidBrush(Color.FromArgb(163,163,255)))
+        using(var edge=new Pen(Color.FromArgb(165,129,73)))
+        using(var header=new SolidBrush(Color.FromArgb(54,42,28))){
+            g.Clear(Color.FromArgb(29,27,26));
+            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            for(int n=0;n<2;n++){
+                bool left=n==0;
+                int x=left?680:1220+gap;
+                g.FillRectangle(Brushes.Black,x-270,294,540,326);
+                g.FillRectangle(header,x-270,294,540,58);
+                g.DrawRectangle(edge,x-270,294,540,326);
+                g.DrawLine(edge,x-270,352,x+270,352);
+                g.DrawLine(edge,x-170,460,x+170,460);
+                if(left && marker)g.DrawString("EQUIPPED",f,Brushes.White,x,264,fmt);
+                string[] lines={left?"DUSK STRIDE":"FROST MARCH","BOUND BOOTS","BOOTS",
+                    left?"EVASION RATING: 279":"EVASION RATING: 345","REQUIRES: LEVEL 58, 33 DEX",
+                    left?"20% INCREASED MOVEMENT SPEED":"30% INCREASED MOVEMENT SPEED",
+                    left?"+63 TO MAXIMUM LIFE":"+105 TO MAXIMUM LIFE",
+                    left?"+38% TO FIRE RESISTANCE":"+26% TO FIRE RESISTANCE",
+                    left?"+24 TO DEXTERITY":"+21 TO DEXTERITY"};
+                int[] ys={300,324,367,392,425,477,507,537,567};
+                for(int i=0;i<lines.Length;i++)g.DrawString(lines[i],f,i<2?gold:i<5?Brushes.LightGray:blue,x,ys[i],fmt);
+            }
+        }
+        return scene;
+    }
+    static void CompareChecks(Model model,string output){
+        var build=Build.Defaults()[0];
+        var pointer=new Point(1550,636);
+        using(var frame=Pair()){
+            var pair=Comparison.Read(frame,pointer,model,build).Result;
+            Expect(pair!=null,"two distinct boot cards detected");
+            Console.WriteLine("Shift fixture "+pair.Cards+" "+string.Join(", ",pair.Keys.Select(k=>k+" "+pair.Delta(k))));
+            var box=pair.Place(frame,pointer);
+            Expect(!box.IsEmpty && !box.IntersectsWith(pair.Cards) && !box.Contains(pointer),"card placement");
+            using(var layer=pair.Render(box.Size)){
+                if(output!=null){
+                    using(var g=Graphics.FromImage(frame))g.DrawImageUnscaled(layer,box.Location);
+                    using(var image=frame.Clone(new Rectangle(357,226,1206,740),PixelFormat.Format32bppArgb))
+                        image.Save(output,ImageFormat.Png);
+                }
+            }
+            var alternate=pair.Place(frame,new Point(box.Left+5,box.Top+5));
+            Expect(!alternate.IsEmpty && !alternate.IntersectsWith(pair.Cards) && alternate!=box,"move panel off cursor");
+            Expect(pair.Delta("Move speed")=="+10%" && pair.Delta("Life")=="+42" && pair.Delta("Fire resist")=="−12%","OCR signed changes");
+        }
+        if(output!=null)return;
+        using(var separated=Pair(true,235))
+            Expect(Comparison.Read(separated,pointer,model,build).Result==null,"unrelated distant tooltips");
+        using(var frame=Pair(false)){
+            var neutral=Comparison.Read(frame,pointer,model,build).Result;
+            Expect(neutral!=null&&neutral.Delta("Life")=="","missing label never establishes an equipped item");
+            using(var layer=neutral.Render(neutral.Place(frame,pointer).Size))
+                Expect(layer.GetPixel(20,20).A>230,"unlabelled pair remains visible");
+        }
+        using(var frame=Pair())
+        using(var wide=new Bitmap(2200,1080)){
+            using(var g=Graphics.FromImage(wide)){
+                g.DrawImageUnscaled(frame,0,0);
+                g.DrawImage(frame,new Rectangle(1530,294,540,326),new Rectangle(410,294,540,326),GraphicsUnit.Pixel);
+            }
+            Expect(Comparison.Read(wide,new Point(1200,700),model,build).Result==null,"three cards are ambiguous");
+        }
+        Func<string[],Reference> read=lines=>Reference.Read(model.Read(lines,build));
+        var a=read(new[]{"Bound Boots","+63 to maximum Life","+34 to Dexterity"});
+        var b=read(new[]{"Bound Boots","+105 to maximum Life","+34 to Dexterity"});
+        var c=read(new[]{"Bound Boots","+55 to Strength"});
+        var ring=read(new[]{"Iron Ring","+63 to maximum Life"});
+        build.Remember(c);
+        var area=new Rectangle(20,130,720,310);
+        var cold=read(new[]{"Iron Ring","Adds 12 to 35 Cold Damage to Attacks"});
+        var other=read(new[]{"Iron Ring","Adds 9 to 40 Cold Damage to Attacks"});
+        Expect(Comparison.Match(cold,other,true,false,build,area).Delta("Cold to attacks")=="","keep both endpoints of a damage range");
+        var switched=Comparison.Match(a,b,false,true,build,area);
+        Expect(switched.Delta("Life")=="−42" && switched.Delta("Dexterity")=="" && build.Saved("boots")==c,"equipped on right, tie, saved gear untouched");
+        Expect(Comparison.Match(a,b,true,true,build,area)==null && Comparison.Match(a,null,true,false,build,area)==null,"reject two equipped or missing");
+        Expect(Comparison.Match(a,c,false,true,build,area)==null && Comparison.Match(a,ring,true,false,build,area)==null,"reject unrelated stats and slots");
+        using(var frame=new Bitmap(800,600)){
+            var box=switched.Place(frame,Point.Empty);
+            Expect(!box.IsEmpty && !box.IntersectsWith(area),"small frame");
+            using(var layer=switched.Render(box.Size))Expect(layer.Width==360,"minimum size");
+            using(var g=Graphics.FromImage(frame))g.Clear(Color.DarkGoldenrod);
+            Expect(switched.Place(frame,Point.Empty)==box,"keep visible rows on a bright background");
+            Expect(Comparison.Match(a,b,true,false,build,new Rectangle(0,0,800,600)).Place(frame,Point.Empty).IsEmpty,"skip when no space");
+        }
+    }
     // Drive the actual timer path on synthetic frames without touching the system cursor.
     static void MotionChecks(){
         using(var frame=Sample())
@@ -115,6 +207,37 @@ class Check {
                 Game.Fixture=blank;lens.TestPress();finish();
                 Thread.Sleep(450);lens.TestTick();finish();
                 Expect(!lens.Showing && Game.Shots==5,"blank screen never retries");
+            }
+            Game.Fixture=frame;
+            Game.ShiftDown=true;lens.TestTick();
+            Thread.Sleep(180);lens.TestTick();finish();
+            Expect(Game.Shots==6 && !lens.Showing,"one Shift press reads once, single tooltip is insufficient");
+            Game.ShiftDown=false;lens.TestTick();
+            using(var pair=Pair()){
+                Game.Fixture=pair;Game.Pointer=new Point(1550,636);
+                Action<bool> shift=held=>{Game.ShiftDown=held;lens.TestTick();};
+                Action settle=()=>{Thread.Sleep(145);lens.TestTick();};
+                shift(true);settle();
+                Expect(Game.Shots==6,"ignore Shift already held when activated");
+                shift(false);shift(true);shift(false);settle();
+                Expect(Game.Shots==6,"short tap cancelled before capture");
+                shift(true);Game.Pointer=new Point(1560,636);settle();settle();
+                Expect(Game.Shots==6,"motion cancels pending capture without rearming");
+                shift(false);shift(true);settle();finish();
+                for(int i=0;i<15;i++)shift(true);
+                Expect(lens.Showing && Game.Shots==7,"one hold reads both cards once");
+                shift(false);
+                Expect(!lens.Showing,"release hides comparison");
+                shift(true);settle();shift(false);finish();
+                Expect(!lens.Showing && Game.Shots==8,"release during OCR discards result");
+                shift(true);settle();Game.Fixture=null;lens.TestTick();finish();
+                Game.Fixture=pair;settle();settle();
+                Expect(!lens.Showing && Game.Shots==9,"focus loss cancels without rearming");
+                shift(false);shift(true);settle();finish();lens.TestExpire();settle();
+                Expect(!lens.Showing && Game.Shots==10,"timeout cannot repeat while held");
+                lens.TestShiftEnabled(false);shift(false);shift(true);settle();
+                Expect(!lens.Showing && Game.Shots==10,"Shift disabled");
+                shift(false);
             }
             Game.Mock=false;Game.Fixture=null;
         }
@@ -487,6 +610,7 @@ class Check {
             }
             return;
         }
+        if(args.Length>0&&args[0]=="shift-preview"){CompareChecks(new Model(),args[1]);return;}
         bool background=args.Length>0 && args[0]=="background";
         if(!background && args.Length>0&&args[0]!="bow-preview"){Preview.Export(args[0]);return;}
         Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
@@ -734,6 +858,7 @@ class Check {
         EquipmentChecks(m);
         if(background)BackgroundPickerChecks(m);
         else GuidePickerChecks(m);
+        CompareChecks(m,null);
         MotionChecks();
         Console.WriteLine(checks+" checks passed");
     }

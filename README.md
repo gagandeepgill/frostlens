@@ -1,5 +1,13 @@
 # FrostLens
 
+## Compare with Shift
+
+Hover an identified item and hold **Shift** still while PoE 2 displays both tooltips. FrostLens places up to six shared stats beside them. Release Shift to dismiss the comparison. Press again over the next item. No import or clipboard is needed.
+
+The columns follow the tooltips on screen. When exactly one card has a readable English “Equipped” or “Currently equipped” label, the other column shows the change from equipped to candidate. For example, 20% to 30% shows +10%, a gain of ten percentage points. Ranges keep both endpoints. Without a label, compare the left and right values directly. The panel skips unknown values, mixed slots, ambiguous pairs and layouts with no space.
+
+Shift is on by default. Each fresh hold with the game focused and the pointer inside it can read one local crop, even during chat or combat. To switch it off for this session, right-click the snowflake and uncheck **Compare visible items on Shift**. **Pause all item checks** stops both shortcuts. A quick tap, moving more than six pixels, switching windows or waiting eight seconds cancels the comparison. Shift checks leave your last Ctrl+F8 item and saved references alone.
+
 ## Getting started with Ice Shot
 
 Hover an identified item and press **Ctrl+F8** once. Read the short check by the tooltip first. Diamonds identify useful stats. Three matching stats can still have small values, so check the numbers before swapping. If the area around an item is busy, open the snowflake in the tray to see the same advice on the last item.
@@ -39,7 +47,7 @@ Click the snowflake in the Windows system tray, or run FrostLens.exe again, to s
 
 ## How it works
 
-The external click-through window tints blue, pale cyan and muted gold pixels in recognized stat rows. PoE 2 still renders the original letters. The legend and hint use Cambria. A Ctrl+F8 press reads one local screen crop while the game is active. The timer checks window focus, position and expiry without capturing pixels. It sends no game input and uses no clipboard, process memory, saved screenshots or network service. It does not modify game files or expose hidden Alt data or market prices.
+The external click-through window tints blue, pale cyan and muted gold pixels in recognized stat rows. PoE 2 still renders the original letters. The legend and hint use Cambria. Ctrl+F8 checks one item. Shift reads both cards from the same crop. The timer checks foreground focus, cursor position, expiry and Shift state. A held key cannot trigger a second read. It sends no game input and uses no clipboard, process memory, saved screenshots or network service. It does not modify game files or expose hidden Alt data or market prices.
 
 Windows OCR can miss modifiers or read numbers incorrectly. Overlapping cards, tinted displays, very small text and unusual layouts may affect recognition. Tier labels in details are estimates from value ranges. Use the game's advanced display to confirm.
 
@@ -57,11 +65,18 @@ From Git Bash on x64 Windows with .NET Framework 4.8 and the Windows 10 SDK inst
     bash build.sh test
     ./bin/Check.exe
     ./bin/Check.exe background
+    ./bin/Check.exe shift-preview bin/shift-sample.png
     ./bin/Check.exe stage
     ./bin/Check.exe picker
     ./bin/Check.exe guide-stage
 
 Use the background command for generated equipment, OCR and detached picker checks. The other stages open native test windows. No test requires PoE 2.
+
+## Shift checks, December 14, 2026
+
+Before this change the synthetic Shift press in Check.MotionChecks produced zero reads. The test now counts one capture for a hold and checks release during OCR, focus changes, movement, a disabled shortcut and expiry. The timer waits at least 110 ms from detecting a press to let the comparison draw. The delay needs a native check with the game open.
+
+Check.CompareChecks runs Windows OCR on generated English tooltips and uses the same drawing code as the overlay. The boots preview shows +42 life, +10 percentage points of movement speed and −12 percentage points of fire resistance. It also tests swapped positions, missing labels, a third card and placement near the pointer. The background run passed 643 checks. The preview uses sample items. No physical Shift input, live game layout or native overlay interaction was tested.
 
 ## Equipment import and screen reads, December 14, 2026
 

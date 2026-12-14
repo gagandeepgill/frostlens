@@ -108,10 +108,12 @@ sealed class Reference {
         return other!=null && other.Slot==Slot && Name==other.Name && numbers.Count==other.numbers.Count &&
             numbers.All(p=>other.Get(p.Key)==p.Value);
     }
+    public IEnumerable<string> Shared(Reference other,Build build){
+        if(other==null || other.Slot!=Slot)return Enumerable.Empty<string>();
+        return Keys(build).Where(k=>other.Get(k)!=null).OrderBy(k=>other.Get(k)==Get(k));
+    }
     public string[] Compare(Reference saved,Build build){
-        if(saved==null || saved.Slot!=Slot)return new string[0];
-        return Keys(build).Where(k=>saved.Get(k)!=null)
-            .OrderBy(k=>saved.Get(k)==Get(k))
+        return Shared(saved,build)
             .Select(k=>k+"   "+saved.Get(k)+" → "+Get(k)).ToArray();
     }
     public static void Apply(Item item,Build build,Reference current){
