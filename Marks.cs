@@ -62,7 +62,7 @@ class Marks : Glass {
         }
         return Rectangle.Intersect(new Rectangle(Point.Empty,size),Rectangle.FromLTRB(size.Width/2-half,top,size.Width/2+half,bottom));
     }
-    public static unsafe Bitmap Render(Item item,Bitmap source,int h,Build build,bool tip){
+    public static unsafe Bitmap Render(Item item,Bitmap source,int h,Build build,bool tip,string price=null){
         int extra=tip?Math.Max(35,h/29):0;
         var bitmap=new Bitmap(source.Width,source.Height+extra,PixelFormat.Format32bppPArgb);
         var area=new Rectangle(Point.Empty,source.Size);
@@ -115,7 +115,7 @@ class Marks : Glass {
                     var missing=item.Targets.FirstOrDefault(t=>!t.Hit);
                     string hint=item.State=="Off build"?"":missing==null?"  ·  Compare rolls":"  ·  Check "+missing.Name;
                     g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                    string price=Market.Estimate(item,DateTime.Now);
+                    if(price==null)price=Market.Estimate(item,DateTime.Now);
                     string caption=price==""?build.Name+"    /    "+item.State+hint:item.State+"   ·   "+price;
                     if(price!="" && g.MeasureString(caption,font).Width>w-6)caption=price;
                     g.DrawString(caption,font,Brushes.Wheat,bar,fmt);
@@ -125,9 +125,9 @@ class Marks : Glass {
         return bitmap;
     }
     public bool ShowLegend=true;
-    public void Present(Item item,Bitmap source,Rectangle card,Rectangle game,Point mouse,Build build){
+    public void Present(Item item,Bitmap source,Rectangle card,Rectangle game,Point mouse,Build build,Func<Rectangle,bool> free=null){
         Point dst;
-        using(var bitmap=Legend.Compose(item,source,card,game,mouse,build,ShowLegend,out dst)){
+        using(var bitmap=Legend.Compose(item,source,card,game,mouse,build,ShowLegend,out dst,free)){
             var dc=CreateCompatibleDC(IntPtr.Zero);
             if(dc==IntPtr.Zero){Hide();return;}
             IntPtr handle=IntPtr.Zero,old=IntPtr.Zero;

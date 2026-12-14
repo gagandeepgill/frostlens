@@ -19,7 +19,7 @@ static class Examples {
         new[]{"Ember Branch","Bone Wand","Wand","56% increased Spell Damage","12% increased Cast Speed","+22 to Intelligence"}
     };
     public static Item Regrade(Item seen,Build b){
-        var i=new Item{Name=seen.Name,TitleTop=seen.TitleTop,TitleBox=seen.TitleBox,Base=seen.Base,Slot=seen.Slot,Summary=seen.Summary,Properties=seen.Properties.ToList(),
+        var i=new Item{Name=seen.Name,TitleTop=seen.TitleTop,TitleBox=seen.TitleBox,BaseBox=seen.BaseBox,TextBoxes=seen.TextBoxes,Base=seen.Base,Slot=seen.Slot,Summary=seen.Summary,Properties=seen.Properties.ToList(),
             Stats=seen.Stats.Select(s=>new Stat{Text=s.Text,Detail=s.Detail,Box=s.Box}).ToList()};
         Targets.Rate(i,b);return i;
     }

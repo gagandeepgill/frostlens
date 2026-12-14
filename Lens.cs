@@ -215,7 +215,7 @@ class Lens : ApplicationContext {
 #if TEST
                         if(Game.Mock)return;
 #endif
-                        if(inline)marks.Present(item,original,rc,game,mouse,selected);
+                        if(inline)marks.Present(item,original,rc,game,mouse,selected,Legend.FreeSpace(b,crop));
                         if(details||!inline)panel.Present(item,game,Rectangle.Inflate(rc,game.Height/35,0),mouse,false,selected);
                     }
                     Status(item.State+" • "+item.Matched+" matches");

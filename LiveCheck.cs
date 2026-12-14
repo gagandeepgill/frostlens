@@ -78,8 +78,11 @@ static class LiveCheck {
                             if(!Same(mouse,game)||!stamp.Stable())break;
                             var item=Examples.Regrade(first,build);
                             bool tip;
-                            var key=Legend.Place(item,rect,game,mouse,out tip);
-                            marks.Present(item,source,rect,game,mouse,build);
+                            var free=Legend.FreeSpace(frame,crop);
+                            var key=Legend.Place(item,rect,game,mouse,out tip,free);
+                            var inside=Corners.Find(source,item,game.Height,new Point(mouse.X-rect.X,mouse.Y-rect.Y),false);
+                            if(!inside.IsEmpty){inside.Offset(rect.Location);key=inside;}
+                            marks.Present(item,source,rect,game,mouse,build,free);
                             var start=sw.ElapsedMilliseconds;
                             while(sw.ElapsedMilliseconds-start<220 && Same(mouse,game))Wait(35);
                             if(!Same(mouse,game)||!stamp.Stable())break;

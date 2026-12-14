@@ -19,7 +19,14 @@ static class Market {
             a<=0 || b<a || aps<.5 || aps>5)return 0;
         return (a+b)*aps/2;
     }
+    public const string Range="12–15";
+    public static readonly string DateLabel=Checked.ToString("MMM d",CultureInfo.InvariantCulture);
     public static string Estimate(Item item,DateTime now){
+        bool current;
+        return Estimate(item,now,out current);
+    }
+    public static string Estimate(Item item,DateTime now,out bool current){
+        current=false;
         if(item.Slot!="bows"||Key(item.Base)!="greatbow")return "";
         var mods=item.Stats.Select(s=>Key(s.Text)).ToArray();
         var dps=PhysicalDps(item);
@@ -28,6 +35,7 @@ static class Market {
             !mods.Contains("50reducedprojectilerange")||!mods.Contains("20tomaximumquality"))return "";
         string label=dps.ToString("0",CultureInfo.InvariantCulture)+" pDPS";
         if(now<Checked.Date||now>Checked.AddHours(24))return label+"   ·   Recheck Greatbow asks in tray";
-        return label+"   ·   Est. 12–15 div   ·   Dec 14";
+        current=true;
+        return label+"   ·   Est. "+Range+" div   ·   "+DateLabel;
     }
 }

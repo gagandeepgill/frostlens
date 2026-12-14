@@ -17,7 +17,8 @@ class Item {
     public string Name, Slot, Base, Summary, Focus;
     public string State;
     public int Matched,TitleTop;
-    public System.Drawing.Rectangle TitleBox;
+    public System.Drawing.Rectangle TitleBox,BaseBox;
+    public System.Drawing.Rectangle[] TextBoxes=new System.Drawing.Rectangle[0];
     public Target[] Targets;
     public List<string> Properties=new List<string>();
     public List<Stat> Stats=new List<Stat>();
@@ -95,7 +96,8 @@ class Model {
         return Read(lines.Select(s=>new Fragment{Text=s}),build);
     }
     public Item Read(IEnumerable<Fragment> lines,Build build){
-        var parts=lines.Select(l=>new Fragment{Text=Clean(l.Text),Box=l.Box}).Where(t=>t.Text.Length>=3).ToArray();
+        var raw=lines.ToArray();
+        var parts=raw.Select(l=>new Fragment{Text=Clean(l.Text),Box=l.Box}).Where(t=>t.Text.Length>=3).ToArray();
         var a=parts.Select(t=>t.Text).ToArray();
         string[] data=null; string slot=null;
         int index=-1;
@@ -119,6 +121,8 @@ class Model {
         if(slot==null || a.Any(t=>Key(t).Contains("unidentified")))return null;
 
         var item=new Item{Slot=slot,Base=data==null?Title(slot):Title(data[1])};
+        item.BaseBox=parts[index].Box;
+        item.TextBoxes=raw.Select(l=>l.Box).Where(box=>!box.IsEmpty).ToArray();
         item.Name=item.Base;
         if(data!=null && index>0 && Regex.IsMatch(a[index-1],@"^[A-Za-z '’-]{4,30}$") && a[index-1].Contains(" ")) item.Name=Title(a[index-1]);
         var first=parts[item.Name!=item.Base?index-1:index].Box;

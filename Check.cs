@@ -118,6 +118,95 @@ class Check {
             timer.Start();f.ShowDialog();timer.Stop();Game.Mock=false;
         }
     }
+    static void CornerChecks(Model model,Build build){
+        int lastWidth=0;
+        foreach(int h in new[]{720,900,1080,1369,1440,2160}){
+            int w=(int)(h*.253)*2;
+            var area=new Rectangle(-w-50,120,w,h/2);
+            var screen=new Rectangle(-2*h,0,2*h,h);
+            var first=new Point(-1,-1);
+            using(var card=new Bitmap(w,area.Height)){
+                using(var g=Graphics.FromImage(card))g.DrawLine(Pens.Gold,0,h/10,w-1,h/10);
+                var item=model.Read(Examples.Items[1],build);
+                item.TitleTop=h/20;
+                item.TitleBox=new Rectangle(w/3,item.TitleTop,w/3,h/60);
+                item.BaseBox=new Rectangle(w/3,h/12,w/3,h/60);
+                foreach(var stat in item.Stats)stat.Box=new Rectangle(5,h/4,w-10,h/60);
+                var left=Corners.Find(card,item,h,first,false);
+                var right=Corners.Find(card,item,h,first,true);
+                if(h<952){
+                    Expect(left.IsEmpty && right.IsEmpty,"compact screen avoids tiny corners "+h);
+                    bool tip;
+                    var key=Legend.Place(item,area,screen,Point.Empty,out tip);
+                    Expect(!key.IsEmpty && screen.Contains(key) && key.Bottom<=area.Top+item.TitleTop,"compact legend "+h);
+                    if(h==720)Expect(key.Height>=52,"small width wraps legend");
+                    continue;
+                }
+                Expect(left.Width>lastWidth && left.Width==right.Width && !left.IntersectsWith(right),"independent scaling "+h);
+                lastWidth=left.Width;
+                Expect(left.Top>item.BaseBox.Bottom && left.Bottom<h/4,"between name and mods "+h);
+                item.TextBoxes=new[]{new Rectangle(left.Right-4,left.Top,8,20)};
+                if(h==1080){
+                    item.TextBoxes=new[]{new Rectangle(left.Right-8,left.Top,8,20)};
+                    Expect(Corners.Find(card,item,h,first,false).IsEmpty,"1080 fallback preserves padding at the minimum size");
+                    item.TextBoxes=new[]{new Rectangle(left.Right-4,left.Top,8,20)};
+                }
+                var reduced=Corners.Find(card,item,h,first,false);
+                Expect(!reduced.IsEmpty && reduced.Width<left.Width && reduced.Right<=left.Right-4,"shrink around a long property "+h);
+                Expect(Corners.Find(card,item,h,first,true)==right,"right retains full width "+h);
+                item.TextBoxes=new Rectangle[0];
+                Expect(Corners.Find(card,item,h,left.Location,false).IsEmpty,"cursor at left "+h);
+                Expect(Corners.Find(card,item,h,left.Location,true)==right,"right unaffected "+h);
+                using(var g=Graphics.FromImage(card)){
+                    g.FillRectangle(Brushes.White,10,h/8,6,7);
+                    g.FillRectangle(Brushes.White,10+h/100,h/8,6,7);
+                }
+                Expect(Corners.Find(card,item,h,first,false).IsEmpty,"unrecognized icon "+h);
+                Expect(Corners.Find(card,item,h,first,true)==right,"icon on opposite side "+h);
+                item.TextBoxes=new[]{new Rectangle(0,h/8,w,8)};
+                Expect(Corners.Find(card,item,h,first,true).IsEmpty,"long OCR row "+h);
+                item.TextBoxes=new Rectangle[0];
+                using(var g=Graphics.FromImage(card))g.FillRectangle(Brushes.Black,w-55,0,55,h/8);
+                Expect(Corners.Find(card,item,h,first,true).IsEmpty,"missing banner edge "+h);
+            }
+        }
+        using(var capture=new Bitmap(1000,860)){
+            var game=new Rectangle(-1100,45,1000,860);
+            var free=Legend.FreeSpace(capture,game);
+            var card=new Rectangle(-950,145,690,540);
+            var item=model.Read(Examples.Items[2],build);
+            item.TitleTop=45;
+            bool tip;
+            var above=Legend.Place(item,card,game,Point.Empty,out tip,free);
+            Expect(above.Bottom<card.Top+item.TitleTop && !above.IsEmpty && tip,"clear fallback on second monitor");
+            using(var g=Graphics.FromImage(capture))g.FillRectangle(Brushes.White,400,above.Top-game.Top+10,120,10);
+            var below=Legend.Place(item,card,game,Point.Empty,out tip,free);
+            Expect(below.Top>=card.Bottom && !tip,"avoid upper text");
+            using(var g=Graphics.FromImage(capture))g.FillRectangle(Brushes.Gold,390,card.Bottom-game.Top+10,200,10);
+            Expect(Legend.Place(item,card,game,Point.Empty,out tip,free).IsEmpty && !tip,"no fallback over an extra modifier");
+            Expect(!free(new Rectangle(game.Left-10,game.Top,100,100)),"uncaptured area is unavailable");
+        }
+        foreach(var lines in Examples.Items){
+            var item=model.Read(lines,build);
+            item.TitleTop=45;
+            item.TitleBox=new Rectangle(250,45,190,24);
+            item.BaseBox=new Rectangle(250,78,190,24);
+            foreach(var stat in item.Stats)stat.Box=new Rectangle(85,190,500,20);
+            using(var source=new Bitmap(692,500)){
+                using(var g=Graphics.FromImage(source))g.DrawLine(Pens.Gold,0,113,691,113);
+                Expect(Corners.Find(source,item,1369,Point.Empty,false).IsEmpty,"short header "+item.Slot);
+                foreach(var stat in item.Stats)stat.Box=new Rectangle(85,320,500,20);
+                var row=new Rectangle(0,153,692,22);
+                item.TextBoxes=new[]{row};
+                var area=new Rectangle(-800,240,692,500);
+                Point at;
+                using(var layer=Legend.Compose(item,source,area,new Rectangle(-1920,0,1920,1369),Point.Empty,build,true,out at)){
+                    Expect(at.Y<area.Y,"outside on long line "+item.Slot);
+                    Expect(Enumerable.Range(0,row.Width).All(x=>layer.GetPixel(x,row.Y+area.Y-at.Y).A==0),"clear across row "+item.Slot);
+                }
+            }
+        }
+    }
     static int checks;
     static void Expect(bool success,string description){
         if(!success){Console.Error.WriteLine("Failed: "+description);Environment.Exit(1);}
@@ -170,13 +259,16 @@ class Check {
                 var ys=new[]{230,259,305,334,363,391,419,458,497,525,565,593,632,660,689,717,745,773,801};
                 for(int n=0;n<rows.Length;n++)g.DrawString(rows[n],font,n<2?Brushes.Yellow:n<8?Brushes.LightGray:n<10||n==18?cyan:n>=12&&n<=14?gold:blue,900,ys[n],fmt);
             }
+            using(var g=Graphics.FromImage(scene))g.DrawLine(Pens.Gold,552,288,1248,288);
             var area=Detect.Find(scene,new Point(900,1016),1369);
             Expect(area.Top<230&&area.Bottom>=835,"full Greatbow card "+area);
             var item=Lens.Read(scene,area,m,def[0]).Result;
             Expect(item!=null&&item.Slot=="bows"&&item.Stats.Count==11,"Greatbow OCR");
             Expect(Math.Abs(Market.PhysicalDps(item)-334.645)<.001,"Greatbow pDPS "+item.Summary);
             Expect(Market.Estimate(item,Market.Checked).Contains("12–15"),"priced Greatbow");
-            Expect(Market.Estimate(item,Market.Checked.AddDays(2)).Contains("Recheck"),"stale estimate");
+            bool fresh;
+            Expect(Market.Estimate(item,Market.Checked.AddDays(2),out fresh).Contains("Recheck") && !fresh,"stale estimate");
+            Expect(Market.Estimate(item,Market.Checked,out fresh).Contains(Market.Range) && fresh,"dated corner estimate");
             var other=Examples.Regrade(item,def[2]);
             other.Stats.RemoveAt(1);
             Expect(Market.Estimate(other,Market.Checked)=="","no pricing without arrow");
@@ -189,9 +281,29 @@ class Check {
             using(var card=scene.Clone(area,PixelFormat.Format32bppArgb))
             using(var output=Marks.Render(item,card,1369,def[0],false)){
                 Point location;
-                using(var blocked=Legend.Compose(item,card,area,new Rectangle(Point.Empty,scene.Size),new Point(900,area.Bottom+40),def[0],true,out location)){
-                    if(Market.Estimate(item,DateTime.Now)!="")
+                using(var available=Legend.Compose(item,card,area,new Rectangle(Point.Empty,scene.Size),new Point(900,1016),def[0],true,out location)){
+                    Expect(location==area.Location && available.GetPixel(60,365-area.Top).A>0,"open Greatbow corner gets the legend");
+                }
+                var left=Corners.Find(card,item,1369,Point.Empty,false);
+                var right=Corners.Find(card,item,1369,Point.Empty,true);
+                Expect(!left.IsEmpty && !right.IsEmpty,"space on both sides");
+                bool current;
+                Market.Estimate(item,DateTime.Now,out current);
+                using(var layer=Legend.Compose(item,card,area,new Rectangle(Point.Empty,scene.Size),Point.Empty,def[0],true,out location))
+                using(var rendered=new Bitmap(card)){
+                    using(var g=Graphics.FromImage(rendered))g.DrawImageUnscaled(layer,location.X-area.X,location.Y-area.Y);
+                    Expect(new HoverStamp(card,area,item).Matches(rendered),"corner text does not invalidate hover");
+                    Expect((layer.GetPixel(right.Left+6,right.Top+6).A!=0)==current,"only current asks inside");
+                    Expect(item.TextBoxes.All(r=>!left.IntersectsWith(r)&&!right.IntersectsWith(r)),"clear of all OCR rows");
+                }
+                using(var off=Legend.Compose(item,card,area,new Rectangle(Point.Empty,scene.Size),Point.Empty,def[0],false,out location)){
+                    Expect(off.GetPixel(left.Left+8,left.Top+8).A==0,"hidden legend stays hidden");
+                }
+                using(var crowded=new Bitmap(card)){
+                    using(var brush=Graphics.FromImage(crowded))brush.FillRectangle(Brushes.Gray,0,303-area.Top,card.Width,10);
+                    using(var blocked=Legend.Compose(item,crowded,area,new Rectangle(Point.Empty,scene.Size),new Point(900,area.Bottom+40),def[0],true,out location)){
                         Expect(blocked.GetPixel(346,legend.Top-location.Y-20).A>0,"price visible when cursor blocks footer");
+                    }
                 }
                 if(args.Length==2&&args[0]=="bow-preview"){
                     Point origin;
@@ -360,6 +472,7 @@ class Check {
             }
             Console.WriteLine("Fixture elapsed "+sw.ElapsedMilliseconds+" ms");
         }
+        CornerChecks(m,def[0]);
         MotionChecks();
         Console.WriteLine(checks+" checks passed");
     }

@@ -4,7 +4,7 @@
 
 Run FrostLens.exe on Windows with English OCR installed. Use the English PoE 2 client in windowed or borderless mode. Hover an identified item. You can move within its inventory box or across a visible tooltip. FrostLens follows the tooltip until PoE 2 hides or changes it, or loses focus.
 
-The horizontal legend sits above the detected title. If it would cross the window edge or pointer, it replaces the bottom hint when space permits. Green means damage, blue defense, purple high priority for this build and yellow situational. Original means no tint. Diamonds mark targets for the selected gear slot. A fit counts types of stats, not their strength. Verify actual rolls, resistance caps and skill requirements before switching items.
+The legend fits under the name on the left. A current Greatbow estimate can appear on the right. Each side shrinks independently to fit clear space. Crowded tooltips use an external bar above or below the item. Narrow bars wrap the legend into two rows. If there’s no clear space, FrostLens skips that label and keeps the stat colors. Green means damage, blue defense, purple high priority for this build and yellow situational. Original means no tint. Diamonds mark targets for the selected gear slot. A fit counts types of stats, not their strength. Verify actual rolls, resistance caps and skill requirements before switching items.
 
 Click the snowflake in the Windows system tray, or run FrostLens.exe again, to switch builds. The picker can rescore the last hover. Right-click the snowflake to hide the color legend, show the detailed side panel, pause or exit. The build is saved under %LOCALAPPDATA%/FrostLens/profiles.tsv. Display toggles last for the session.
 
@@ -63,3 +63,10 @@ The previous six-pixel movement threshold canceled both an in-flight read and an
 Check.cs drives the timer with synthetic game frames and pointer positions. The regression failed on the original movement reset, then caught a stale highlight on a title-only change. It also covers a cursor over text, loss of focus during OCR, an empty frame and tint without the underlying text. The pointer substitute is compiled only into Check.exe.
 
 On Dec 14, the live motion test held one highlight across 87 samples with up to 96 pixels of movement. The next highlight appeared 328 ms after the previous one cleared. The second stayed for 182 samples and up to 72 pixels of movement. The live window showed Brood Flight, a Fire Quiver, with its own highlights. The distances measure the larger horizontal or vertical displacement from each starting position. The test tracked visible overlay instances and did not record the game screen. Check.exe motion-stage opens a standalone native card for reproducing movement without a game session.
+
+
+## Responsive tooltip layout, Dec 14
+
+Detect.Find estimates the capture width from the game height. A dark capture margin alone doesn't tell us how wide the item is. Corners.Find checks for the title border on each side and reserves space around the cursor, all OCR boxes and the first modifier. It also checks pixels for content OCR missed. The external bars use the original screen crop. Bright inventory art can suppress a label. The checks run when a hover is recognized.
+
+Check.CornerChecks covers 720, 900, 1080, 1369, 1440 and 2160 pixel heights. It also uses the ten example item types with short headers and a long line across both corners. The native Skull Wrap test passed a click through the left legend. A saved Dire Bane capture had room for two 166 × 136 pixel panels and still matched the hover detector after compositing. These are fixture and capture checks. The earlier live results above predate this layout.
