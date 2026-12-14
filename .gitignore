@@ -1,0 +1,13 @@
+/bin/
+**/bin/
+**/obj/
+*.exe
+*.pdb
+*.log
+*.user
+*.tmp
+*.bak
+*.tsv
+!rolls.tsv
+.vs/
+local/

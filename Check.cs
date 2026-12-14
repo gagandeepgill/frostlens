@@ -1,0 +1,479 @@
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Linq;
+using System.Diagnostics;
+using System.Windows.Forms;
+using System.Threading;
+
+class Check {
+    public static Bitmap Sample(){
+        var b=new Bitmap(1800,1369);
+        using(var g=Graphics.FromImage(b))
+        using(var font=new Font("Georgia",21,GraphicsUnit.Pixel))
+        using(var mod=new SolidBrush(Color.FromArgb(158,158,250)))
+        using(var fmt=new StringFormat{Alignment=StringAlignment.Center}){
+            g.Clear(Color.FromArgb(65,56,56));
+            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            g.FillRectangle(Brushes.Black,847,352,686,400);
+            g.DrawRectangle(Pens.Gold,848,352,684,71);
+            int y=360;
+            string[] rows={"SKULL WRAP","MONASTIC GARB","BODY ARMOUR","EVASION RATING: 279","ENERGY SHIELD: 87","REQUIRES: LEVEL 58, 33 DEX, 33 INT","+56 TO EVASION RATING","+18 TO MAXIMUM ENERGY SHIELD","+16 TO MAXIMUM LIFE","35% REDUCED ATTRIBUTE REQUIREMENTS","17.5 LIFE REGENERATION PER SECOND","+34 TO STUN THRESHOLD"};
+            for(int i=0;i<rows.Length;i++){
+                if(i==2)y+=22;
+                if(i==5||i==6)y+=12;
+                g.DrawString(rows[i],font,i<2?Brushes.Gold:i<6?Brushes.LightGray:mod,1190,y,fmt);
+                y+=28;
+            }
+        }
+        return b;
+    }
+    // Drive the actual timer path on synthetic frames without touching the system cursor.
+    static void MotionChecks(){
+        using(var frame=Sample())
+        using(var lens=new Lens(false,true)){
+            Game.Fixture=frame;
+            Game.Pointer=new Point(1210,864);
+            Action tick=()=>{
+                lens.TestTick();
+                var wait=Stopwatch.StartNew();
+                while(lens.Reading&&wait.ElapsedMilliseconds<5000){Application.DoEvents();Thread.Sleep(10);}
+                Expect(!lens.Reading,"OCR finished");
+            };
+            tick();Thread.Sleep(135);tick();
+            var first=lens.VisibleStamp;
+            Expect(first!=null,"initial hover");
+            Game.Pointer=new Point(1240,910);tick();
+            Expect(lens.VisibleStamp==first,"moving within item keeps same marks");
+            Game.Pointer=new Point(1155,610);tick();
+            Expect(lens.VisibleStamp==first,"moving across tooltip keeps same marks");
+            using(var covered=new Bitmap(frame)){
+                using(var g=Graphics.FromImage(covered))g.FillRectangle(Brushes.Magenta,1140,583,48,48);
+                Game.Fixture=covered;
+                Thread.Sleep(120);tick();
+                Expect(lens.VisibleStamp==first,"game cursor can cover part of a row");
+            }
+            using(var changed=new Bitmap(frame)){
+                using(var g=Graphics.FromImage(changed))g.FillRectangle(Brushes.Black,1040,355,305,33);
+                Game.Fixture=changed;
+                Thread.Sleep(145);tick();
+                Expect(lens.VisibleStamp==null,"same mods, different title drops old highlight");
+            }
+            Game.Fixture=frame;
+            Thread.Sleep(145);lens.TestTick();
+            Expect(lens.Reading,"started new recognition");
+            Game.Pointer=new Point(1310,843);
+            tick();
+            Expect(lens.VisibleStamp!=null,"movement during recognition");
+            using(var empty=new Bitmap(frame.Width,frame.Height)){
+                Game.Fixture=empty;
+                Game.Pointer=new Point(1450,860);
+                Thread.Sleep(135);tick();
+                Expect(lens.VisibleStamp==null,"lost tooltip clears during motion");
+            }
+            Game.Fixture=frame;
+            Thread.Sleep(465);tick();
+            Expect(lens.VisibleStamp!=null,"reacquire after blank");
+            Game.Fixture=null;tick();
+            Expect(lens.VisibleStamp==null,"lost game focus");
+            Game.Fixture=frame;tick();Thread.Sleep(160);lens.TestTick();
+            Game.Fixture=null;tick();
+            Expect(lens.VisibleStamp==null,"focus lost while reading");
+            Game.Mock=false;
+        }
+    }
+    static void NativeMotion(){
+        Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
+        Application.EnableVisualStyles();
+        using(var scene=Sample())
+        using(var f=new Form{Text="FrostLens • Motion check",ClientSize=new Size(716,560),StartPosition=FormStartPosition.CenterScreen})
+        using(var marks=new Marks())
+        using(var lens=new Lens(false,true))
+        using(var timer=new System.Windows.Forms.Timer{Interval=65}){
+            Game.Fixture=scene;Game.Pointer=new Point(1210,864);
+            var origin=new Point(833,263);
+            var rc=Detect.Find(scene,Game.Pointer,scene.Height);
+            var starter=Build.Defaults()[0];
+            var item=Lens.Read(scene,rc,new Model(),starter).Result;
+            int shown=0;
+            HoverStamp prior=null;
+            f.Paint+=(s,e)=>e.Graphics.DrawImageUnscaled(scene,-origin.X,-origin.Y);
+            f.MouseMove+=(s,e)=>Game.Pointer=new Point(origin.X+e.X,origin.Y+e.Y);
+            f.MouseClick+=(s,e)=>{
+                Game.Pointer=new Point(origin.X+e.X,origin.Y+e.Y);
+                f.Text="FrostLens • Motion check   /   "+e.X+", "+e.Y+"   /   display "+shown;
+            };
+            timer.Tick+=(s,e)=>{
+                lens.TestTick();
+                var stamp=lens.VisibleStamp;
+                if(stamp==prior)return;
+                prior=stamp;
+                if(stamp==null){marks.Hide();return;}
+                shown++;
+                var bounds=rc;
+                bounds.Offset(f.PointToScreen(Point.Empty));bounds.Offset(-origin.X,-origin.Y);
+                using(var card=scene.Clone(rc,PixelFormat.Format32bppArgb))
+                    marks.Present(item,card,bounds,new Rectangle(bounds.Left,bounds.Top-180,1800,1369),Point.Empty,starter);
+            };
+            timer.Start();f.ShowDialog();timer.Stop();Game.Mock=false;
+        }
+    }
+    static void CornerChecks(Model model,Build build){
+        int lastWidth=0;
+        foreach(int h in new[]{720,900,1080,1369,1440,2160}){
+            int w=(int)(h*.253)*2;
+            var area=new Rectangle(-w-50,120,w,h/2);
+            var screen=new Rectangle(-2*h,0,2*h,h);
+            var first=new Point(-1,-1);
+            using(var card=new Bitmap(w,area.Height)){
+                using(var g=Graphics.FromImage(card))g.DrawLine(Pens.Gold,0,h/10,w-1,h/10);
+                var item=model.Read(Examples.Items[1],build);
+                item.TitleTop=h/20;
+                item.TitleBox=new Rectangle(w/3,item.TitleTop,w/3,h/60);
+                item.BaseBox=new Rectangle(w/3,h/12,w/3,h/60);
+                foreach(var stat in item.Stats)stat.Box=new Rectangle(5,h/4,w-10,h/60);
+                var left=Corners.Find(card,item,h,first,false);
+                var right=Corners.Find(card,item,h,first,true);
+                if(h<952){
+                    Expect(left.IsEmpty && right.IsEmpty,"compact screen avoids tiny corners "+h);
+                    bool tip;
+                    var key=Legend.Place(item,area,screen,Point.Empty,out tip);
+                    Expect(!key.IsEmpty && screen.Contains(key) && key.Bottom<=area.Top+item.TitleTop,"compact legend "+h);
+                    if(h==720)Expect(key.Height>=52,"small width wraps legend");
+                    continue;
+                }
+                Expect(left.Width>lastWidth && left.Width==right.Width && !left.IntersectsWith(right),"independent scaling "+h);
+                lastWidth=left.Width;
+                Expect(left.Top>item.BaseBox.Bottom && left.Bottom<h/4,"between name and mods "+h);
+                item.TextBoxes=new[]{new Rectangle(left.Right-4,left.Top,8,20)};
+                if(h==1080){
+                    item.TextBoxes=new[]{new Rectangle(left.Right-8,left.Top,8,20)};
+                    Expect(Corners.Find(card,item,h,first,false).IsEmpty,"1080 fallback preserves padding at the minimum size");
+                    item.TextBoxes=new[]{new Rectangle(left.Right-4,left.Top,8,20)};
+                }
+                var reduced=Corners.Find(card,item,h,first,false);
+                Expect(!reduced.IsEmpty && reduced.Width<left.Width && reduced.Right<=left.Right-4,"shrink around a long property "+h);
+                Expect(Corners.Find(card,item,h,first,true)==right,"right retains full width "+h);
+                item.TextBoxes=new Rectangle[0];
+                Expect(Corners.Find(card,item,h,left.Location,false).IsEmpty,"cursor at left "+h);
+                Expect(Corners.Find(card,item,h,left.Location,true)==right,"right unaffected "+h);
+                using(var g=Graphics.FromImage(card)){
+                    g.FillRectangle(Brushes.White,10,h/8,6,7);
+                    g.FillRectangle(Brushes.White,10+h/100,h/8,6,7);
+                }
+                Expect(Corners.Find(card,item,h,first,false).IsEmpty,"unrecognized icon "+h);
+                Expect(Corners.Find(card,item,h,first,true)==right,"icon on opposite side "+h);
+                item.TextBoxes=new[]{new Rectangle(0,h/8,w,8)};
+                Expect(Corners.Find(card,item,h,first,true).IsEmpty,"long OCR row "+h);
+                item.TextBoxes=new Rectangle[0];
+                using(var g=Graphics.FromImage(card))g.FillRectangle(Brushes.Black,w-55,0,55,h/8);
+                Expect(Corners.Find(card,item,h,first,true).IsEmpty,"missing banner edge "+h);
+            }
+        }
+        using(var capture=new Bitmap(1000,860)){
+            var game=new Rectangle(-1100,45,1000,860);
+            var free=Legend.FreeSpace(capture,game);
+            var card=new Rectangle(-950,145,690,540);
+            var item=model.Read(Examples.Items[2],build);
+            item.TitleTop=45;
+            bool tip;
+            var above=Legend.Place(item,card,game,Point.Empty,out tip,free);
+            Expect(above.Bottom<card.Top+item.TitleTop && !above.IsEmpty && tip,"clear fallback on second monitor");
+            using(var g=Graphics.FromImage(capture))g.FillRectangle(Brushes.White,400,above.Top-game.Top+10,120,10);
+            var below=Legend.Place(item,card,game,Point.Empty,out tip,free);
+            Expect(below.Top>=card.Bottom && !tip,"avoid upper text");
+            using(var g=Graphics.FromImage(capture))g.FillRectangle(Brushes.Gold,390,card.Bottom-game.Top+10,200,10);
+            Expect(Legend.Place(item,card,game,Point.Empty,out tip,free).IsEmpty && !tip,"no fallback over an extra modifier");
+            Expect(!free(new Rectangle(game.Left-10,game.Top,100,100)),"uncaptured area is unavailable");
+        }
+        foreach(var lines in Examples.Items){
+            var item=model.Read(lines,build);
+            item.TitleTop=45;
+            item.TitleBox=new Rectangle(250,45,190,24);
+            item.BaseBox=new Rectangle(250,78,190,24);
+            foreach(var stat in item.Stats)stat.Box=new Rectangle(85,190,500,20);
+            using(var source=new Bitmap(692,500)){
+                using(var g=Graphics.FromImage(source))g.DrawLine(Pens.Gold,0,113,691,113);
+                Expect(Corners.Find(source,item,1369,Point.Empty,false).IsEmpty,"short header "+item.Slot);
+                foreach(var stat in item.Stats)stat.Box=new Rectangle(85,320,500,20);
+                var row=new Rectangle(0,153,692,22);
+                item.TextBoxes=new[]{row};
+                var area=new Rectangle(-800,240,692,500);
+                Point at;
+                using(var layer=Legend.Compose(item,source,area,new Rectangle(-1920,0,1920,1369),Point.Empty,build,true,out at)){
+                    Expect(at.Y<area.Y,"outside on long line "+item.Slot);
+                    Expect(Enumerable.Range(0,row.Width).All(x=>layer.GetPixel(x,row.Y+area.Y-at.Y).A==0),"clear across row "+item.Slot);
+                }
+            }
+        }
+    }
+    static int checks;
+    static void Expect(bool success,string description){
+        if(!success){Console.Error.WriteLine("Failed: "+description);Environment.Exit(1);}
+        checks++;
+    }
+    [STAThread] public static void Main(string[] args){
+        if(args.Length>0&&args[0]=="motion-stage"){NativeMotion();return;}
+        if(args.Length>0&&args[0]=="motion"){LiveCheck.Motion();return;}
+        if(args.Length>0&&args[0]=="live"){LiveCheck.Run();return;}
+        if(args.Length>0 && (args[0]=="picker"||args[0]=="stage")){
+            Game.SetProcessDpiAwarenessContext(new IntPtr(-4));Application.EnableVisualStyles();
+            var mm=new Model();var testStore=new Profiles("bin/fixture.tsv");
+            if(args[0]=="picker"){
+                using(var picker=new Picker(testStore,mm,null)){
+                    if(picker.ShowDialog()==DialogResult.OK){
+                        testStore.Selected=picker.Choice;testStore.Save();
+                    }
+                }
+            } else {
+                using(var f=new Form{Text="FrostLens • Alignment test",ClientSize=new Size(716,560),StartPosition=FormStartPosition.CenterScreen,BackColor=Color.Black})
+                using(var marks=new Marks())
+                using(var sample=Sample()){
+                    var regionBox=Detect.Find(sample,new Point(1210,864),1369);
+                    var gear=Lens.Read(sample,regionBox,mm,testStore.Selected).Result;
+                    var region=new Rectangle(833,263,716,560);
+                    f.Paint+=(s,e)=>e.Graphics.DrawImageUnscaled(sample,-region.X,-region.Y);
+                    Action sync=()=>{var bounds=regionBox;bounds.Offset(f.PointToScreen(Point.Empty));bounds.Offset(-region.X,-region.Y);using(var card=sample.Clone(regionBox,PixelFormat.Format32bppArgb))marks.Present(gear,card,bounds,new Rectangle(bounds.Left,bounds.Top-180,1800,1369),Point.Empty,testStore.Selected);};
+                    f.Shown+=(s,e)=>sync();
+                    f.Move+=(s,e)=>{if(f.Visible)sync();};
+                    f.MouseClick+=(s,e)=>{f.Text="FrostLens • Click passed through";marks.Hide();};
+                    f.ShowDialog();
+                }
+            }
+            return;
+        }
+        if(args.Length>0&&args[0]!="bow-preview"){Preview.Export(args[0]);return;}
+        Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
+        var m=new Model();
+        var def=Build.Defaults();
+        using(var scene=new Bitmap(1800,1369)){
+            using(var g=Graphics.FromImage(scene))
+            using(var font=new Font("Georgia",20,GraphicsUnit.Pixel))
+            using(var blue=new SolidBrush(Color.FromArgb(163,163,255)))
+            using(var cyan=new SolidBrush(Color.FromArgb(212,248,255)))
+            using(var gold=new SolidBrush(Color.FromArgb(188,166,120)))
+            using(var fmt=new StringFormat{Alignment=StringAlignment.Center}){
+                g.Clear(Color.Black);
+                g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                var rows=new[]{"DIRE BANE","GREATBOW","BOW","QUALITY: +40%","PHYSICAL DAMAGE: 177-350","CRITICAL HIT CHANCE: 6.50%","ATTACKS PER SECOND: 1.27","REQUIRES: LEVEL 58, 66 STR, 66 DEX","18% INCREASED PHYSICAL DAMAGE","BOW ATTACKS FIRE AN ADDITIONAL ARROW","+20% TO MAXIMUM QUALITY","50% REDUCED PROJECTILE RANGE","39% INCREASED PHYSICAL DAMAGE","+131 TO ACCURACY RATING","15% INCREASED LIGHT RADIUS","ADDS 19 TO 35 PHYSICAL DAMAGE","+3 TO LEVEL OF ALL PROJECTILE SKILLS","86% INCREASED PHYSICAL DAMAGE","15% INCREASED ATTACK SPEED"};
+                var ys=new[]{230,259,305,334,363,391,419,458,497,525,565,593,632,660,689,717,745,773,801};
+                for(int n=0;n<rows.Length;n++)g.DrawString(rows[n],font,n<2?Brushes.Yellow:n<8?Brushes.LightGray:n<10||n==18?cyan:n>=12&&n<=14?gold:blue,900,ys[n],fmt);
+            }
+            using(var g=Graphics.FromImage(scene))g.DrawLine(Pens.Gold,552,288,1248,288);
+            var area=Detect.Find(scene,new Point(900,1016),1369);
+            Expect(area.Top<230&&area.Bottom>=835,"full Greatbow card "+area);
+            var item=Lens.Read(scene,area,m,def[0]).Result;
+            Expect(item!=null&&item.Slot=="bows"&&item.Stats.Count==11,"Greatbow OCR");
+            Expect(Math.Abs(Market.PhysicalDps(item)-334.645)<.001,"Greatbow pDPS "+item.Summary);
+            Expect(Market.Estimate(item,Market.Checked).Contains("12–15"),"priced Greatbow");
+            bool fresh;
+            Expect(Market.Estimate(item,Market.Checked.AddDays(2),out fresh).Contains("Recheck") && !fresh,"stale estimate");
+            Expect(Market.Estimate(item,Market.Checked,out fresh).Contains(Market.Range) && fresh,"dated corner estimate");
+            var other=Examples.Regrade(item,def[2]);
+            other.Stats.RemoveAt(1);
+            Expect(Market.Estimate(other,Market.Checked)=="","no pricing without arrow");
+            other=Examples.Regrade(item,def[3]);
+            other.Base="Cavalry Bow";
+            Expect(Market.Estimate(other,Market.Checked)=="","different base excluded");
+            bool hint;
+            var legend=Legend.Place(item,area,new Rectangle(Point.Empty,scene.Size),new Point(900,1016),out hint);
+            Expect(!legend.IsEmpty&&legend.Bottom<230,"Greatbow legend above name");
+            using(var card=scene.Clone(area,PixelFormat.Format32bppArgb))
+            using(var output=Marks.Render(item,card,1369,def[0],false)){
+                Point location;
+                using(var available=Legend.Compose(item,card,area,new Rectangle(Point.Empty,scene.Size),new Point(900,1016),def[0],true,out location)){
+                    Expect(location==area.Location && available.GetPixel(60,365-area.Top).A>0,"open Greatbow corner gets the legend");
+                }
+                var left=Corners.Find(card,item,1369,Point.Empty,false);
+                var right=Corners.Find(card,item,1369,Point.Empty,true);
+                Expect(!left.IsEmpty && !right.IsEmpty,"space on both sides");
+                bool current;
+                Market.Estimate(item,DateTime.Now,out current);
+                using(var layer=Legend.Compose(item,card,area,new Rectangle(Point.Empty,scene.Size),Point.Empty,def[0],true,out location))
+                using(var rendered=new Bitmap(card)){
+                    using(var g=Graphics.FromImage(rendered))g.DrawImageUnscaled(layer,location.X-area.X,location.Y-area.Y);
+                    Expect(new HoverStamp(card,area,item).Matches(rendered),"corner text does not invalidate hover");
+                    Expect((layer.GetPixel(right.Left+6,right.Top+6).A!=0)==current,"only current asks inside");
+                    Expect(item.TextBoxes.All(r=>!left.IntersectsWith(r)&&!right.IntersectsWith(r)),"clear of all OCR rows");
+                }
+                using(var off=Legend.Compose(item,card,area,new Rectangle(Point.Empty,scene.Size),Point.Empty,def[0],false,out location)){
+                    Expect(off.GetPixel(left.Left+8,left.Top+8).A==0,"hidden legend stays hidden");
+                }
+                using(var crowded=new Bitmap(card)){
+                    using(var brush=Graphics.FromImage(crowded))brush.FillRectangle(Brushes.Gray,0,303-area.Top,card.Width,10);
+                    using(var blocked=Legend.Compose(item,crowded,area,new Rectangle(Point.Empty,scene.Size),new Point(900,area.Bottom+40),def[0],true,out location)){
+                        Expect(blocked.GetPixel(346,legend.Top-location.Y-20).A>0,"price visible when cursor blocks footer");
+                    }
+                }
+                if(args.Length==2&&args[0]=="bow-preview"){
+                    Point origin;
+                    using(var layer=Legend.Compose(item,card,area,new Rectangle(Point.Empty,scene.Size),new Point(900,1016),def[0],true,out origin))
+                    using(var frame=new Bitmap(724,758)){
+                        using(var graph=Graphics.FromImage(frame)){
+                            graph.DrawImageUnscaled(scene,-538,-145);
+                            graph.DrawImageUnscaled(layer,origin.X-538,origin.Y-145);
+                        }
+                        frame.Save(args[1],ImageFormat.Png);
+                    }
+                }
+                foreach(int n in new[]{4,5,6,10}){
+                    var stat=item.Stats[n];
+                    int painted=0;
+                    for(int y=stat.Box.Top;y<stat.Box.Bottom;y++)for(int col=stat.Box.Left;col<stat.Box.Right;col++)
+                        if(output.GetPixel(col,y).A>90)painted++;
+                    Expect(n==6?painted==0:painted>300,"Greatbow mask "+stat.Text+" "+painted);
+                }
+            }
+        }
+        var x=Preview.Example(m);
+        var bow=m.Read(new[]{"Adherent Bow","Bow","18% Increased Physical Damage","Bow Attacks Fire An Additional Arrow","+20% to Maximum Quality","50% Reduced Projectile Range"},def[0]);
+        Expect(bow.Stats[1].Kind==Kind.Key && bow.Stats[1].Detail!="value unclear","non-numeric additional arrow");
+        Expect(Marks.Blue(Color.FromArgb(212,248,255)) && !Marks.Blue(Color.White),"pale cyan text");
+        Expect(def[2].ColorFor("-25 to maximum Energy Shield","helmets",true)==Kind.Low,"negative ES is a penalty in hybrid");
+        Expect(def[3].ColorFor("25% reduced Critical Hit Chance","bows",true)==Kind.Low,"reduced crit is a penalty");
+        Expect(def[0].ColorFor("+19 to Spirit","amulets",true)!=Kind.Key,"under 30 spirit is not full setup");
+        Expect(def[0].ColorFor("Adds 3 to 9 Cold Damage to Spells","rings",true)==Kind.Low,"spell damage excluded");
+        Expect(x.Base=="Monastic Garb" && x.Name=="Skull Wrap","base and name");
+        Expect(x.Stats.Count==6,"six visible modifiers");
+        Expect(x.Stats[0].Detail=="" && x.Stats[1].Detail=="","unsupported hybrid roll left blank");
+        Expect(x.Stats[2].Detail.Contains("T13")&&x.Stats[2].Detail.Contains("10–19"),"life roll");
+        Expect(x.Stats[3].Detail.Contains("T1 "),"fixed requirement roll");
+        Expect(x.Stats[4].Detail.Contains("13.1"),"decimal regeneration");
+        var magic=m.Read(new[]{"Icy Broadhead Quiver of Menace","Quiver","Requires: level 12","Adds 1 to 3 Physical Damage to Attacks","Adds 5 to 10 Cold Damage to Attacks","10% increased Critical Hit Chance for Attacks"},def[0]);
+        Expect(magic.Base=="Broadhead Quiver" && magic.Stats.Count==3,"magic affixed base");
+        Expect(magic.Stats[0].Kind==Kind.Attack && magic.Stats[2].Kind==Kind.Flex,"noncrit");
+        Expect(def[3].ColorFor(magic.Stats[2].Text,"quivers",true)==Kind.Attack,"critical");
+        Expect(def[2].ColorFor("+95 to maximum Energy Shield","helmets",true)==Kind.Defense,"ES hybrid");
+        Expect(def[1].ColorFor("12% increased Projectile Speed","quivers",true)==Kind.Key,"midgame");
+        Expect(m.Read(new[]{"Boots","Unidentified","20% increased Movement Speed"},false)==null,"unidentified");
+        Expect(m.Read(new[]{"Ancient Tablet","Adds Irradiated to a Map","55% increased damage"},false)==null,"tablet");
+        Expect(m.Read(new[]{"Ring","Requires Level 45"},false)==null,"requirements only");
+        Expect(m.Read(new[]{"Body Armour","Evasion Rating: 55","+10 to Maximum Life"},false).Stats[0].Detail=="","unknown base");
+        Expect(m.Read(new[]{"Iron Ring","+999% to Fire Resistance"},false).Stats[0].Detail=="","impossible roll");
+        Expect(Model.Grade("Adds 5 to 9 Cold Damage to Spells",false)==Kind.Low,"spell restriction");
+        Expect(Model.Grade("Minions have 25% increased Attack Speed",false)==Kind.Low,"minion restriction");
+        Expect(Model.Grade("30% increased Movement Speed",false)==Kind.Key,"movement");
+        Expect(Model.Grade("20% reduced Movement Speed",false)==Kind.Low,"penalty");
+        var path=System.IO.Path.Combine("bin",Guid.NewGuid().ToString("N")+".tsv");
+        var store=new Profiles(path);
+        var caster=new Build("Caster"){Custom=true,Want="spell damage, cast speed",Avoid="minions",Gear="wand, helmet"};
+        store.All.Add(caster);store.Selected=caster;store.Save();store=new Profiles(path);
+        Expect(store.Selected.Name=="Caster","custom profile roundtrip");
+        var wand=m.Read(new[]{"Bone Wand","Wand","21% increased Spell Damage"},store.Selected);
+        Expect(wand.Stats.First().Kind==Kind.Key && wand.Focus.StartsWith("Look"),"custom highlighting");
+        Expect(store.Selected.ColorFor("Minions have cast speed","wands",false)==Kind.Low,"conflicting rule");
+        store.Selected=store.All[2];store.Save();
+        Expect(new Profiles(path).Selected.Hybrid,"profile switch persisted");
+        System.IO.File.WriteAllText(path,"invalid\ninvalid");
+        var bad=new Profiles(path);
+        bool failed=false;
+        try{bad.Save();}catch(System.IO.IOException){failed=true;}
+        Expect(bad.LoadError&&failed&&System.IO.File.ReadAllText(path)=="invalid\ninvalid","preserve damaged profile");
+        System.IO.File.Delete(path);
+        var game=new Rectangle(-2560,23,2560,1369);
+        foreach(int i in new[]{0,940,1840}){
+            var card=new Rectangle(game.Left+i,800,700,440);
+            var mouse=new Point(card.Left+333,1248);
+            var place=Detect.Place(game,card,new Size(548,480),mouse);
+            Expect(game.Contains(place)&&!place.IntersectsWith(card)&&!place.Contains(mouse),"placement "+i);
+        }
+        using(var blank=new Bitmap(1200,800))
+            Expect(Detect.Find(blank,Point.Empty,800).IsEmpty,"blank screen");
+        using(var b=Sample()){
+            var sw=Stopwatch.StartNew();
+            var rc=Detect.Find(b,new Point(1210,864),b.Height);
+            Expect(!rc.IsEmpty && rc.Contains(1190,510),"card located");
+            var actual=Lens.Read(b,rc,m,def[0]).Result;
+            Expect(actual!=null&&actual.Name=="Skull Wrap"&&actual.Stats.Count==6,"Windows OCR six lines");
+            for(int j=0;j<6;j++)Expect(actual.Stats[j].Text==x.Stats[j].Text,"OCR "+j+" "+actual.Stats[j].Text);
+            bool tip;
+            var bounds=new Rectangle(Point.Empty,b.Size);
+            var key=Legend.Place(actual,rc,bounds,Point.Empty,out tip);
+            Expect(tip && bounds.Contains(key) && key.Bottom<=352 && key.Top>280 && Math.Abs(key.Left+key.Width/2-1190)<5,"legend above rare title");
+            var cursor=new Point(key.Left+10,key.Top+5);
+            var below=Legend.Place(actual,rc,bounds,cursor,out tip);
+            Expect(!tip&&below.Top>=rc.Bottom && bounds.Contains(below),"cursor fallback below");
+            var pinned=new Rectangle(rc.X,0,rc.Width,rc.Height);
+            var edge=Examples.Regrade(actual,def[0]);
+            edge.TitleTop=8;
+            Expect(Legend.Place(edge,pinned,bounds,Point.Empty,out tip).Top>=pinned.Bottom,"top edge");
+            Expect(Legend.Place(edge,pinned,new Rectangle(0,0,1800,pinned.Height),Point.Empty,out tip).IsEmpty,"hide if tight");
+            using(var card=b.Clone(rc,PixelFormat.Format32bppArgb)){
+                var stamp=new HoverStamp(card,rc,actual);
+                Expect(stamp.Matches(card),"stable on source");
+                using(var blank=new Bitmap(card.Width,card.Height))Expect(!stamp.Matches(blank),"clear if lost");
+                foreach(var build in def){
+                    var item=Examples.Regrade(actual,build);
+                    Point o;
+                    using(var layer=Legend.Compose(item,card,rc,bounds,Point.Empty,build,true,out o))
+                    using(var result=new Bitmap(card)){
+                        using(var g=Graphics.FromImage(result))g.DrawImageUnscaled(layer,o.X-rc.X,o.Y-rc.Y);
+                        Expect(stamp.Matches(result),build.Name+" stable after tint");
+                        using(var lost=new Bitmap(card.Width,card.Height)){
+                            using(var g=Graphics.FromImage(lost))g.DrawImageUnscaled(layer,o.X-rc.X,o.Y-rc.Y);
+                            Expect(!stamp.Matches(lost),build.Name+" tint alone cannot hold tooltip");
+                        }
+                        foreach(var stat in item.Stats){
+                            int painted=0,total=0;
+                            for(int y=stat.Box.Top;y<stat.Box.Bottom;y++)for(int px=stat.Box.Left;px<stat.Box.Right;px++){
+                                var c=card.GetPixel(px,y);
+                                if(c.B<200||!Marks.Blue(c))continue;
+                                total++;
+                                var got=result.GetPixel(px,y);
+                                var target=PanelView.colors[(int)stat.Kind];
+                                if(Math.Abs(got.R-target.R)+Math.Abs(got.G-target.G)+Math.Abs(got.B-target.B)<85)painted++;
+                            }
+                            Expect(total>10&&painted>=total*.91,build.Name+" glyph match "+stat.Text+" "+painted+"/"+total);
+                        }
+                    }
+                }
+            }
+            foreach(var build in def){
+                var q=m.Read(Examples.Items[0],build);
+                Expect(q.Stats[0].Matches,"added cold target "+build.Name);
+                Expect(q.Stats[1].Kind==(build.Mid?Kind.Key:Kind.Attack),"speed "+build.Name);
+                Expect(q.Stats[2].Kind==(build.Crit?Kind.Attack:Kind.Flex)&&q.Stats[2].Matches==build.Crit,"crit "+build.Name);
+                Expect(m.Read(Examples.Items[5],build).Stats[1].Matches,"bow damage target "+build.Name);
+                var helm=m.Read(Examples.Items[1],build);
+                Expect(helm.Stats[0].Matches==build.Hybrid && helm.Stats[1].Matches==build.Hybrid,"helmet "+build.Name);
+                foreach(var set in Examples.Items)Expect(m.Read(set,build)!=null,build.Name+" "+set[0]);
+            }
+            using(var card=b.Clone(rc,PixelFormat.Format32bppArgb)){
+                var mixed=Examples.Regrade(actual,def[0]);
+                for(int n=0;n<6;n++){
+                    mixed.Stats[n].Kind=(Kind)n;
+                    mixed.Stats[n].Matches=false;
+                }
+                using(var tint=Marks.Render(mixed,card,b.Height,def[0],false)){
+                    foreach(var stat in mixed.Stats){
+                        int count=0,wrong=0;
+                        for(int y=stat.Box.Top;y<stat.Box.Bottom;y++)for(int col=stat.Box.Left;col<stat.Box.Right;col++){
+                            var before=card.GetPixel(col,y);
+                            var after=tint.GetPixel(col,y);
+                            if(after.A==0)continue;
+                            count++;
+                            if(!Marks.Blue(before))wrong++;
+                            if(before.B>225){
+                                var target=PanelView.colors[(int)stat.Kind];
+                                if(Math.Abs(after.R-target.R)+Math.Abs(after.G-target.G)+Math.Abs(after.B-target.B)>85)wrong++;
+                            }
+                        }
+                        Expect(wrong==0 && ((int)stat.Kind>3?count==0:count>100),"mask "+stat.Kind);
+                    }
+                }
+                mixed.Stats[0].Detail="value unclear";
+                Expect(Marks.Band(mixed.Stats[0],mixed,card.Size,b.Height).IsEmpty,"unreadable");
+                mixed.Stats[1].Box=mixed.Stats[2].Box;
+                Expect(Marks.Band(mixed.Stats[1],mixed,card.Size,b.Height).IsEmpty,"ambiguous row");
+                Point at;
+                using(var tint=Legend.Compose(actual,card,rc,bounds,Point.Empty,def[0],false,out at)){
+                    Expect(at==rc.Location && tint.GetPixel(tint.Width/2,actual.TitleTop).A==0,"disabled legend leaves title alone");
+                }
+            }
+            Console.WriteLine("Fixture elapsed "+sw.ElapsedMilliseconds+" ms");
+        }
+        CornerChecks(m,def[0]);
+        MotionChecks();
+        Console.WriteLine(checks+" checks passed");
+    }
+}

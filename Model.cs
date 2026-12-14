@@ -1,0 +1,156 @@
+using System;
+using System.IO;
+using System.Text.RegularExpressions;
+using System.Linq;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Reflection;
+
+enum Kind { Attack, Defense, Key, Flex, Low, Other }
+class Stat {
+    public string Text, Detail;
+    public Kind Kind;
+    public bool Matches;
+    public System.Drawing.Rectangle Box;
+}
+class Item {
+    public string Name, Slot, Base, Summary, Focus;
+    public string State;
+    public int Matched,TitleTop;
+    public System.Drawing.Rectangle TitleBox,BaseBox;
+    public System.Drawing.Rectangle[] TextBoxes=new System.Drawing.Rectangle[0];
+    public Target[] Targets;
+    public List<string> Properties=new List<string>();
+    public List<Stat> Stats=new List<Stat>();
+}
+class Model {
+    static readonly CultureInfo En=CultureInfo.GetCultureInfo("en-US");
+    readonly Dictionary<string,string[]> bases=new Dictionary<string,string[]>();
+    readonly Dictionary<string,List<string[]>> rolls=new Dictionary<string,List<string[]>>();
+    static readonly string[] classes={"body armour","quiver","amulet","helmet","boots","gloves","ring","belt","bow"};
+    public Model(){
+        using(var f=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("rolls"))){
+            string line;
+            while((line=f.ReadLine())!=null){
+                var r=line.Split('\t');
+                if(r[0]=="B")bases[Key(r[1])]=r;
+                else{
+                    string k=r[1]+"/"+r[2];
+                    if(!rolls.ContainsKey(k))rolls.Add(k,new List<string[]>());
+                    rolls[k].Add(r);
+                }
+            }
+        }
+    }
+    static string Key(string s){return Regex.Replace(s.ToLowerInvariant(),"[^a-z]","");}
+    static string Title(string s){return Regex.Replace(En.TextInfo.ToTitleCase(s.ToLowerInvariant()),@"\b(To|Of|The|With|For|And|Per)\b",m=>m.Value.ToLowerInvariant());}
+    static bool Has(string k,string exp){return Regex.IsMatch(k,exp,RegexOptions.CultureInvariant);}
+    public static Kind Grade(string s,bool crit){
+        string k=Key(s);
+        if(Targets.Penalty(s))return Kind.Low;
+        if(Has(k,"minion|spell|castspeed|melee|totem|thorns|crossbow|damagewith(maces|spears|axes)|alliesinyourpresence"))return Kind.Low;
+        if(Has(k,"reducedmovementspeed|reducedattackspeed|reducedmaximumlife|lessmaximumlife|loselife|reducedresist")||s.TrimStart().StartsWith("-"))return Kind.Low;
+        if(Has(k,"movementspeed|tospirit|additionalarrow|additionalprojectile|levelofallprojectile"))return Kind.Key;
+        if(Has(k,"reducedattributerequirements|stunthreshold|chaosresistance|regenerat|strength|dexterity|intelligence|attributes|rarity|leech|accuracy|manaper|manareg|maximumma[nm]a"))return Kind.Flex;
+        if(k.Contains("energyshield")&&!k.Contains("evasion"))return Kind.Flex;
+        if(Has(k,"resist|maximumlife|evasion|deflection"))return Kind.Defense;
+        if(k.Contains("critical"))return crit?Kind.Attack:Kind.Flex;
+        if(Has(k,"attackspeed|projectilespeed|damagewithbow|bowdamage|projectiledamage|attackdamage|physicaldamage|colddamage|elementaldamagewithattacks|damagetoattacks|adds.*(lightning|fire)damage|damageasextra|quiver"))return Kind.Attack;
+        return Kind.Other;
+    }
+    string MatchRoll(string profile,string s){
+        List<string[]> pool;
+        if(s.StartsWith("-"))return "";
+        if(!rolls.TryGetValue(profile+"/"+Key(s),out pool))return "";
+        var nums=Regex.Matches(s,@"\d+(?:\.\d+)?").Cast<Match>().Select(m=>double.Parse(m.Value,En)).ToArray();
+        if(nums.Length<1||nums.Length>2||nums.Any(v=>v>9999))return "";
+        var matches=pool.Where(r=>Math.Max(1,int.Parse(r[8]))==nums.Length && double.Parse(r[4],En)<=nums.Sum() && nums.Sum()<=double.Parse(r[5],En)).ToList();
+        if(matches.Count!=1)return "";
+        var a=matches[0];
+        string range=(nums.Length>1?"sum ":"")+a[4]+(a[4]==a[5]?"":"–"+a[5]);
+        return "≈ T"+a[3]+"   "+range;
+    }
+    static int Distance(string a,string b){
+        int[] row=Enumerable.Range(0,b.Length+1).ToArray();
+        for(int i=0;i<a.Length;i++){
+            int prev=row[0];row[0]=i+1;
+            for(int j=1;j<row.Length;j++){
+                int old=row[j];row[j]=Math.Min(Math.Min(row[j]+1,row[j-1]+1),prev+(a[i]==b[j-1]?0:1));prev=old;
+            }
+        }
+        return row[b.Length];
+    }
+    static string Clean(string s){
+        s=s.Trim(' ','|','—','_','•',':').Replace("％","%").Replace("’","'").Replace("°/o","%").Replace("°/O","%");
+        s=Regex.Replace(s,@"(?i)^(a[h]|at)t?acks per second","attacks per second");
+        s=Regex.Replace(s,@"(?<=\d)\s+(?=%)|(?<=\+)\s+(?=\d)","");
+        s=Regex.Replace(s,@"(?i)\bma[xk][il1]mu[mn]\b","maximum");
+        s=Regex.Replace(s,@"(?i)\bl[il1]fe\b","life");
+        s=Regex.Replace(s,@"(?i)\b[eé]vas[i1l]on\b","evasion");
+        s=Regex.Replace(s,@"(?i)\bres[i1l]stance","resistance");
+        s=Regex.Replace(s,@"(?i)^(\d+)[,–-](\d+) (life regeneration|mana regeneration|attacks per second)", "$1.$2 $3");
+        return Regex.Replace(s,@"\s+"," ");
+    }
+    public Item Read(IEnumerable<string> lines,bool crit){return Read(lines,new Build("Ice Shot"){Crit=crit});}
+    public Item Read(IEnumerable<string> lines,Build build){
+        return Read(lines.Select(s=>new Fragment{Text=s}),build);
+    }
+    public Item Read(IEnumerable<Fragment> lines,Build build){
+        var raw=lines.ToArray();
+        var parts=raw.Select(l=>new Fragment{Text=Clean(l.Text),Box=l.Box}).Where(t=>t.Text.Length>=3).ToArray();
+        var a=parts.Select(t=>t.Text).ToArray();
+        string[] data=null; string slot=null;
+        int index=-1;
+        for(int i=0;i<Math.Min(8,a.Length);i++){
+            string k=Key(a[i]);
+            if(k.Length<3)continue;
+            if(k.StartsWith("requires")||k.StartsWith("itemlevel"))return null;
+            if(bases.TryGetValue(k,out data)){slot=data[2];index=i;break;}
+            if(k.Length>=8 && !Regex.IsMatch(a[i],@"\d")){
+                var embedded=bases.Where(p=>p.Key.Length>=7&&k.Contains(p.Key)).OrderByDescending(p=>p.Key.Length).FirstOrDefault();
+                if(embedded.Value!=null){
+                    data=embedded.Value;slot=data[2];index=i;break;
+                }
+            }
+            string c=classes.FirstOrDefault(v=>Key(v)==k);
+            if(c!=null){slot=c=="boots"||c=="gloves"?c:c+"s"; index=i;break;}
+            if(k.Length<7||k.Length>34||Regex.IsMatch(a[i],@"\d"))continue;
+            var near=bases.Where(p=>Math.Abs(p.Key.Length-k.Length)<=1&&Distance(p.Key,k)<=1).Take(2).ToArray();
+            if(near.Length==1){data=near[0].Value;slot=data[2];index=i;break;}
+        }
+        if(slot==null || a.Any(t=>Key(t).Contains("unidentified")))return null;
+
+        var item=new Item{Slot=slot,Base=data==null?Title(slot):Title(data[1])};
+        item.BaseBox=parts[index].Box;
+        item.TextBoxes=raw.Select(l=>l.Box).Where(box=>!box.IsEmpty).ToArray();
+        item.Name=item.Base;
+        if(data!=null && index>0 && Regex.IsMatch(a[index-1],@"^[A-Za-z '’-]{4,30}$") && a[index-1].Contains(" ")) item.Name=Title(a[index-1]);
+        var first=parts[item.Name!=item.Base?index-1:index].Box;
+        if(first.Height>0 && first.Height<64){
+            item.TitleBox=first;
+            item.TitleTop=first.Top;
+            // Reserve a missed rare name above a lone base or class.
+            if(item.Name==item.Base && (data==null || Key(a[index])==Key(item.Base)))item.TitleTop-=first.Height*(data==null?5:2);
+        }
+        var summary=item.Properties;
+        foreach(var part in parts.Skip(index+1)){
+            var s=part.Text;
+            string k=Key(s);
+            if(Has(k,"unidentified|unldentified"))return null;
+            if(Has(k,"inspect|pricecheck|compare|merchant|inventory|equipped|^corrupted$|sellvalue"))break;
+            if(k.Length<3)continue;
+            if(!Regex.IsMatch(s,"[0-9]") && !Has(k,"reducedattributerequirements|additionalarrow|resistance|maximumlife|increasedmovement|increasedattack|increasedphys|increaseddamage|increasedprojectile|tos[p]irit|toevasionrating|criticalhit|levelofallprojectile|maximumenergyshield|stunthreshold|reducedrequirements"))continue;
+            if(Has(k,"^(requires|requirement|level[0-9]|quality|itemlevel|sockets|durability|prefix|suffix)"))continue;
+            if(Has(k,"^(evasionrating|energyshield|armour|physicaldamage|elementaldamage|attackspersecond|criticalhitchance|spirit)$") && !Regex.IsMatch(s,@"^[+\d]")){
+                summary.Add(Title(s));continue;
+            }
+            if(k.Length<5||s.Length>108)continue;
+            string match=!Regex.IsMatch(s,"[0-9]")?(Has(k,"fire(s)?anadditional(arrow|projectile)$")?"":"value unclear"):data==null?"":MatchRoll(data[3],s);
+            item.Stats.Add(new Stat{Text=Title(s),Box=part.Box,Detail=match});
+        }
+        if(item.Stats.Count==0||item.Stats.Count>16)return null;
+        item.Summary=string.Join("    ·    ",summary.Take(3));
+        Targets.Rate(item,build);
+        return item;
+    }
+}

@@ -1,0 +1,114 @@
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Linq;
+using System.Collections.Generic;
+
+// Locate groups of periwinkle glyphs arranged about a common center on a dark card.
+static class Detect {
+    class Band {
+        public int X,Y,Score;
+        public Band(int x,int y,int score){X=x;Y=y;Score=score;}
+    }
+    public static Rectangle Crop(Rectangle game,Point mouse){
+        int r=game.Height*11/10;
+        return Rectangle.Intersect(game,new Rectangle(mouse.X-r,mouse.Y-game.Height,2*r,2*game.Height));
+    }
+    public static unsafe Rectangle Find(Bitmap bmp,Point mouse,int h){
+        var bits=bmp.LockBits(new Rectangle(Point.Empty,bmp.Size),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
+        try{
+            int w=bmp.Width, height=bmp.Height;
+            int stride=bits.Stride;
+            byte* first=(byte*)bits.Scan0;
+            int step=Math.Max(2,h/440), gap=h/32, unit=Math.Max(3,h/130);
+            var bands=new List<Band>();
+            for(int y=1;y<height;y+=step){
+                byte* row=first+y*stride;
+                int left=0,last=-gap,count=0;
+                for(int x=0;x<w;x+=2){
+                    byte* px=row+x*4;
+                    int b=px[0],g=px[1],r=px[2];
+                    if(b>=126 && b-g>30 && b-r>26 && Math.Abs(g-r)<27 && g>60){
+                        if(count==0)left=x;
+                        last=x;
+                        count++;
+                    }
+                    if(count!=0 && (x-last>=gap || x>=w-2)){
+                        if(count>=unit/2 && last-left>h/21 && last-left<h*0.68 && count*4<last-left+10){
+                            int mid=(left+last)/2,dark=0;
+                            for(int t=mid-h/8;t<mid+h/8;t+=step)
+                                if(t>=0&&t<w&&row[4*t+1]<68)dark++;
+                            if(dark>h/(step*9))bands.Add(new Band(mid,y,count));
+                        }
+                        count=0;
+                    }
+                }
+            }
+            if(bands.Count<2||bands.Count>1100)return Rectangle.Empty;
+            int best=0;
+            Band seed=null;
+            foreach(var b in bands){
+                if(Math.Abs(b.X-mouse.X)>h*.83||Math.Abs(b.Y-mouse.Y)>h*.74)continue;
+                int score=0;
+                foreach(var c in bands)
+                    if(Math.Abs(b.X-c.X)<h/30&&Math.Abs(b.Y-c.Y)<h*.18)score+=c.Score;
+                score-=Math.Abs(b.X-mouse.X)/8+Math.Abs(b.Y-mouse.Y)/15;
+                if(score>best){best=score;seed=b;}
+            }
+            if(seed==null||best<h/55)return Rectangle.Empty;
+            var group=bands.Where(b=>Math.Abs(b.X-seed.X)<h/27&&Math.Abs(b.Y-seed.Y)<h*.34).ToList();
+            int center=group.OrderBy(p=>p.X).ElementAt(group.Count/2).X;
+            int top=seed.Y,bottom=seed.Y;
+            for(int i=0;i<2;i++){
+                foreach(var b in group)if(b.Y-bottom<h/17 && top-b.Y<h/17){bottom=Math.Max(bottom,b.Y);top=Math.Min(top,b.Y);}
+                group.Reverse();
+            }
+            // Extend the blue anchor across nearby cyan and gold modifier rows.
+            // A cluster of gold lines can separate two sections by more than h/17.
+            for(int dir=-1;dir<=1;dir+=2){
+                int at=dir<0?top:bottom;
+                int last=at;
+                for(int y=at;y>0&&y<height&&Math.Abs(y-last)<h/22;y+=dir){
+                    byte* row=first+y*stride;
+                    int left=-1,right=-1,n=0;
+                    for(int x=Math.Max(0,center-h/5);x<Math.Min(w,center+h/5);x+=2){
+                        byte* p=row+4*x;
+                        if(Math.Max(p[0],p[2])<145 || !Marks.Glyph(Color.FromArgb(p[2],p[1],p[0])))continue;
+                        if(left<0)left=x;
+                        right=x;n++;
+                    }
+                    if(n<h/75||right-left<h/14||Math.Abs((left+right)/2-center)>h/35||n*3>right-left)continue;
+                    last=y;
+                }
+                if(dir<0)top=last;else bottom=last;
+            }
+            int yStart=Math.Max(0,top-h*31/100);
+            // Find the colored horizontal edge of the title banner.
+            int edge=0;
+            for(int y=top-h/16;y>=yStart;y--){
+                int bright=0;
+                byte* row=first+y*stride;
+                for(int x=Math.Max(0,center-h/6);x<Math.Min(w,center+h/6);x+=3){
+                    byte* p=row+4*x;
+                    if(p[1]>91 && (p[2]>p[0]+19||p[0]>p[2]+20))bright++;
+                }
+                if(bright>h/12)edge=y;
+            }
+            if(edge>0)yStart=Math.Max(0,edge-h/18);
+            int half=(int)(h*.253);
+            return Rectangle.Intersect(new Rectangle(0,0,w,height),Rectangle.FromLTRB(center-half,yStart,center+half,Math.Min(height,bottom+h/65)));
+        }finally{bmp.UnlockBits(bits);}
+    }
+    public static Rectangle Place(Rectangle game,Rectangle card,Size size,Point p){
+        int gap=12;
+        int left=card.Left-size.Width-gap,right=card.Right+gap;
+        bool preferLeft=card.Left-game.Left>game.Right-card.Right;
+        int x=preferLeft?left:right;
+        if(new Rectangle(x,game.Top,size.Width,game.Height).Contains(p)){
+            if(preferLeft&&right+size.Width<=game.Right)x=right;
+            else if(!preferLeft&&left>=game.Left)x=left;
+            else x=preferLeft?p.X-size.Width-gap:p.X+gap;
+        }
+        return new Rectangle(Math.Max(game.Left,Math.Min(x,game.Right-size.Width)),Math.Max(game.Top,Math.Min(card.Top,game.Bottom-size.Height)),size.Width,size.Height);
+    }
+}
