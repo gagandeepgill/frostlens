@@ -1,0 +1,135 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Globalization;
+
+// A session keeps only the item name, slot and unambiguous visible numbers.
+sealed class Reference {
+    public readonly string Name,Slot;
+    readonly Dictionary<string,string> numbers=new Dictionary<string,string>();
+    readonly HashSet<string> ambiguous=new HashSet<string>();
+    const string Physical="Physical damage/sec", Elemental="Elemental damage/sec";
+    const RegexOptions Options=RegexOptions.IgnoreCase|RegexOptions.CultureInvariant;
+    static readonly Dictionary<string,string> labels=new Dictionary<string,string>{
+        {"bows","bow"},{"boots","boots"},{"rings","ring"},{"quivers","quiver"},
+        {"body armours","body armour"},{"helmets","helmet"},{"amulets","amulet"},
+        {"belts","belt"},{"gloves","gloves"}
+    };
+    public static string Label(string slot){string label;return labels.TryGetValue(slot,out label)?label:"item";}
+    Reference(Item item){Name=item.Name;Slot=item.Slot;}
+    public string Get(string key){string v;return numbers.TryGetValue(key,out v)?v:null;}
+    void Set(string key,string value){
+        if(ambiguous.Contains(key))return;
+        if(numbers.Remove(key)){ambiguous.Add(key);return;}
+        numbers.Add(key,value);
+    }
+    static readonly Dictionary<string,string> metrics=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){
+        {"to maximum life","Life"},{"to strength","Strength"},{"to dexterity","Dexterity"},
+        {"to intelligence","Intelligence"},{"to all attributes","All attributes"},{"to spirit","Spirit"},
+        {"to level of all projectile skills","Projectile levels"},{"to level of projectile skills","Projectile levels"},
+        {"to accuracy rating","Accuracy"},{"to maximum mana","Mana"}
+    };
+    static readonly Dictionary<string,string> percentages=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){
+        {"increased movement speed","Move speed"},{"increased attack speed","Attack speed"},
+        {"increased projectile speed","Projectile speed"},{"increased critical hit chance","Crit increase"},
+        {"increased critical hit chance for attacks","Attack crit increase"},
+        {"to critical hit chance","Added crit chance"},{"to critical damage bonus","Crit bonus"},
+        {"increased critical damage bonus","Crit damage increase"},
+        {"increased damage with bows","Bow damage"},{"increased bow damage","Bow damage"},
+        {"increased projectile damage","Projectile damage"},{"increased maximum life","Life increase"},
+        {"increased elemental damage with attacks","Elemental attacks"},
+        {"to fire resistance","Fire resist"},{"to cold resistance","Cold resist"},
+        {"to lightning resistance","Lightning resist"},{"to chaos resistance","Chaos resist"},
+        {"to all elemental resistances","All elemental resists"}
+    };
+    void ReadLine(string text){
+        var single=Regex.Match(text,@"^\+?([0-9]{1,4}(?:[.,][0-9]{1,2})?)(%?) (.+)$",Options);
+        if(single.Success){
+            bool pct=single.Groups[2].Value=="%";
+            string key;
+            if(!(pct?percentages:metrics).TryGetValue(single.Groups[3].Value,out key))return;
+            decimal value;
+            if(!decimal.TryParse(single.Groups[1].Value.Replace(',','.'),NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture,out value) || value<=0 || value>=(pct?1000:10000) ||
+                (!pct && decimal.Truncate(value)!=value) || (key=="Move speed" && value>=100))return;
+            Set(key,value.ToString("0.##",CultureInfo.InvariantCulture)+(pct?"%":""));
+            return;
+        }
+        var added=Regex.Match(text,@"^Adds ([0-9]{1,4}) to ([0-9]{1,4}) (Cold|Physical|Fire|Lightning|Chaos) Damage to Attacks$",Options);
+        if(added.Success){
+            int low=int.Parse(added.Groups[1].Value),high=int.Parse(added.Groups[2].Value);
+            if(low>0 && high>=low)Set(CultureInfo.InvariantCulture.TextInfo.ToTitleCase(added.Groups[3].Value.ToLowerInvariant())+" to attacks",low+"–"+high);
+        }
+    }
+    public static Reference Read(Item item){
+        if(item==null || !Targets.Supports(item.Slot) || item.Stats.Any(s=>s.Detail=="value unclear"))return null;
+        var r=new Reference(item);
+        foreach(var row in item.Properties){
+            var prop=Regex.Match(row,@"^(Evasion Rating|Energy Shield|Armour|Spirit)\s*:?\s*([1-9][0-9]{0,4})$",Options);
+            if(!prop.Success)continue;
+            string key=prop.Groups[1].Value.ToLowerInvariant();
+            r.Set(key=="evasion rating"?"Evasion":key=="energy shield"?"Energy shield":key=="armour"?"Armour":"Spirit",prop.Groups[2].Value);
+        }
+        foreach(var stat in item.Stats)r.ReadLine(stat.Text);
+        if(item.Slot=="boots" && item.Stats.Any(s=>Regex.IsMatch(s.Text,"movement speed",Options)) &&
+            (r.Get("Move speed")==null || item.Stats.Count(s=>Regex.IsMatch(s.Text,"movement speed",Options))!=1))return null;
+        if(item.Slot=="bows"){
+            double dps=Market.PhysicalDps(item);
+            if(dps>=1 && dps<10000)r.Set(Physical,Math.Round(dps,MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture));
+            double elemental=Market.ElementalDps(item);
+            if(elemental>=1 && elemental<10000)r.Set(Elemental,Math.Round(elemental,MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture));
+            if(r.Get(Physical)==null && r.Get(Elemental)==null)return null;
+        }
+        return r.numbers.Count==0?null:r;
+    }
+    IEnumerable<string> Priority(Build build){
+        bool hybrid=build!=null && build.Hybrid, crit=build!=null && build.Crit;
+        switch(Slot){
+            case "boots":yield return "Move speed";break;
+            case "bows":yield return Physical;yield return Elemental;yield return "Projectile levels";break;
+            case "body armours":yield return "Evasion";break;
+            case "helmets":yield return hybrid?"Energy shield":"Life";break;
+            case "amulets":yield return "Projectile levels";yield return "Spirit";break;
+            case "belts":yield return "Strength";break;
+            case "quivers":
+                if(build!=null && build.Mid)yield return "Projectile speed";
+                yield return "Bow damage";break;
+        }
+        if(crit){yield return "Attack crit increase";yield return "Crit increase";yield return "Crit bonus";}
+        yield return "Cold to attacks";yield return "Physical to attacks";yield return "Attack speed";
+        if(hybrid){yield return "Energy shield";yield return "Evasion";}
+        yield return "Life";
+        foreach(var key in numbers.Keys.OrderBy(k=>k,StringComparer.Ordinal))yield return key;
+    }
+    IEnumerable<string> Keys(Build b){return Priority(b).Where(numbers.ContainsKey).Distinct();}
+    public string Summary {get{var key=Keys(null).First();return key+"  "+numbers[key];}}
+    public bool Same(Reference other){
+        return other!=null && other.Slot==Slot && Name==other.Name && numbers.Count==other.numbers.Count &&
+            numbers.All(p=>other.Get(p.Key)==p.Value);
+    }
+    public string[] Compare(Reference saved,Build build){
+        if(saved==null || saved.Slot!=Slot)return new string[0];
+        return Keys(build).Where(k=>saved.Get(k)!=null)
+            .OrderBy(k=>saved.Get(k)==Get(k))
+            .Select(k=>k+"   "+saved.Get(k)+" → "+Get(k)).ToArray();
+    }
+    public static void Apply(Item item,Build build,Reference current){
+        var saved=build.Saved(item.Slot);
+        if(saved==null)return;
+        string ring=item.Slot=="rings"?"Ring "+build.Ring+"   ·   ":"";
+        var rows=current==null?new string[0]:current.Compare(saved,build);
+        item.Changes=rows;
+        if(rows.Length==0){
+            item.Focus=ring+"No matching values   ·   Check both items";
+            item.Why="No shared stat read clearly on this item and "+saved.Name+".";
+            return;
+        }
+        item.Comparison=ring+rows[0];
+        item.Focus=item.Comparison;
+        if(rows.Length>1)item.Focus+="   ·   "+rows[1];
+        else if(item.Slot=="boots")item.Focus+="   ·   Check resistances";
+        else if(item.Slot=="bows")item.Focus+="   ·   Check other damage";
+        item.Why="Saved "+saved.Name+" → this item. Check other stats too.";
+    }
+}

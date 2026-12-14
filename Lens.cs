@@ -26,6 +26,13 @@ class Lens : ApplicationContext {
     long previewUntil,nextScan;
     Point anchor;
     int version;
+    bool verify;
+    int stableSamples;
+    void TraceHover(string state){
+        if(!verify || time.Elapsed.TotalMinutes>=10)return;
+        try{Console.WriteLine(time.ElapsedMilliseconds+" ms   "+state);}
+        catch(IOException){verify=false;}
+    }
     Rectangle lastGame;
     static string config=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FrostLens","profiles.tsv");
 
@@ -59,13 +66,17 @@ class Lens : ApplicationContext {
         bool first;
         using(var mutex=new Mutex(true,@"Local\FrostLensIceShot",out first)){
             if(!first){
+                if(args.Contains("--check-hover"))return;
                 EventWaitHandle other;
                 if(EventWaitHandle.TryOpenExisting(@"Local\FrostLensPicker",out other))using(other){other.Set();}
                 return;
             }
             try{
                 if(!Reader.Ready){MessageBox.Show("English text recognition is unavailable. Install English OCR under Windows language options, then reopen FrostLens.","FrostLens");return;}
-                Application.Run(new Lens(args.Contains("--preview")));
+                var app=new Lens(args.Contains("--preview"));
+                app.verify=args.Contains("--check-hover");
+                app.TraceHover("Ready, waiting for foreground game");
+                Application.Run(app);
             }catch(Exception ex){MessageBox.Show(ex.Message,"FrostLens could not start");}
         }
     }
@@ -114,11 +125,12 @@ class Lens : ApplicationContext {
         menu.Items.Add(compact);
         builds=new ToolStripMenuItem();MenuBuilds();menu.Items.Add(builds);
         var market=new ToolStripMenuItem("Greatbow prices • Conquerors of Wraeclast");
-        market.DropDownItems.Add("Compare +3 Greatbows on Trade",null,(s,e)=>OpenTrade(Market.Greatbows));
-        market.DropDownItems.Add("Compare +3 bows with an extra arrow",null,(s,e)=>OpenTrade(Market.ArrowBows));
+        market.DropDownItems.Add("Compare +3 Greatbows on Trade",null,(s,e)=>OpenLink(Market.Greatbows));
+        market.DropDownItems.Add("Compare +3 bows with an extra arrow",null,(s,e)=>OpenLink(Market.ArrowBows));
         market.DropDownItems.Add("Dec 14 asks only • no confirmed sales").Enabled=false;
         menu.Items.Add(market);
         menu.Items.Add("Gear guide and build settings…",null,(s,e)=>Choose());
+        menu.Items.Add("Fubgun’s Ice Shot guide",null,(s,e)=>OpenLink("https://mobalytics.gg/poe-2/builds/ice-shot-deadeye"));
         menu.Items.Add("Guide and data license",null,(s,e)=>Guide());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit FrostLens",null,(s,e)=>ExitThread());
@@ -129,16 +141,16 @@ class Lens : ApplicationContext {
         timer.Start();
         if(preview)Preview();
     }
-    void OpenTrade(string url){
+    void OpenLink(string url){
         try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
-        catch(Exception){MessageBox.Show("The default browser could not open PoE 2 Trade.","FrostLens");}
+        catch(Exception){MessageBox.Show("The default browser could not open the link.","FrostLens");}
     }
     void Guide(){
         using(var f=new Form{Text="FrostLens   /   Gear highlights",StartPosition=FormStartPosition.CenterScreen,Width=630,Height=580})
         using(var stream=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("license"))){
             f.Controls.Add(new TextBox{Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
                 Font=new Font("Segoe UI",11),BackColor=Color.FromArgb(18,29,42),ForeColor=Color.AliceBlue,
-                Text="Hover an identified item in your inventory or stash. Move freely over the same item. Highlights stay while the same tooltip is visible and clear on focus loss. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Hover your equipped bow or boots first, confirm the number and choose Use as my bow or Use as my boots. Apply to compare this stat for the rest of the session. The arrow goes from your saved item to the one under the cursor. Clear the reference after changing gear.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nNo images are stored. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
+                Text="Hover an identified item in your inventory or stash. Move freely over the same item. Highlights stay while the same tooltip is visible and clear on focus loss. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Hover an equipped item first. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to remember the item for this build until exit. Future hovers compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Clear the reference after changing gear.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nNo images are stored. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
             f.ShowDialog();
         }
     }
@@ -172,13 +184,16 @@ class Lens : ApplicationContext {
         try{
             Rectangle game;
             if(!Game.Active(out game)){
-                if(panel.Visible||marks.Visible||lastGame!=Rectangle.Empty){Reset();lastGame=Rectangle.Empty;}
+                if(panel.Visible||marks.Visible||lastGame!=Rectangle.Empty){
+                    Reset();lastGame=Rectangle.Empty;TraceHover("Game inactive, overlay hidden");
+                }
                 Status("Waiting for Path of Exile 2");return;
             }
             Point mouse=Game.Mouse;
             long now=time.ElapsedMilliseconds;
             if(game!=lastGame){
                 Reset();anchor=mouse;lastGame=game;nextScan=now+100;
+                TraceHover("Foreground game "+game.Size);
                 Status("Hover an identified item");return;
             }
             // Movement can mean a different item, but the visible tooltip decides.
@@ -187,7 +202,10 @@ class Lens : ApplicationContext {
             if(busy)return;
             if(stamp!=null){
                 if(!moved && now<nextScan)return;
-                if(stamp.Stable()){nextScan=now+75;return;}
+                if(stamp.Stable()){
+                    if(verify && ++stableSamples==5)TraceHover("Stable across five rechecks, visible="+marks.Visible);
+                    nextScan=now+75;return;
+                }
                 Reset();nextScan=now+65;return;
             }
             // Bring forward a long idle retry without starving reads during motion.
@@ -218,13 +236,16 @@ class Lens : ApplicationContext {
                         if(inline)marks.Present(item,original,rc,game,mouse,selected,Legend.FreeSpace(b,crop));
                         if(details||!inline)panel.Present(item,game,Rectangle.Inflate(rc,game.Height/35,0),mouse,false,selected);
                     }
+                    stableSamples=0;
+                    if(verify)TraceHover("Read "+item.Slot+" rows="+item.Stats.Count+" visible="+marks.Visible+
+                        " canSave="+(Reference.Read(item)!=null)+" shared="+item.Changes.Length);
                     Status(item.State+" • "+item.Matched+" matches");
                     nextScan=time.ElapsedMilliseconds+75;
                 }
             }finally{busy=false;}
         }catch(Exception ex){
             if(closing)return;
-            HideAll();Status("Retrying • "+ex.GetType().Name.Substring(0,Math.Min(26,ex.GetType().Name.Length)));nextScan=time.ElapsedMilliseconds+1800;
+            TraceHover("Retry "+ex.GetType().Name);HideAll();Status("Retrying • "+ex.GetType().Name.Substring(0,Math.Min(26,ex.GetType().Name.Length)));nextScan=time.ElapsedMilliseconds+1800;
         }
     }
     protected override void ExitThreadCore(){

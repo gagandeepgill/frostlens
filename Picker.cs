@@ -15,6 +15,10 @@ class Picker:Form {
     readonly Color brass=PanelView.Gold;
     Reference pending;
     bool clearing;
+    int ring=1;
+    readonly Button ring1=new Button(),ring2=new Button();
+    readonly Label heading=new Label();
+    readonly ListBox comparison=new ListBox();
     string referenceSlot;
     readonly Panel fields=new Panel(),preset=new Panel();
     readonly CardPreview preview=new CardPreview();
@@ -69,12 +73,20 @@ class Picker:Form {
         Add(preset,24,193,325,337);
         Caption("WHAT TO LOOK FOR",0,0,13,brass,preset);
         goals.ForeColor=ink;Add(goals,0,25,322,65,preset);
-        Caption("YOUR NEXT STEP",0,97,13,brass,preset);
+        heading.ForeColor=brass;heading.Font=new Font("Segoe UI",13,FontStyle.Bold,GraphicsUnit.Pixel);
+        Add(heading,0,87,320,24,preset);
+        comparison.BackColor=BackColor;comparison.ForeColor=ink;comparison.BorderStyle=BorderStyle.None;
+        comparison.Font=new Font("Cambria",16,GraphicsUnit.Pixel);comparison.IntegralHeight=false;
+        comparison.AccessibleName="Saved item to hovered item";Add(comparison,0,112,319,71,preset);
+        Add(ring1,0,186,155,33,preset);Add(ring2,162,186,155,33,preset);
+        ring1.Text="Ring 1";ring2.Text="Ring 2";
+        ring1.Click+=(s,e)=>SelectRing(1);
+        ring2.Click+=(s,e)=>SelectRing(2);
         advice.ForeColor=ink;Add(advice,0,120,322,67,preset);
         descriptor.ForeColor=PanelView.Muted;descriptor.Font=new Font("Segoe UI",15,GraphicsUnit.Pixel);Add(descriptor,0,185,322,43,preset);
         reference.ForeColor=ice;reference.Font=new Font("Segoe UI",14,GraphicsUnit.Pixel);
         Add(reference,0,234,322,57,preset);
-        foreach(var btn in new[]{remember,forget}){
+        foreach(var btn in new[]{remember,forget,ring1,ring2}){
             btn.FlatStyle=FlatStyle.Flat;btn.FlatAppearance.BorderColor=Color.FromArgb(116,92,58);
             btn.ForeColor=brass;btn.Font=new Font("Segoe UI",14,FontStyle.Regular,GraphicsUnit.Pixel);
         }
@@ -119,34 +131,49 @@ class Picker:Form {
         var i=index<0?Examples.Regrade(last,b):model.Read(Examples.Items[index],b);
         if(i==null)return;
         if(!b.Custom){
+            bool isRing=i.Slot=="rings";
+            bool switchRing=isRing && ring!=b.Ring;
+            ring1.Visible=ring2.Visible=isRing;
+            descriptor.Visible=!isRing;
+            ring1.BackColor=ring==1?Color.FromArgb(76,57,30):BackColor;
+            ring2.BackColor=ring==2?Color.FromArgb(76,57,30):BackColor;
+            if(switchRing){
+                b=b.ForRing(ring);
+                i=Examples.Regrade(i,b);
+            }
             referenceSlot=i.Slot;
             var saved=b.Saved(i.Slot);
             var value=index<0?Reference.Read(last):null;
-            bool comparable=i.Slot=="bows" || i.Slot=="boots";
-            string slot=i.Slot=="boots"?"boots":"bow";
-            bool same=value!=null && saved!=null && saved.Name==value.Name && saved.Value==value.Value;
+            bool comparable=Targets.Supports(i.Slot);
+            string slot=isRing?"ring "+ring:Reference.Label(i.Slot);
+            bool same=value!=null && value.Same(saved);
             remember.Visible=value!=null && pending==null && !clearing && !same;
             remember.Text="Use as my "+slot;
             forget.Visible=saved!=null || pending!=null;
             forget.Text=pending!=null || clearing?"Undo":"Clear";
-            reference.Text=!comparable?"Hover a bow or boots to set up a comparison.":
+            reference.Text=!comparable?"Choose an Ice Shot gear slot for comparisons.":
                 clearing?"Apply to clear the saved "+slot+" for this build.":
                 pending!=null?"Apply to remember "+pending.Name+" for this session. "+pending.Summary:
                 saved!=null?"This session   ·   "+saved.Name+Environment.NewLine+saved.Summary:
-                value!=null?"Wearing this "+(slot=="bow"?"bow":"pair")+"? Confirm the value before saving it for this session.":
-                index<0?"No clear "+(slot=="bow"?"physical damage rate":"movement speed bonus")+". Check the item in game.":
+                value!=null?"Use this "+slot+" as your reference? Check the numbers before saving.":
+                index<0?"No clear values for this "+slot+". Check the item in game.":
                 "Hover your equipped "+slot+" in game, then reopen the guide to compare it.";
-            apply.Text=clearing || pending!=null?"Apply changes":"Use this build";
+            apply.Text=clearing || pending!=null || switchRing?"Apply changes":"Use this build";
             if(clearing || pending!=null){
                 // Preview the choice without mutating the active profile on Cancel.
                 var draft=new Build(b.Name){Crit=b.Crit,Mid=b.Mid,Hybrid=b.Hybrid};
                 i=Examples.Regrade(i,draft);
                 if(pending!=null){
                     i.Focus=pending.Summary+"   ·   Ready to save";
-                    i.Why="Apply, then hover another item to compare this stat.";
+                    i.Why="Apply, then hover another item of the same type.";
                 }
             }
         }
+        comparison.Visible=i.Changes.Length!=0;
+        advice.Visible=i.Changes.Length==0;
+        heading.Text=i.Changes.Length==0?"YOUR NEXT STEP":"SAVED   →   HOVERED";
+        comparison.Items.Clear();
+        comparison.Items.AddRange(i.Changes);
         preview.Render(i,b,index<0);
         goals.Text=i.State=="Off build"?"Outside this build’s gear types":string.Join("   ·   ",i.Targets.Select(t=>t.Name));
         advice.Text=b.Hybrid?"Keep this setup while you use Ghost Dance. Check your energy shield after a swap.":
@@ -155,7 +182,15 @@ class Picker:Form {
             "Switch to Midgame when you survive maps comfortably and need more damage.";
         descriptor.Text="A diamond marks a stat your build wants.";
     }
-    void ResetReference(){pending=null;clearing=false;referenceSlot=null;}
+    void SelectRing(int n){
+        if(ring==n)return;
+        ResetReference();ring=n;RefreshCard();
+    }
+    void ResetReference(){
+        pending=null;clearing=false;referenceSlot=null;
+        var b=list.SelectedItem as Build;
+        ring=b==null?1:b.Ring;
+    }
     protected override void OnPaint(PaintEventArgs e){
         base.OnPaint(e);
         using(var line=new Pen(Color.FromArgb(92,76,52))){
@@ -175,6 +210,7 @@ class Picker:Form {
             b.Name=label;b.Want=needs;b.Avoid=Clean(avoid);b.Gear=Clean(gear);
         }
         if(!b.Custom){
+            if(referenceSlot=="rings")b.Ring=ring;
             if(clearing && referenceSlot!=null)b.Forget(referenceSlot);
             if(pending!=null)b.Remember(pending);
         }

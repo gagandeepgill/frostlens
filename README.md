@@ -8,14 +8,16 @@ Hover an identified item. Read the short check by the tooltip first. Diamonds id
 - At your first maps, use Early. If you keep dying, compare life, evasion and elemental resistances before chasing more damage.
 - Once you survive comfortably, try Midgame for quiver damage and speed. Hybrid is for Ghost Dance. Critical is optional if you invest in critical hits. See [the build guide](https://mobalytics.gg/poe-2/builds/ice-shot-deadeye).
 
-## Compare a bow or boots
+## Compare your gear
 
-1. Hover the item you're wearing. Click the snowflake in the Windows tray.
-2. Check the item name and value under Last hover. Select **Use as my bow** or **Use as my boots**, then **Apply changes**.
-3. Hover another item of that type. The arrow runs from the saved number to the hovered number. For example, 20% → 30% means ten percentage points more movement speed. Check life and resistances before swapping.
-4. After changing gear, save the new item the same way. To remove a reference, select that gear type, choose **Clear**, then apply.
+1. Hover a piece you're wearing. Click the snowflake in the Windows tray to open the gear guide.
+2. Check the name and numbers under Last hover. For rings, choose **Ring 1** or **Ring 2**. Select **Use as my …** and **Apply changes**. The active ring is the one future hovers compare against. You can switch rings without overwriting either one.
+3. Hover another item of the same type. The arrow goes from saved to hovered. For example, 20% → 30% means ten percentage points more movement speed. The guide lists the shared stats, with changed values first.
+4. After a swap, repeat the first two steps. To remove a reference, select the gear type, choose **Clear**, then apply. **Undo** reverts a pending edit. **Cancel** exits without applying it.
 
-FrostLens compares only physical damage per second on the bow or the movement speed bonus on the boots. Elemental damage, skill levels, arrows and other stats can change which item you prefer. FrostLens can’t detect what you equip. Each built-in profile keeps its own two references in memory until exit. Example items can’t become references. The [comparison mockups](concepts/README.md) show separate experiments with example data.
+Each built-in Ice Shot profile can remember a bow, quiver, helmet, body armour, gloves, boots, belt, amulet and two rings. These references last until you close FrostLens. FrostLens can't see what you equip. You choose the references. Examples cannot replace real items.
+
+Compare only the numbers shown. FrostLens keeps physical and elemental bow damage rates separate and compares added attack damage within the same element. It uses displayed evasion, armour and energy shield totals. Unreadable or missing values don't become zero. It can't measure total character damage, resistance caps or all unique effects. Custom rules still highlight stats. The [comparison mockups](concepts/README.md) are separate experiments.
 
 ## Setup
 
@@ -44,6 +46,7 @@ From Git Bash on x64 Windows with .NET Framework 4.8 and the Windows 10 SDK inst
     bash build.sh
     bash build.sh test
     ./bin/Check.exe
+    ./bin/Check.exe background
     ./bin/Check.exe stage
     ./bin/Check.exe picker
     ./bin/Check.exe guide-stage
@@ -95,3 +98,11 @@ Check.CornerChecks covers 720, 900, 1080, 1369, 1440 and 2160 pixel heights. It 
 Check.GuideChecks covers four Ice Shot profiles and ten example item types. Boots with 1% movement speed, 1 life and 1% fire resistance used to earn “Strong fit”. They now prompt a speed comparison. A bow with attack speed in the fourth property lost its comparison when the calculation read only the three-line summary. Market.PhysicalDps now checks the complete property list and rejects duplicate or malformed values.
 
 Check.GuidePickerChecks covers confirming, undoing, canceling and clearing a reference. The native guide-stage uses fictional boots and exits without writing a profile. The saved Dire Bane capture read 335 physical damage per second. The 290 comparison value came from an example bow. A busy background can suppress the inline strip. No live game test was performed for the guide change.
+
+## All-slot checks, Dec 14
+
+The original reference reader rejected the quiver fixture. Check.SlotChecks now covers every supported gear type with each of the four built-in profiles. It also exercises individual ring replacement, mixed damage types, duplicate lines, missing values and total defenses. The background suite passed 539 checks. BackgroundPickerChecks uses detached controls and verifies that the picker never creates a desktop window. It doesn't exercise window activation or visual alignment.
+
+Launch FrostLens.exe once with `--check-hover` and redirected standard output for a ten-minute local status trace. It reports foreground changes, slot types, row counts, visibility, eligibility, shared stat counts and stable rechecks. It doesn't save item names or screenshots. A duplicate launch with this flag exits without opening the picker.
+
+The 2560 × 1369 PoE 2 session showed stable overlays on gloves, body armour, a helmet, a quiver, boots and a belt. The overlay hid when the game lost focus. No shared comparison was recorded in that session. The numeric comparisons, including rings, were verified using fixtures.
