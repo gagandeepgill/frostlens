@@ -16,6 +16,7 @@ class Stat {
 class Item {
     public string Name, Slot, Base, Summary, Focus, Why, Comparison;
     public string State;
+    public string[] Changes=new string[0];
     public int Matched,TitleTop;
     public System.Drawing.Rectangle TitleBox,BaseBox;
     public System.Drawing.Rectangle[] TextBoxes=new System.Drawing.Rectangle[0];

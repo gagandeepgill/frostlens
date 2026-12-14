@@ -210,20 +210,24 @@ class Check {
     static void GuideChecks(Model m){
         var builds=Build.Defaults();
         var early=builds[0];
+        foreach(var row in Examples.Items.Take(9)){
+            var piece=m.Read(row,early);
+            Expect(Reference.Read(piece)!=null,"read an equipped "+piece.Slot);
+        }
         var bow=m.Read(new[]{"Dire Bane","Greatbow","Bow","Physical Damage: 177-350","Elemental Damage: 5-10","Critical Hit Chance: 6.50%","Attacks per Second: 1.27","18% increased Physical Damage"},early);
         var read=Reference.Read(bow);
-        Expect(read!=null && read.Value==335,"attack speed beyond three summary fields");
+        Expect(read!=null && read.Get("Physical damage/sec")=="335","attack speed beyond three summary fields");
         var malformed=Examples.Regrade(bow,early);
         malformed.Properties[3]="Attacks per Second: 1.2.7";
         Expect(Reference.Read(malformed)==null,"ambiguous attack speed");
         malformed.Properties[3]="Attacks per Second: 1,27";
-        Expect(Reference.Read(malformed).Value==335,"decimal comma");
+        Expect(Reference.Read(malformed).Get("Physical damage/sec")=="335","decimal comma");
         malformed.Properties.Add("Attacks Per Second: 1.15");
         Expect(Reference.Read(malformed)==null,"two attack speeds");
         var boots=m.Read(Examples.Items[2],early);
         early.Remember(Reference.Read(boots));
         early.Remember(read);
-        Expect(early.Saved("boots").Value==30 && early.Saved("bows").Value==335,"two separate references");
+        Expect(early.Saved("boots").Get("Move speed")=="30%" && early.Saved("bows").Get("Physical damage/sec")=="335","two separate references");
         var slower=m.Read(new[]{"Bound Boots","20% increased Movement Speed","+50 to maximum Life"},early);
         Expect(slower.Focus.Contains("30% → 20%"),"boots from saved to hovered");
         var second=m.Read(Examples.Items[5],early);
@@ -276,7 +280,7 @@ class Check {
             form.Show();Application.DoEvents();
             button(form,"Use as my boots").PerformClick();
             form.AcceptButton.PerformClick();
-            Expect(build.Saved("boots").Value==30,"confirmed boots from last hover");
+            Expect(build.Saved("boots").Get("Move speed")=="30%","confirmed boots from last hover");
         }
         using(var form=new Picker(profiles,model,null)){
             form.Show();Application.DoEvents();
@@ -285,11 +289,112 @@ class Check {
             Expect(button(form,"Use as my boots")==null,"example cannot become a reference");
             button(form,"Clear").PerformClick();
             button(form,"Undo").PerformClick();
-            Expect(build.Saved("boots").Value==30,"undo pending removal");
+            Expect(build.Saved("boots").Get("Move speed")=="30%","undo pending removal");
             button(form,"Clear").PerformClick();
             form.AcceptButton.PerformClick();
             Expect(build.Saved("boots")==null,"clearing removes saved value");
         }
+    }
+    static void SlotChecks(Model model){
+        var changed=new[]{
+            "Adds 7 to 15 Cold Damage to Attacks","Energy Shield: 288","35% increased Movement Speed",
+            "+38 to Spirit","Evasion Rating: 406","Physical Damage: 80-150","9% increased Attack Speed",
+            "+52 to maximum Life","+30 to Strength"
+        };
+        var rowIndex=new[]{3,3,3,3,3,3,7,4,3};
+        var wanted=new[]{"5–10 → 7–15","212 → 288","30% → 35%","32 → 38","279 → 406","131 → 161",
+            "8% → 9%","49 → 52","24 → 30"};
+        foreach(var b in Build.Defaults()){
+            for(int n=0;n<9;n++){
+                var original=model.Read(Examples.Items[n],b);
+                var reference=Reference.Read(original);
+                b.Remember(reference);
+                var next=Examples.Items[n].ToArray();
+                next[rowIndex[n]]=changed[n];
+                var other=model.Read(next,b);
+                Expect(other.Comparison!=null && other.Comparison.Contains(wanted[n]),b.Name+" "+original.Slot+" "+other.Focus);
+                Expect(Examples.Regrade(other,b).Focus==other.Focus,"guide and overlay agree on "+other.Slot);
+                Expect(!Reference.Read(other).Same(reference),"same name different stats "+other.Slot);
+            }
+            var ring1=b.Saved("rings");
+            var ring2=model.Read(new[]{"Winter Sign","Iron Ring","Ring","+40% to Fire Resistance","+49 to maximum Life"},b);
+            Expect(!ring1.Same(Reference.Read(ring2)),"same name and life but different resistances");
+            Expect(ring2.Changes.Length==1 && ring2.Changes[0].StartsWith("Life"),"never mix fire with cold");
+            b.Ring=2;
+            Expect(b.Saved("rings")==null,"ring 2 starts empty");
+            b.Remember(Reference.Read(ring2));
+            var third=model.Read(new[]{"Iron Ring","+20% to Fire Resistance","+28% to Cold Resistance"},b);
+            Expect(third.Comparison.Contains("Ring 2") && third.Comparison.Contains("40% → 20%"),"ring 2 comparison");
+            var trial=b.ForRing(1);
+            Expect(Examples.Regrade(third,trial).Comparison.Contains("Ring 1") && b.Ring==2,"preview doesn't switch active ring");
+            b.Forget("rings");
+            Expect(b.Saved("rings")==null && b.ForRing(1).Saved("rings")==ring1,"independent ring removal");
+            var mixed=model.Read(new[]{"Iron Ring","12% increased maximum Life","Adds 4 to 8 Physical Damage to Attacks"},trial);
+            Expect(mixed.Comparison==null && mixed.Focus.Contains("No matching"),"no comparing different damage types or life units");
+            var repeated=model.Read(new[]{"Iron Ring","+5 to maximum Life","+12 to maximum Life"},trial);
+            Expect(Reference.Read(repeated)==null,"skip duplicate ambiguous life values");
+            var conditional=model.Read(new[]{"Iron Ring","+50 to maximum Life while moving"},trial);
+            Expect(Reference.Read(conditional)==null,"ignore conditional bonuses");
+            var armor=Reference.Read(model.Read(Examples.Items[4],b));
+            Expect(armor.Get("Evasion")=="279" && armor.Get("Energy shield")=="87","use displayed defenses without adding modifiers again");
+            var bow=model.Read(new[]{"Greatbow","Bow","Physical Damage: 150-250","Elemental Damage: 10-20, 30-40","Attacks Per Second: 1.50","11% increased Attack Speed"},b);
+            Expect(Reference.Read(bow).Get("Elemental damage/sec")=="75" && Reference.Read(bow).Get("Physical damage/sec")=="300","elemental and physical rates stay separate");
+            bow.Properties[1]="Elemental Damage: 10-20, ???";
+            Expect(Reference.Read(bow).Get("Elemental damage/sec")==null,"incomplete damage ranges");
+            Expect(Reference.Read(model.Read(Examples.Items[9],b))==null,"outside Ice Shot equipment");
+        }
+    }
+    // Run the same picker handlers without showing a window or activating the desktop.
+    // A detached control tree permits PerformClick without a visible top-level form.
+    static void BackgroundPickerChecks(Model model){
+        var store=new Profiles(System.IO.Path.Combine("bin",Guid.NewGuid().ToString("N")+".tsv"));
+        var build=store.Selected;
+        Action<Item,Action<Panel>> exercise=(item,actions)=>{
+            using(var form=new Picker(store,model,item))
+            using(var root=new Panel()){
+                foreach(var child in form.Controls.Cast<Control>().ToList())root.Controls.Add(child);
+                actions(root);
+                Expect(!form.Visible && !form.IsHandleCreated,"no desktop window during background test");
+            }
+        };
+        Func<Panel,string,Button> button=(root,text)=>root.Controls.OfType<Panel>()
+            .SelectMany(p=>p.Controls.OfType<Button>()).Concat(root.Controls.OfType<Button>())
+            .SingleOrDefault(b=>b.Visible && b.Text==text);
+        foreach(var row in Examples.Items.Take(9)){
+            var piece=model.Read(row,build);
+            string label=piece.Slot=="rings"?"ring 1":Reference.Label(piece.Slot);
+            exercise(piece,root=>{
+                button(root,"Use as my "+label).PerformClick();
+                button(root,"Undo").PerformClick();
+                Expect(build.Saved(piece.Slot)==null,"undo pending "+label);
+                button(root,"Use as my "+label).PerformClick();
+                button(root,"Apply changes").PerformClick();
+                Expect(Reference.Read(piece).Same(build.Saved(piece.Slot)),"apply "+label);
+            });
+        }
+        var other=model.Read(new[]{"Iron Ring","+45 to maximum Life","+20% to Fire Resistance"},build);
+        var one=build.Saved("rings");
+        exercise(other,root=>{
+            button(root,"Ring 2").PerformClick();
+            button(root,"Use as my ring 2").PerformClick();
+            Expect(build.Ring==1 && build.Saved("rings")==one,"ring draft is isolated");
+            button(root,"Apply changes").PerformClick();
+        });
+        Expect(build.Ring==2 && build.Saved("rings").Same(Reference.Read(other)),"apply second ring");
+        exercise(other,root=>{
+            button(root,"Ring 1").PerformClick();
+            button(root,"Clear").PerformClick();
+            button(root,"Cancel").PerformClick();
+        });
+        Expect(build.Ring==2 && build.ForRing(1).Saved("rings")==one,"cancel ring switch and deletion");
+        exercise(null,root=>{
+            var list=root.Controls.OfType<ComboBox>().Single(c=>c.AccessibleName=="Preview gear");
+            list.SelectedIndex=7;
+            Expect(button(root,"Use as my ring 2")==null,"example ring cannot replace a real item");
+            button(root,"Clear").PerformClick();
+            button(root,"Apply changes").PerformClick();
+        });
+        Expect(build.Saved("rings")==null && build.ForRing(1).Saved("rings")==one,"clear only active ring");
     }
     static int checks;
     static void Expect(bool success,string description){
@@ -346,7 +451,8 @@ class Check {
             }
             return;
         }
-        if(args.Length>0&&args[0]!="bow-preview"){Preview.Export(args[0]);return;}
+        bool background=args.Length>0 && args[0]=="background";
+        if(!background && args.Length>0&&args[0]!="bow-preview"){Preview.Export(args[0]);return;}
         Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
         var m=new Model();
         var def=Build.Defaults();
@@ -588,7 +694,9 @@ class Check {
         }
         CornerChecks(m,def[0]);
         GuideChecks(m);
-        GuidePickerChecks(m);
+        SlotChecks(m);
+        if(background)BackgroundPickerChecks(m);
+        else GuidePickerChecks(m);
         MotionChecks();
         Console.WriteLine(checks+" checks passed");
     }

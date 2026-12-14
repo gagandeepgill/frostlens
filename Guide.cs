@@ -1,36 +1,5 @@
 using System;
 using System.Linq;
-using System.Text.RegularExpressions;
-using System.Globalization;
-
-// Only compare a stat the player has explicitly chosen from a real hover.
-// A reference lives on its profile for this process and never enters profiles.tsv.
-sealed class Reference {
-    public readonly string Name,Slot;
-    public readonly int Value;
-    Reference(Item item,int value){Name=item.Name;Slot=item.Slot;Value=value;}
-    public static Reference Read(Item item){
-        if(item==null || item.Stats.Any(s=>s.Detail=="value unclear"))return null;
-        if(item.Slot=="boots"){
-            var rows=item.Stats.Where(s=>s.Text.IndexOf("movement speed",StringComparison.OrdinalIgnoreCase)>=0).ToArray();
-            if(rows.Length!=1)return null;
-            var m=Regex.Match(rows[0].Text,@"^(\d{1,2})% increased movement speed$",RegexOptions.IgnoreCase);
-            if(!m.Success)return null;
-            int value=int.Parse(m.Groups[1].Value);
-            return value>0?new Reference(item,value):null;
-        }
-        if(item.Slot!="bows")return null;
-        var dps=Market.PhysicalDps(item);
-        return dps>=1 && dps<10000?new Reference(item,(int)Math.Round(dps,MidpointRounding.AwayFromZero)):null;
-    }
-    public string Number {get{return Value.ToString(CultureInfo.InvariantCulture)+(Slot=="boots"?"%":"");}}
-    public string Metric {get{return Slot=="boots"?"Move speed":"Physical damage/sec";}}
-    public string Summary {get{return Metric+"  "+Number;}}
-    public string Compare(Reference other){
-        if(other==null || Slot!=other.Slot)return Summary;
-        return Metric+"   "+other.Number+" → "+Number;
-    }
-}
 
 static class Guide {
     public static string Stage(Build b){
@@ -41,7 +10,7 @@ static class Guide {
         return "Start here for your first maps. Build up life, evasion and elemental resistances.";
     }
     public static void Explain(Item i,Build b){
-        i.Comparison=null;
+        i.Comparison=null;i.Changes=new string[0];
         bool unclear=i.Stats.Any(s=>s.Detail=="value unclear");
         if(i.State=="Off build"){
             i.Focus=b.Custom?"Check your selected gear types":"Look for a bow and quiver";
@@ -60,18 +29,15 @@ static class Guide {
         }
         Func<string,bool> hit=name=>i.Targets.Any(t=>t.Name==name && t.Hit);
         var read=Reference.Read(i);
-        var saved=b.Saved(i.Slot);
-        if(read!=null && saved!=null)i.Comparison=read.Compare(saved);
         switch(i.Slot){
             case "boots":
-                i.Focus=read==null?"Look for movement speed on boots":
-                    saved==null?read.Summary+"   ·   Compare your boots":i.Comparison+"   ·   Check resistances";
+                i.Focus=read==null||read.Get("Move speed")==null?"Look for movement speed on boots":
+                    read.Summary+"   ·   Compare your boots";
                 i.Why=b.Hybrid?"Keep both evasion and energy shield for Ghost Dance.":"Speed helps you dodge. Check life and resistances too.";
                 break;
             case "bows":
                 bool arrow=i.Stats.Any(s=>s.Kind==Kind.Key && s.Text.IndexOf("additional arrow",StringComparison.OrdinalIgnoreCase)>=0);
-                i.Focus=read!=null && saved!=null?i.Comparison+"   ·   Check "+(b.Crit?"crit":"elemental damage"):
-                    b.Crit?"Compare bow damage and critical chance":
+                i.Focus=b.Crit?"Compare bow damage and critical chance":
                     read!=null?read.Summary+"   ·   Compare your bow":
                     arrow?"Extra arrow   ·   Compare bow damage":"Compare bow damage and attack speed";
                 i.Why=arrow?"Extra arrows help against groups. Check damage too.":"Ice Shot also benefits from elemental damage on bows.";
@@ -108,12 +74,6 @@ static class Guide {
                 i.Why="Check requirements before changing gear.";
                 break;
         }
-        if(read!=null && saved!=null){
-            if(read.Name==saved.Name && read.Value==saved.Value){
-                i.Comparison=null;
-                i.Focus=read.Summary+"   ·   Same as saved";
-                i.Why="Hover another "+(i.Slot=="boots"?"pair of boots":"bow")+" to compare with "+saved.Name+".";
-            }else i.Why="Compared with "+saved.Name+". "+(i.Slot=="boots"?"Check life too.":"Physical damage only.");
-        }
+        Reference.Apply(i,b,read);
     }
 }

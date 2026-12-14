@@ -10,12 +10,19 @@ class Build {
     public string Name, Want="", Avoid="", Gear="";
     public bool Crit, Hybrid, Custom, Mid;
     readonly Dictionary<string,Reference> references=new Dictionary<string,Reference>();
+    public int Ring=1;
+    string Key(string slot){return slot=="rings" && Ring==2?"rings2":slot;}
+    public Build ForRing(int n){
+        var draft=new Build(Name){Crit=Crit,Mid=Mid,Hybrid=Hybrid,Ring=n};
+        foreach(var pair in references)draft.references.Add(pair.Key,pair.Value);
+        return draft;
+    }
     public Reference Saved(string slot){
         Reference value;
-        return references.TryGetValue(slot,out value)?value:null;
+        return references.TryGetValue(Key(slot),out value)?value:null;
     }
-    public void Remember(Reference r){references[r.Slot]=r;}
-    public void Forget(string slot){references.Remove(slot);}
+    public void Remember(Reference r){references[Key(r.Slot)]=r;}
+    public void Forget(string slot){references.Remove(Key(slot));}
     public Build(string name){Name=name;}
     public static List<Build> Defaults(){
         return new List<Build>{
