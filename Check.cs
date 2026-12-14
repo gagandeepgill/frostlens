@@ -133,6 +133,10 @@ class Check {
             var box=pair.Place(frame,pointer);
             Expect(pair.Checklist.Pick.Action=="Use candidate if your gear allows" && pair.Checklist.Pick.Reason=="−12% Fire resist  ·  −3 Dex",
                 "show both conditions even when all targets match");
+            using(var warning=pair.Render(box.Size)){
+                var tint=warning.GetPixel(36,20);
+                Expect(tint.R>=95 && tint.R>tint.G && tint.G>tint.B*2,"visible amber banner when losing resistance and Dexterity");
+            }
             Expect(box.Height>=320,"room for the build pick, its condition and all five readings");
             Expect(box.Height>200 && pair.Checklist.Total==3 && pair.Checklist.Left==3 && pair.Checklist.Right==3,"five shared rows and the Early boots checklist");
             Expect(!box.IsEmpty && !box.IntersectsWith(pair.Cards) && !box.Contains(pointer),"card placement");
@@ -285,8 +289,8 @@ class Check {
                 Expect(layer.Width==360 && layer.Height>100,"target-only checklist fits at minimum width");
             var dense=Comparison.Match(a,richer,true,false,early,new Rectangle(0,0,800,514));
             var box=dense.Place(frame,Point.Empty);
-            Expect(!box.IsEmpty && box.Height<85,"tight space keeps shared numbers");
-            using(var layer=dense.Render(box.Size))Expect(layer.GetPixel(20,20).A>230,"numeric fallback paints");
+            Expect(!box.IsEmpty && box.Height<85,"tight space retains the verdict");
+            using(var layer=dense.Render(box.Size))Expect(layer.GetPixel(20,20).A>230,"verdict fallback paints");
         }
     }
     static void TrackingChecks(Model model){
@@ -342,6 +346,65 @@ class Check {
         }
         Expect(pair(other,old).TrackEquipped(build) && build.Saved("boots").Get("Move speed")==null,"a different pair replaces the whole reference");
     }
+    static void VerdictChecks(Model model,string output=null){
+        var build=Build.Defaults()[0];
+        Func<int,int,int,int,Item> boots=(speed,life,fire,dex)=>model.Read(new[]{"Bound Boots",
+            speed+"% increased Movement Speed","+"+life+" to maximum Life","+"+fire+"% to Fire Resistance",
+            "+"+dex+" to Dexterity"},build);
+        var worn=boots(20,63,38,24);
+        var faster=boots(30,105,38,24);
+        var slower=boots(15,45,38,24);
+        var risky=boots(30,105,26,21);
+        var items=new[]{faster,slower,risky};
+        var expected=new[]{GearVerdict.Replace,GearVerdict.Keep,GearVerdict.CheckFirst};
+        var names=new[]{"REPLACE","KEEP","CHECK FIRST"};
+        var area=new Rectangle(20,130,720,310);
+        using(var frame=new Bitmap(1920,1080)){
+            for(int i=0;i<items.Length;i++){
+                var pair=Comparison.Match(worn,items[i],true,false,build,area);
+                var flip=Comparison.Match(items[i],worn,false,true,build,area);
+                Expect(pair.Verdict.Kind==expected[i] && pair.Verdict.Title==names[i] &&
+                    flip.Verdict.Title==names[i],"verdict follows caption "+names[i]);
+                if(i<2)Expect(pair.Verdict.Detail.Contains(i==0?"right":"left") &&
+                    flip.Verdict.Detail.Contains(i==0?"left":"right"),"name the correct side "+names[i]);
+                else Expect(pair.Verdict.Detail.Contains("−12%") && pair.Verdict.Detail.Contains("−3 Dex"),"both swap costs");
+                var box=pair.Place(frame,Point.Empty);
+                using(var layer=pair.Render(box.Size)){
+                    var c=layer.GetPixel(36,20);
+                    Expect(i==0?c.G>2*c.R && c.G>c.B:i==1?c.R>2*c.G && c.R>2*c.B:
+                        c.R>c.G && c.G>2*c.B,"header color "+names[i]);
+                    if(output!=null)layer.Save(output+"-"+names[i].ToLowerInvariant().Replace(' ','-')+".png",ImageFormat.Png);
+                }
+            }
+        }
+        var unknown=Comparison.Match(worn,faster,false,false,build,area);
+        var penalty=model.Read(new[]{"Bound Boots","30% increased Movement Speed","+105 to maximum Life",
+            "+38% to Fire Resistance","+24 to Dexterity","20% reduced Attack Speed"},build);
+        Expect(Comparison.Match(worn,penalty,true,false,build,area).Verdict.Title=="CHECK FIRST",
+            "a penalty prevents a green banner even with better rolls");
+        Expect(Comparison.Match(worn,boots(30,45,38,24),true,false,build,area).Verdict.Title=="CHECK FIRST",
+            "a life loss and speed gain need a check");
+        Expect(unknown.Verdict.Title=="CHECK FIRST" && unknown.Checklist.Pick==null &&
+            unknown.Verdict.Detail.Contains("which item"),"unreadable equipped side gets no winner");
+        Expect(Comparison.Match(worn,worn,true,false,build,area).Verdict.Title=="CHECK FIRST","tie cannot imply a downgrade");
+        var custom=new Build("Test"){Custom=true,Want="movement speed"};
+        Expect(Comparison.Match(Examples.Regrade(worn,custom),Examples.Regrade(faster,custom),true,false,custom,area).Verdict==null,
+            "no automatic verdict from custom keywords");
+        using(var frame=new Bitmap(800,600)){
+            foreach(int available in new[]{60,130,220}){
+                var pair=Comparison.Match(worn,faster,true,false,build,new Rectangle(0,0,800,600-available));
+                var box=pair.Place(frame,Point.Empty);
+                Expect(box.Width==360 && box.Height<available && !box.IntersectsWith(pair.Cards),"compact verdict fits "+available);
+                Expect(available==60?box.Height<60:available==130?box.Height>110:box.Height>160,
+                    "retain as much detail as fits "+available);
+                using(var layer=pair.Render(box.Size)){
+                    var c=layer.GetPixel(22,15);
+                    Expect(c.G>2*c.R && c.G>c.B,"green header retained at "+available);
+                    if(output!=null)layer.Save(output+"-"+available+".png",ImageFormat.Png);
+                }
+            }
+        }
+    }
     static void PickChecks(Model model,string output=null){
         var presets=Build.Defaults();
         var early=presets[0];var hybrid=presets[2];var crit=presets[3];
@@ -352,7 +415,7 @@ class Check {
         var fast=new[]{"Bound Boots","+70 to maximum Life","30% increased Movement Speed"};
         var full=fast.Concat(new[]{"+28% to Fire Resistance"}).ToArray();
         var upgrade=pick(early,slow,fast);
-        Expect(upgrade.Upgrade && upgrade.Action=="Use candidate for now" && upgrade.Reason.Contains("Move speed"),"temporary upgrade on equal target counts");
+        Expect(upgrade.Upgrade && upgrade.Action=="Use candidate for now" && upgrade.Reason.Contains("movement speed"),"temporary upgrade on equal target counts");
         Expect(pick(early,slow,full).Action=="Use candidate","candidate fills all priorities");
         Expect(pick(early,fast,slow).Action=="Keep equipped","do not downgrade a shared roll");
         Expect(pick(early,fast,fast).Action=="No clear pick","ties have no winner");
@@ -388,6 +451,7 @@ class Check {
         Expect(pick(hybrid,life,shield).Action==later.Action && pick(frozen,shield,life).Action=="Keep equipped for Hybrid","snapshot and reverse direction");
         foreach(var build in new[]{hybrid,frozen}){
             var pair=Comparison.Match(model.Read(life,build),model.Read(shield,build),true,false,build,area);
+            Expect(pair.Verdict.Title=="CHECK FIRST" && pair.Verdict.Condition==pair.Checklist.Pick.Action,"stage advice stays conditional");
             Expect(pair.Checklist.Rows.First().Value=="Equipped  ·  Life  90","show the interim advantage even when not a Hybrid target");
             using(var frame=new Bitmap(1920,1080)){
                 var box=pair.Place(frame,Point.Empty);
@@ -941,6 +1005,7 @@ class Check {
             return;
         }
         if(args.Length>0&&args[0]=="shift-checklist"){ChecklistChecks(new Model(),args[1]);return;}
+        if(args.Length==2&&args[0]=="shift-verdicts"){VerdictChecks(new Model(),args[1]);return;}
         if(args.Length>0&&args[0]=="shift-pick"){PickChecks(new Model(),args[1]);return;}
         if(args.Length>0&&args[0]=="shift-preview"){CompareChecks(new Model(),args[1]);return;}
         bool background=args.Length>0 && args[0]=="background";
@@ -1193,6 +1258,7 @@ class Check {
         CompareChecks(m,null);
         ChecklistChecks(m,null);
         PickChecks(m);
+        VerdictChecks(m);
         TrackingChecks(m);
         AdvancedChecks(m);
         MotionChecks();
