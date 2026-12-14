@@ -23,7 +23,84 @@ static class InventoryChecks {
         }
         return frame;
     }
+    static void InventoryKey(Model model,Action<bool,string> expect){
+        using(var scene=Scene())
+        using(var lens=new Lens(false,true)){
+            Game.Fixture=scene;Game.Pointer=new Point(150,225);Game.Shots=0;
+            Action<bool> key=held=>{Game.InventoryDown=held;lens.TestTick();};
+            Action settle=()=>{
+                Thread.Sleep(270);lens.TestTick();
+                var watch=Stopwatch.StartNew();
+                while(lens.Reading && watch.ElapsedMilliseconds<5000){Application.DoEvents();Thread.Sleep(10);}
+                expect(!lens.Reading,"inventory scan completed");
+            };
+            key(false);key(true);key(false);
+            expect(Game.Shots==0,"allow the inventory to draw after a quick I tap");
+            Game.Pointer=new Point(500,620);
+            settle();
+            expect(Game.Shots==1 && lens.Showing,"I checks equipment after key release without hovering any slot");
+            var first=lens.TestSummary;
+            expect(first.Checked==10 && first.Saved==0 && first.Detail.Contains("PoB"),"ten slots do not imply ten known rolls");
+            var bounds=first.Place(new Rectangle(0,0,2560,1369));
+            expect(!bounds.IsEmpty && bounds.Right<Inventory.Crop(new Rectangle(0,0,2560,1369)).Left,"summary outside inventory");
+            using(var layer=first.Render(bounds.Size))expect(layer.GetPixel(10,10).A>220,"readable summary background");
+            var profile=lens.TestBuild;
+            var chest=Reference.Read(model.Read(Examples.Items[4],profile));
+            var boots=Reference.Read(model.Read(Examples.Items[2],profile));
+            profile.ReplaceGear(new[]{chest,boots},null,null);
+            key(true);settle();
+            expect(Game.Shots==2 && lens.TestSummary.Saved==2 && lens.TestItem==null,"reuse imported references without inspecting a tooltip");
+            for(int i=0;i<30;i++)key(true);
+            lens.TestExpire();settle();
+            expect(Game.Shots==2 && !lens.Showing,"holding I does not repeat after expiry");
+            key(false);
+            using(var g=Graphics.FromImage(scene)){
+                g.FillRectangle(Brushes.Black,2065,290,141,206);
+                g.FillRectangle(Brushes.Silver,2138,293,64,198);
+            }
+            // A fast down/up edge between normal timer ticks must still count.
+            lens.TestPulse();Game.InventoryDown=true;lens.TestPulse();
+            Game.InventoryDown=false;lens.TestPulse();settle();
+            expect(Game.Shots==3 && lens.TestSummary.Checked==10 && lens.TestSummary.Saved==1 &&
+                lens.TestSummary.Detail.Contains("body armour") && profile.Saved("body armours")==null &&
+                profile.Saved("boots")==boots,"I invalidates only changed gear after a quick tap");
+            using(var closed=new Bitmap(scene.Width,scene.Height)){
+                Game.Fixture=closed;key(true);key(false);settle();settle();
+                expect(Game.Shots==4 && !lens.Showing && profile.Saved("boots")==boots,"closed panel cannot update slots or retry");
+            }
+            Game.Fixture=scene;key(true);key(false);
+            Game.Fixture=null;lens.TestTick();Game.Fixture=scene;settle();
+            expect(Game.Shots==4 && !lens.Showing,"focus loss cancels delayed I");
+            key(true);key(false);lens.TestPause(true);settle();
+            lens.TestPause(false);key(false);
+            expect(Game.Shots==4,"pause cancels a queued tap");
+            key(true);Game.ShiftDown=true;lens.TestTick();Game.ShiftDown=false;key(false);settle();
+            expect(Game.Shots==4,"I chord cannot start Shift or scan equipment");
+            lens.TestInventoryKey(false);key(false);key(true);key(false);settle();
+            expect(Game.Shots==4 && profile.Saved("boots")==boots,"the I toggle disables only this shortcut");
+            lens.TestInventoryKey(true);key(false);key(true);key(false);
+            Thread.Sleep(260);lens.TestTick();
+            expect(Game.Shots==5 && lens.Reading,"inventory OCR started");
+            lens.TestTracking(false);settle();
+            expect(!lens.Showing && !profile.NeedsCheck("body armours") && profile.Saved("body armours")==chest,
+                "disabling tracking discards late results and restores original gear");
+            key(false);key(true);key(false);settle();
+            expect(Game.Shots==5,"I respects disabled gear tracking");
+            lens.TestTracking(true);profile.Custom=true;key(false);key(true);key(false);settle();
+            expect(Game.Shots==5,"custom keyword profiles skip gear reads");
+            profile.Custom=false;
+            key(false);key(true);key(false);settle();
+            expect(lens.Showing && Game.Shots==6,"new tap after tracking resumes");
+            Game.Pointer=new Point(2138,394);Game.AltDown=true;lens.TestTick();
+            expect(!lens.Showing && lens.TestSummary==null,"Alt immediately dismisses the inventory summary");
+            settle();
+            expect(lens.Showing && profile.SeenOnAlt("body armours") && Game.Shots==7,"Alt still reads a new tooltip after I");
+            Game.AltDown=false;
+            key(false);Game.Fixture=null;Game.Mock=false;
+        }
+    }
     public static void Run(Model model,Action<bool,string> expect){
+        InventoryKey(model,expect);
         using(var scene=Scene())
         using(var lens=new Lens(false,true)){
             lens.TestBuild.Hybrid=true;

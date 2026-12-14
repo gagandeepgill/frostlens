@@ -6,7 +6,7 @@ FrostLens is an independent project. Grinding Gear Games has no affiliation with
 
 Hover an identified item, keep your pointer still and **hold Alt**. PoE 2 handles its normal inspection key. FrostLens waits at least 125 ms after detecting Alt, then reads one local screen area. It highlights readable stats in place and compares them with the reference saved for your build. **Release Alt** to clear the overlay. Press it again for the next item.
 
-Alt and Shift are enabled by default. A fresh hold can read the screen even during chat or combat while PoE 2 is in front and the pointer is over the game. Right-click the tray snowflake to turn off **Check one item on Alt**, **Compare visible items on Shift**, or both with **Pause all item checks**. Use one key at a time. A quick tap can end before the tooltip draws.
+I, Alt and Shift are enabled by default for the built-in Ice Shot presets. A fresh hold can read the screen even during chat or combat while PoE 2 is in front and the pointer is over the game. Right-click the tray snowflake to turn off **Check one item on Alt**, **Compare visible items on Shift**, or both with **Pause all item checks**. Use one key at a time. A quick tap can end before the tooltip draws.
 
 ## Compare with Shift
 
@@ -28,19 +28,27 @@ A trade-off means you gain one priority and lose another. More targets can still
 
 The columns follow the tooltips on screen. When exactly one card has a readable English “Equipped” or “Currently equipped” label, the other column shows the change from equipped to candidate. For example, 20% to 30% shows +10%, a gain of ten percentage points. Ranges keep both endpoints. Without that label, use **Left only** and **Right only**. FrostLens skips directional advice. When space is tight, the verdict and reason take priority over the checklist and shared rows. If even the banner cannot fit outside the tooltips and cursor, it stays hidden. The panel skips unknown values, mixed slots, ambiguous pairs and layouts with no space.
 
+### Check equipment with I
+
+Press **I** to open the inventory. No hover or long hold is needed. FrostLens waits at least 200 ms for the panel to appear, takes one crop of the right side and checks the ten supported positions, including both rings. A brief summary beside the panel counts visible slots and items with saved stats separately. Escaping the inventory before the capture can leave the panel unreadable.
+
+The first scan records visible icons for this session. Later checks flag changes and exclude stale numbers from recommendations. Inventory art cannot reveal hidden rolls. To load all supported items without hovering, [import your equipped gear from PoB 2](#load-your-equipped-gear-together). Refresh that import after changes or inspect just the changed items. If two items use the same art, the icon check can miss a replacement.
+
+The shortcut listens for the physical **I** key while the game is in front and the pointer is inside it. It cannot tell in advance whether you're opening inventory, closing it or typing in chat. Any of those presses can cause a single local read. A missing Inventory heading leaves gear unchanged. Turn off **Check inventory on I** in the tray to keep only Alt and Shift.
+
 ### Inventory OCR and automatic gear updates
 
-Open your inventory. Hover an **equipped** item and hold **Alt** still until the tooltip is read. **Equipped · Tracked** means the item is now the reference for the active Ice Shot preset. No save button is needed. The guide shows **Seen on Alt**. In the desktop layout FrostLens calls the left ring Ring 1 and the right ring Ring 2. Check the selected position when comparing a ring from your backpack.
+Hover an **equipped** item and hold **Alt** still until the tooltip is read. **Equipped · Tracked** means the item is now the reference for the active Ice Shot preset. No save button is needed. The guide shows **Seen on Alt**. In the desktop layout FrostLens calls the left ring Ring 1 and the right ring Ring 2. Check the selected position when comparing a ring from your backpack.
 
 A fresh Alt or Shift press can also spot changed icons in the same capture. When a slot changes, FrostLens stops using its old numbers. The tray and gear guide tell you which item needs another Alt inspection. For example, if a chest changes, its old evasion can no longer support a Hybrid helmet recommendation. A Shift comparison with one clear equipped caption also refreshes that slot and shows **Equipped · tracked**. Shift alone can't identify ring positions.
 
-**Track equipment on Alt and Shift** is on by default. Right-click the snowflake to turn it off, discard automatic readings and restore manual and imported references. Manually saving or clearing a slot replaces its automatic reading. A confirmed PoB import replaces that build's references. Gear and small icon fingerprints stay in memory until exit. Restart or import a fresh set when changing characters. Recheck your bow and quiver after switching weapon sets.
+**Track equipped gear** enables all three tracking gestures by default. Right-click the snowflake to turn it off, discard automatic readings and restore manual and imported references. Manually saving or clearing a slot replaces its automatic reading. A confirmed PoB import replaces that build's references. Gear and small icon fingerprints stay in memory until exit. Restart or import a fresh set when changing characters. Recheck your bow and quiver after switching weapon sets.
 
 The icon check expects a right-aligned English desktop inventory, a visible gold title and red close button, and a client height of at least 720 pixels. A partial crop, a covered slot, a different UI scale or unreadable text can prevent updates. Similar icons can hide a swap. Highlights and other changes can prompt a recheck. Inspect the new item with Alt even if its art looks identical. A swap offscreen cannot update a reference on its own.
 
 ### Screen reading policy
 
-[GGG's third-party policy](https://www.pathofexile.com/developer/docs) limits screen or clipboard access to one read per manual keypress and requires user awareness. [Terms of Use, sections 1 and 7](https://www.pathofexile.com/legal/terms-of-use-and-privacy-policy) cover both games and restrict automation. FrostLens takes at most one local screen crop per fresh manual Alt or Shift hold. The title, icon checks and tooltip OCR use that same image. No inventory scanning occurs on a timer, on a hover alone or between presses. This design is not an individual approval from GGG.
+[GGG's third-party policy](https://www.pathofexile.com/developer/docs) limits screen or clipboard access to one read per manual keypress and requires user awareness. [Terms of Use, sections 1 and 7](https://www.pathofexile.com/legal/terms-of-use-and-privacy-policy) cover both games and restrict automation. FrostLens takes at most one local screen crop per fresh manual I, Alt or Shift press. The title, icon checks and tooltip OCR use that same image. The key timer never scans inventory periodically. Hovering alone cannot trigger a capture. This design is not an individual approval from GGG.
 
 ## Getting started with Ice Shot
 
@@ -108,6 +116,10 @@ From Git Bash on x64 Windows with .NET Framework 4.8 and the Windows 10 SDK inst
     ./bin/Check.exe guide-stage
 
 Use the background command for generated equipment, OCR and detached picker checks. The shift commands render PNGs offscreen. Other stages can open native test windows. No test requires PoE 2.
+
+## Inventory key checks, December 14, 2026
+
+InventoryChecks.InventoryKey originally failed to produce a capture after a short I tap. It exercises release before the delay, cursor movement away from equipment, held keys, stale readings, closed inventory, canceled reads, disabled tracking, and the transition back to Alt. The offscreen layout check counted ten slot regions on the [equipment reference](https://www.poe2wiki.net/images/thumb/3/33/Sampleequipmentinventory.png/600px-Sampleequipmentinventory.png) scaled to eight heights between 720 and 2160 pixels. A simulated boots change left nine of ten saved references available. A backpack tooltip covered all ten slots in the saved Shoreline frame. These checks don't establish live timing or coverage of other UI layouts.
 
 ## Inventory OCR checks, December 14, 2026
 

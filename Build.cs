@@ -28,6 +28,9 @@ class Build {
         draft.tracked=new Dictionary<string,Reference>(tracked);
         return draft;
     }
+    public int SavedCount {
+        get{return references.Keys.Union(tracked.Keys).Count(key=>At(key)!=null);}
+    }
     public Reference Saved(string slot){return At(Key(slot));}
     Reference At(string key){
         Reference value;

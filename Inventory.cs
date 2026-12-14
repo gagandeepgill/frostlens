@@ -6,7 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 
 // The right-aligned desktop panel uses a fixed fraction of the client height.
-// Only inspect pixels already in the user's single Alt or Shift capture.
+// Only inspect pixels already in the user's single capture.
 sealed class Inventory {
     static readonly Dictionary<string,Rectangle> slots=new Dictionary<string,Rectangle>{
         {"bows",new Rectangle(67,116,89,182)},{"quivers",new Rectangle(442,116,88,182)},
@@ -90,14 +90,32 @@ sealed class Inventory {
         return bits>=14;
     }
 
-    // Work only on a draft. Lens publishes it after checking focus, elapsed
-    // time, pointer, active build and the original key press again.
+    // Work only on a draft. Lens validates the gesture and the active build
+    // before publishing any observations.
     public async Task<string> Read(Bitmap frame,Point mouse,Rectangle card,bool shift){
         if(!await Open(frame).ConfigureAwait(false))return null;
         if(shift)card=Detect.Find(frame,mouse,frame.Height);
+        string hovered;
+        Observe(frame,mouse,card,!shift,out hovered);
+        return hovered;
+    }
+    // An inventory tap doesn't depend on the pointer. A covered slot cannot
+    // establish a new baseline. No item rolls come from the icon alone.
+    public static Rectangle Crop(Rectangle game){
+        int w=Math.Min(game.Width,(game.Height*5+7)/8);
+        return new Rectangle(game.Right-w,game.Top,w,game.Height);
+    }
+    public async Task<int> ScanPanel(Bitmap frame){
+        if(!await Open(frame).ConfigureAwait(false))return -1;
+        var center=new Point(frame.Width/2,frame.Height/4);
+        string unused;
+        return Observe(frame,center,Detect.Find(frame,center,frame.Height),false,out unused);
+    }
+    int Observe(Bitmap frame,Point mouse,Rectangle card,bool inspect,out string hovered){
+        hovered=null;
         var other=card.IsEmpty?Rectangle.Empty:Detect.Find(frame,mouse,frame.Height,card);
-        if(!other.IsEmpty && !Detect.Find(frame,mouse,frame.Height,card,other).IsEmpty)return null;
-        string hovered=null;
+        if(!other.IsEmpty && !Detect.Find(frame,mouse,frame.Height,card,other).IsEmpty)return 0;
+        int count=0;
         foreach(var slot in slots){
             var rect=Scale(frame,slot.Value);
             var safe=Rectangle.Inflate(rect,frame.Height/40,frame.Height/20);
@@ -106,8 +124,56 @@ sealed class Inventory {
             ulong old,current=Fingerprint(frame,rect);
             if(icons.TryGetValue(key,out old) && Changed(old,current))Pending.Add(key);
             icons[key]=current;
-            if(!shift && current!=0 && other.IsEmpty && !card.IsEmpty && rect.Contains(mouse))hovered=key;
+            count++;
+            if(inspect && current!=0 && other.IsEmpty && !card.IsEmpty && rect.Contains(mouse))hovered=key;
         }
-        return hovered;
+        return count;
+    }
+}
+
+// Brief click-through summary beside the inventory. Counts describe the
+// visible slot regions and the available references separately.
+sealed class InventorySummary {
+    public readonly int Checked,Saved;
+    public readonly string Detail;
+    readonly bool warning;
+    public InventorySummary(int count,Build build){
+        Checked=count;Saved=build.SavedCount;
+        var pending=build.Inventory.Pending.OrderBy(k=>k).Select(Inventory.Label).ToArray();
+        warning=pending.Length>0 || count<10;
+        if(pending.Length>0){
+            Detail="Recheck  ·  "+string.Join(", ",pending.Take(3));
+            if(pending.Length>3)Detail+=" +"+(pending.Length-3);
+        }else if(count==0)Detail="Equipment area obscured";
+        else if(count<10)Detail="Some slots were hidden";
+        else if(Saved==0)Detail="Import PoB gear to load item stats";
+        else Detail="Using saved rolls for this build";
+    }
+    public Rectangle Place(Rectangle game){
+        var panel=Inventory.Crop(game);
+        int width=Math.Min(panel.Left-game.Left-24,Math.Max(320,Math.Min(580,game.Height*34/100)));
+        return width<280?Rectangle.Empty:new Rectangle(panel.Left-width-10,game.Top+game.Height/15,width,width*100/420);
+    }
+    public Bitmap Render(Size size){
+        var image=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);
+        using(var g=Graphics.FromImage(image))
+        using(var edge=new Pen(Color.FromArgb(171,132,76)))
+        using(var gold=new SolidBrush(Color.FromArgb(238,209,157)))
+        using(var accent=new SolidBrush(warning?Color.Wheat:Color.FromArgb(158,218,201)))
+        using(var heading=new Font("Cambria",22,FontStyle.Bold,GraphicsUnit.Pixel))
+        using(var body=new Font("Cambria",18,GraphicsUnit.Pixel))
+        using(var format=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,
+            FormatFlags=StringFormatFlags.NoWrap,Trimming=StringTrimming.EllipsisCharacter}){
+            g.ScaleTransform(size.Width/420f,size.Height/100f);
+            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            g.Clear(Color.FromArgb(245,16,14,14));
+            g.DrawRectangle(edge,1,1,418,98);
+            g.DrawLine(edge,23,39,397,39);
+            Marks.Diamond(g,210,39,4,gold.Color);
+            g.DrawString("Equipment   ·   "+Checked+"/10 slots checked",heading,gold,new RectangleF(8,6,404,30),format);
+            g.DrawString(Saved==1?"1 item with saved stats":Saved+" items with saved stats",body,Brushes.Ivory,new RectangleF(8,44,404,24),format);
+            g.DrawString(Detail,body,accent,new RectangleF(8,68,404,24),format);
+        }
+        return image;
     }
 }
