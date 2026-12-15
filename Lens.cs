@@ -149,6 +149,7 @@ partial class Lens : ApplicationContext {
     public bool Showing {get;private set;}
     public string TestHint {get;private set;}
     public void TestClearHint(){TestHint=null;}
+    public bool TestClicked {get{return clicked;}}
     public Item TestItem {get{return latest;}}
     public void TestAltEnabled(bool value){altEnabled=value;Reset();}
     public void TestPause(bool value){paused=value;Reset();}
@@ -265,7 +266,9 @@ partial class Lens : ApplicationContext {
 #endif
         marks.Hide();panel.Hide();
     }
-    void ShowHint(string text,Rectangle near){
+    // over: when nothing fits beside the cards, sit by the pointer over them
+    // rather than say nothing (the read built nothing else to show).
+    void ShowHint(string text,Rectangle near,bool over=false){
         hintUntil=time.ElapsedMilliseconds+ShiftHint.ShowMs;
 #if TEST
         TestHint=text;
@@ -273,6 +276,10 @@ partial class Lens : ApplicationContext {
 #endif
         using(var layer=ShiftHint.Render(text,lastGame.Height)){
             var box=ShiftHint.Place(lastGame,near,Game.Mouse,layer.Size);
+            if(box.IsEmpty && over){
+                var p=Game.Mouse;
+                box=ShiftHint.Place(lastGame,Rectangle.Inflate(new Rectangle(p,new Size(1,1)),lastGame.Height/50,lastGame.Height/50),p,layer.Size);
+            }
             if(box.IsEmpty){hintUntil=0;return;}
             marks.ShowLayer(layer,box.Location);
         }
@@ -299,7 +306,7 @@ partial class Lens : ApplicationContext {
             failedUntil=time.ElapsedMilliseconds+5000;
         }catch(Exception){}
     }
-    void Reset(){NotRead("cancelled");hintUntil=0;holdArea=Rectangle.Empty;version++;if(simulation!=null)simulation.Cancel();captureAt=0;armed=false;current=Hold.None;previewUntil=0;HideAll();expires=0;}
+    void Reset(){NotRead("cancelled");clicked=false;hintUntil=0;holdArea=Rectangle.Empty;version++;if(simulation!=null)simulation.Cancel();captureAt=0;armed=false;current=Hold.None;previewUntil=0;HideAll();expires=0;}
     void Preview(){
         Reset();
         previewUntil=time.ElapsedMilliseconds+12000;
@@ -372,7 +379,7 @@ partial class Lens : ApplicationContext {
         bool fronted=game!=lastGame;
         if(fronted){NotRead("game window changed");Reset();lastGame=game;slidKey=Hold.None;GameFound(game.Size);}
         if(hintUntil!=0 && time.ElapsedMilliseconds>=hintUntil){hintUntil=0;marks.Hide();}
-        var down=Game.Inspection;
+        var down=HeldKeys();
         bool fresh=down!=seen;seen=down;
         if(Tracing)TraceChange("key",HoverTrace.Key(down));
         if(current==Hold.Inventory){
@@ -470,10 +477,25 @@ partial class Lens : ApplicationContext {
         travel=Rectangle.Union(travel,new Rectangle(mouse,new Size(1,1)));
         return (holdArea.IsEmpty?new Rectangle(anchor.X-6,anchor.Y-6,13,13):holdArea).Contains(travel);
     }
+    // The keys for this tick. A click with Alt is a blocked chord, and never
+    // starts a read. Once an Alt press has taken its picture (captureAt is 0
+    // only after Scan has captured) a click can't change those pixels, so the
+    // read finishes and stays up while Alt is held. It never saves (CheckWorn):
+    // the click may have moved the item.
+    bool clicked;
+    Hold HeldKeys(){
+        var down=Game.Inspection;
+        if(down==Hold.Blocked && current==Hold.Alt && captureAt==0 && Game.AltClick){
+            if(!clicked)Observe("click","during the read");
+            clicked=true;
+            return Hold.Alt;
+        }
+        return down;
+    }
     bool Valid(int revision,Hold requested){
         Rectangle game;
         if(closing || revision!=version || current!=requested || !Game.Active(out game) || !Still(game))return false;
-        var down=Game.Inspection;
+        var down=HeldKeys();
         if(requested==Hold.Inventory)return down==Hold.None || (down==Hold.Inventory && !armed);
         return down==requested;
     }
@@ -497,6 +519,7 @@ partial class Lens : ApplicationContext {
         else if(hovered!=slot)detail="Slot unclear. Reopen with I, retry Alt.";
         else if((slot=="rings2"?"rings":slot)!=item.Slot || !model.KnownBase(item.Base,item.Slot))
             detail="Item type unclear. Retry Alt.";
+        else if(clicked)detail="Clicked during the read. Hold Alt again to save.";
         else if(!build.Inspect(slot,item))detail="Rolls unclear. Check the worn item.";
         else{
             SaveGear();
@@ -597,7 +620,7 @@ partial class Lens : ApplicationContext {
                     var canInspect=altEnabled && trackEquipped;
                     // From the window, not the crop: a crop near a window edge is narrower.
                     int manual=guessSide?Comparison.UsualSide(game.Size,new Point(pos.X+crop.Left-game.Left,pos.Y+crop.Top-game.Top)):0;
-                    string why=null;
+                    ShiftMiss why=null;
                     var comparison=await Task.Run(()=>Comparison.Read(b,pos,model,build,canInspect,detailed,manual,w=>why=w));
                     if(revision!=version)return;
                     if(comparison!=null)SetHoldArea(b,pos,crop,true,hasPanel,comparison.Slot);
@@ -605,11 +628,16 @@ partial class Lens : ApplicationContext {
                     // A Shift crop without inventory must not reuse an observation from a prior gesture.
                     if(trackEquipped)active.Inventory=build.Inventory;
                     if(comparison==null){
-                        Say(why??"Need two readable items of the same type");
-                        var lone=await Task.Run(()=>Comparison.Lone(b,pos));
-                        if(lone.IsEmpty || !Valid(revision,requested))return;
-                        lone.Offset(crop.Location);
-                        ShowHint(detailed?ShiftHint.OneCardDetail:ShiftHint.OneCard,lone);
+                        // Never silent when a card showed: say on screen what went wrong
+                        // and what to do, beside the cards (Read already found them).
+                        Say(why==null?"Need two readable items of the same type":why.Status);
+                        if(why!=null)Observe("cards",why.Log);
+                        string note=why==null?null:why.Note(detailed);
+                        if(note==null)return;
+                        var near=await Task.Run(()=>Comparison.Found(b,pos));
+                        if(near.IsEmpty || !Valid(revision,requested))return;
+                        near.Offset(crop.Location);
+                        ShowHint(note,near,true);
                         return;
                     }
                     if(trackEquipped)comparison.TrackEquipped(active);
@@ -617,7 +645,12 @@ partial class Lens : ApplicationContext {
                     Observe("verdict",comparison.Verdict==null?"none":comparison.Verdict.Kind==GearVerdict.Replace?"replace":comparison.Verdict.Kind==GearVerdict.Keep?"keep":"check");
                     Observe("worn",comparison.Side<0?"left":comparison.Side>0?"right":"unknown");
                     var box=comparison.Place(b,pos);
-                    if(box.IsEmpty){Say("No space for comparison");return;}
+                    if(box.IsEmpty){
+                        Say("No space for comparison");
+                        var near=comparison.Cards;near.Offset(crop.Location);
+                        ShowHint(ShiftHint.NoRoom,near,true);
+                        return;
+                    }
                     if(detailed)expires=SwapDeadline(expires,time.ElapsedMilliseconds,comparison.Checklist);
 #if TEST
                     if(Game.Mock){Showing=true;TestComparison=comparison;return;}

@@ -48,6 +48,14 @@ static class Game {
             Down(Keys.Tab)||Down(Keys.F4)||Down(Keys.Escape)||Down(Keys.Space)||
             Down(Keys.Enter)||Down(Keys.PrintScreen));
     }}
+    // Alt with a mouse button and no other key: the one blocked chord an Alt
+    // read that already took its picture may outlast (Lens.HeldKeys).
+    public static bool AltClick {get{
+        return Down(Keys.Menu) && !Down(Keys.ShiftKey) && !Down(Keys.I) &&
+            (Down(Keys.LButton)||Down(Keys.RButton)||Down(Keys.MButton)) &&
+            !(Down(Keys.ControlKey)||Down(Keys.LWin)||Down(Keys.RWin)||Down(Keys.Tab)||Down(Keys.F4)||
+              Down(Keys.Escape)||Down(Keys.Space)||Down(Keys.Enter)||Down(Keys.PrintScreen));
+    }}
     // Alt, Shift or I is down: a blocked chord that includes a FrostLens key.
     public static bool OwnKey {get{return Down(Keys.Menu)||Down(Keys.ShiftKey)||Down(Keys.I);}}
     static Hold Classify(bool alt,bool shift,bool inventory,bool blocked){
