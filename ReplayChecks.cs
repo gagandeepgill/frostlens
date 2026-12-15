@@ -231,6 +231,13 @@ static class ReplayChecks {
         var root=Path.GetFullPath(folder);
         var files=Directory.GetFiles(root,"*.case",SearchOption.AllDirectories).OrderBy(p=>p,StringComparer.OrdinalIgnoreCase).ToArray();
         if(files.Length==0){Console.Error.WriteLine("No .case files under "+root);return 2;}
+        // Leave the shared key and screen mock as found: the focused run calls this between other checks.
+        bool wasMock=Game.Mock;var wasFixture=Game.Fixture;var wasPointer=Game.Pointer;
+        try{return RunCases(files,root);}
+        finally{Game.Mock=wasMock;Game.Fixture=wasFixture;Game.Pointer=wasPointer;
+            Game.ShiftDown=Game.AltDown=Game.InventoryDown=Game.OtherKey=Game.ClickDown=false;}
+    }
+    static int RunCases(string[] files,string root){
         var counts=new int[5];int unlabelled=0;
         var model=new Model();
         Console.WriteLine("Replay "+files.Length+" cases from "+root+(StubbedOcr?"  (OCR stubbed: saved, read, panel, verdict, worn and hint skipped)":""));
@@ -272,7 +279,7 @@ static class ReplayChecks {
                 }
             }catch(Exception ex){worst=Result.Broken;notes.Add(ex.GetType().Name+": "+ex.Message);}
             finally{
-                Game.Fixture=null;Game.Mock=false;
+                Game.Fixture=null;
                 foreach(var ext in new[]{"tsv","gear","gear.lock"}){try{File.Delete(Path.ChangeExtension(path,ext));}catch(IOException){}}
             }
             bool labelled=c.Labelled;
