@@ -721,6 +721,7 @@ static class ShiftHint {
     public const string OneCard="Only one card showed. Press Shift again.";
     public const string OneCardDetail="Only one card showed. Press Shift + Alt again.";
     public const string Held="Release Shift, then press it over the item.";
+    public const string HeldAlt="Release Alt, then hold it over the item.";
     public const int ShowMs=2000;
     static readonly Color Brass=Color.FromArgb(173,133,81),Ivory=Color.FromArgb(235,211,166);
     static Font Make(int h){return new Font("Cambria",Math.Max(14,h/52),GraphicsUnit.Pixel);}
