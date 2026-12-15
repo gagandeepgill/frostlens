@@ -3,6 +3,20 @@ using System.Drawing;
 using System.Linq;
 
 static class WornRetryChecks {
+    // On failure, show what Windows OCR read so a runner-only difference
+    // can be diagnosed from the log alone.
+    static void Explain(Bitmap screen,Model model,Build build,Item initial,Item full){
+        Console.WriteLine("  first read: "+initial.State);
+        foreach(var s in initial.Stats)Console.WriteLine("    ["+s.Text+"] "+s.Detail+" "+s.Box);
+        var gaps=initial.Stats.Where(s=>s.Detail=="value unclear").ToArray();
+        using(var roi=screen.Clone(new Rectangle(Point.Empty,screen.Size),System.Drawing.Imaging.PixelFormat.Format32bppArgb)){
+            Console.WriteLine("  advanced OCR:");
+            foreach(var f in Reader.Advanced(roi,gaps).Result)Console.WriteLine("    ["+f.Text+"] "+f.Box);
+        }
+        var next=full==initial?null:full;
+        Console.WriteLine("  retry "+(next==null?"rejected":"accepted: "+next.State));
+        if(next!=null)foreach(var s in next.Stats)Console.WriteLine("    ["+s.Text+"] "+s.Detail);
+    }
     static void NumberColumns(Model model,Build build,Action<bool,string> expect){
         const string label="TO FIRE RESISTANCE";
         expect(Reader.RangePrefix("+31(30-35) "+label,label)=="+31(30-35)" &&
@@ -33,9 +47,10 @@ static class WornRetryChecks {
                 var initial=model.Read(fragments,build);
                 var full=Lens.WornRead(screen,new Rectangle(Point.Empty,screen.Size),model,build,initial).Result;
                 var saved=Reference.Read(full,true);
-                expect(initial.State=="Check reading" && saved!=null && !saved.Ambiguous &&
-                    (belt?saved.Get("Life")=="90" && saved.Get("Fire resist")=="31%":saved.Get("Attack crit increase")=="10%"),
-                    "advanced ranged percent recovery for "+(belt?"belt":"gloves"));
+                bool ok=initial.State=="Check reading" && saved!=null && !saved.Ambiguous &&
+                    (belt?saved.Get("Life")=="90" && saved.Get("Fire resist")=="31%":saved.Get("Attack crit increase")=="10%");
+                if(!ok)Explain(screen,model,build,initial,full);
+                expect(ok,"advanced ranged percent recovery for "+(belt?"belt":"gloves"));
             }
         }
     }
