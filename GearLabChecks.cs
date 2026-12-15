@@ -32,6 +32,10 @@ static class GearLabChecks {
             expect(layer.Height==compact.Verdict.Height,"compact fit preserves banner height");
         var unknown=Comparison.Match(old,next,false,false,early,Rectangle.Empty,true,true);
         expect(unknown.Checklist.Fit==null && unknown.Checklist.SwapRequest==null,"unknown side");
+        expect(Lens.SwapDeadline(8000,350,detail.Checklist)==20000,"allow a ten-second saved swap to finish");
+        expect(Lens.SwapDeadline(8000,8000,detail.Checklist)==8000,"never revive an expired comparison");
+        expect(Lens.SwapDeadline(8000,350,compact.Checklist)==8000 &&
+            Lens.SwapDeadline(8000,350,unknown.Checklist)==8000,"ordinary and unsupported reads keep their timeout");
         early.SetImport("another set");
         expect(early.PobPath==null,"loadout change clears link");
         foreach(var build in Build.Defaults())

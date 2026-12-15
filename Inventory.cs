@@ -49,12 +49,70 @@ sealed class Inventory {
         if(observed.TryGetValue(key,out current))icons[key]=current;
         else if(pending || replacement)icons.Remove(key);
     }
-    static Rectangle Scale(Bitmap frame,Rectangle r){
+    static Rectangle Scale(Bitmap frame,Rectangle r){return Scale(frame.Size,r);}
+    static Rectangle Scale(Size frame,Rectangle r){
         double unit=frame.Height/973.0;
         return new Rectangle(frame.Width-(int)((600-r.X)*unit),(int)(r.Y*unit),
             (int)(r.Width*unit),(int)(r.Height*unit));
     }
-    static async Task<bool> Open(Bitmap frame){
+    // A hold is fixed to its original slot. Never sample the screen again to
+    // extend it. A one-cell fallback cannot walk into the next backpack item.
+    public static Rectangle AltArea(Size size,Point p,Bitmap frame=null,string slot=null){
+        if(size.Height<720 || size.Width<size.Height*.62)return Rectangle.Empty;
+        double unit=size.Height/973.0;
+        foreach(var pair in slots){
+            var box=Scale(size,pair.Value);
+            if(box.Contains(p))return slot==null || slot==pair.Key || slot=="rings" && pair.Key=="rings2"
+                ?box:Rectangle.Empty;
+        }
+        // Twelve columns and five rows. Scale edges independently so the
+        // right and bottom cells don't accumulate rounding errors.
+        Func<int,int> x=i=>size.Width-(int)Math.Round((585.0-47.5*i)*unit);
+        Func<int,int> y=i=>(int)Math.Round((530.5+47.5*i)*unit);
+        if(p.X<x(0)||p.X>=x(12)||p.Y<y(0)||p.Y>=y(5))return Rectangle.Empty;
+        int col=0,row=0;
+        while(p.X>=x(col+1))col++;
+        while(p.Y>=y(row+1))row++;
+        var cell=Rectangle.FromLTRB(x(col),y(row),x(col+1),y(row+1));
+        if(frame==null || slot=="rings" || slot=="amulets")return cell;
+        // Look for the contiguous green selection behind the art. Neighbouring
+        // icons, partial rows and ambiguous groups must not enlarge a hold.
+        var hits=new Dictionary<Point,int>();
+        Func<int,int,int> tint=(i,j)=>{
+            if(i<0 || i>=12 || j<0 || j>=5)return 0;
+            var key=new Point(i,j);
+            int n;
+            if(hits.TryGetValue(key,out n))return n;
+            for(int a=1;a<=10;a++)for(int b=1;b<=10;b++){
+                var c=frame.GetPixel(x(i)+(x(i+1)-x(i))*a/11,y(j)+(y(j+1)-y(j))*b/11);
+                if(c.G>=23 && c.G<=110 && c.G>c.R+12 && c.G>c.B+10)n++;
+            }
+            return hits[key]=n;
+        };
+        if(tint(col,row)<12)return cell;
+        int l=col,r=col,t=row,bottom=row;
+        while(tint(l-1,row)>=12)l--;
+        while(tint(r+1,row)>=12)r++;
+        while(tint(col,t-1)>=12)t--;
+        while(tint(col,bottom+1)>=12)bottom++;
+        int w=r-l+1,h=bottom-t+1;
+        if(w!=2 || h>4)return cell;
+        if(slot!=null){
+            int expected=slot=="bows"?4:slot=="body armours" || slot=="quivers"?3:
+                slot=="boots" || slot=="helmets" || slot=="gloves"?2:slot=="belts"?1:0;
+            if(h!=expected)return cell;
+        }
+        int total=0;
+        for(int i=l;i<=r;i++){
+            if(tint(i,t-1)>=12 || tint(i,bottom+1)>=12)return cell;
+            for(int j=t;j<=bottom;j++){
+                if(tint(i,j)<12 || tint(l-1,j)>=12 || tint(r+1,j)>=12)return cell;
+                total+=tint(i,j);
+            }
+        }
+        return total>=w*h*40?Rectangle.FromLTRB(x(l),y(t),x(r+1),y(bottom+1)):cell;
+    }
+    public static bool PanelEdges(Bitmap frame){
         if(frame.Height<720 || frame.Width<frame.Height*.62)return false;
         // Require the red close control and the gold title in their expected
         // positions before spending time on OCR. Ignore chat and other panels.
@@ -71,10 +129,14 @@ sealed class Inventory {
             var c=frame.GetPixel(title.X+x*title.Width/20,title.Top+title.Height/2);
             if(c.R>160 && c.G>140 && c.B<c.R)gold++;
         }
-        if(gold<6)return false;
+        return gold>=6;
+    }
+    static async Task<bool> Open(Bitmap frame){
+        if(!PanelEdges(frame))return false;
+        var title=Scale(frame,new Rectangle(236,48,128,31));
         using(var crop=frame.Clone(title,PixelFormat.Format32bppArgb))
         using(var heading=new Bitmap(crop,300,300*crop.Height/crop.Width)){
-            var rows=await Reader.Recognize(heading,1,175,5).ConfigureAwait(false);
+            var rows=await Reader.Heading(heading).ConfigureAwait(false);
             return rows.Any(l=>l.Text.Trim().Equals("Inventory",StringComparison.OrdinalIgnoreCase));
         }
     }

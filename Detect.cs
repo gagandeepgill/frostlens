@@ -14,7 +14,13 @@ static class Detect {
         int r=game.Height*11/10;
         return Rectangle.Intersect(game,new Rectangle(mouse.X-r,mouse.Y-game.Height,2*r,2*game.Height));
     }
-    public static unsafe Rectangle Find(Bitmap bmp,Point mouse,int h,params Rectangle[] exclude){
+    public static Rectangle Single(Bitmap bmp,Point mouse,int h){
+        return Locate(bmp,mouse,h,true);
+    }
+    public static Rectangle Find(Bitmap bmp,Point mouse,int h,params Rectangle[] exclude){
+        return Locate(bmp,mouse,h,false,exclude);
+    }
+    static unsafe Rectangle Locate(Bitmap bmp,Point mouse,int h,bool single,params Rectangle[] exclude){
         var bits=bmp.LockBits(new Rectangle(Point.Empty,bmp.Size),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
         try{
             int w=bmp.Width, height=bmp.Height;
@@ -86,7 +92,7 @@ static class Detect {
             }
             int yStart=Math.Max(0,top-h*31/100);
             // Find the colored horizontal edge of the title banner.
-            int edge=0;
+            int edge=0,lower=0,upper=0;
             for(int y=top-h/16;y>=yStart;y--){
                 int bright=0;
                 byte* row=first+y*stride;
@@ -94,11 +100,31 @@ static class Detect {
                     byte* p=row+4*x;
                     if(p[1]>91 && (p[2]>p[0]+19||p[0]>p[2]+20))bright++;
                 }
-                if(bright>h/12)edge=y;
+                if(bright<=h/12)continue;
+                edge=y;
+                // The nearest pair of title rules is stronger evidence than an
+                // inventory heading or another panel above it. Keep the full
+                // comparison crop for captions above the equipped item.
+                if(!single)continue;
+                if(lower==0 || lower-y>h/16)lower=y;
+                else if(lower-y>=h/25){upper=y;break;}
             }
-            if(edge>0)yStart=Math.Max(0,edge-h/18);
+            if(upper>0)yStart=Math.Max(0,upper-h/130);
+            else if(edge>0)yStart=Math.Max(0,edge-h/18);
             int half=(int)(h*.253);
-            return Rectangle.Intersect(new Rectangle(0,0,w,height),Rectangle.FromLTRB(center-half,yStart,center+half,Math.Min(height,bottom+h/65)));
+            int end=Math.Min(height,bottom+h/65);
+            // Gold and tinted final rolls can outlast the last blue glyph.
+            // Stop at a bright edge or a change of background below the item.
+            if(single && center>=h/6 && center+h/6<w){
+                int limit=Math.Min(height,bottom+h/17);
+                for(;end<limit;end++){
+                    byte* row=first+end*stride;
+                    int dark=0;
+                    for(int i=-8;i<=8;i++)if(row[4*(center+i*h/48)+1]<42)dark++;
+                    if(dark<5)break;
+                }
+            }
+            return Rectangle.Intersect(new Rectangle(0,0,w,height),Rectangle.FromLTRB(center-half,yStart,center+half,end));
         }finally{bmp.UnlockBits(bits);}
     }
     public static Rectangle Place(Rectangle game,Rectangle card,Size size,Point p){

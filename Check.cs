@@ -805,6 +805,25 @@ class Check {
                     "advanced modifier text receives a visible tint on its own line");
             }
         }
+        using(var crowded=Sample(true)){
+            // A bright panel above the rare banner must not push the item
+            // beyond the parser's eight-line title window.
+            using(var g=Graphics.FromImage(crowded))
+            using(var font=new Font("Georgia",19,GraphicsUnit.Pixel)){
+                g.FillRectangle(Brushes.Black,847,134,686,218);
+                g.DrawLine(Pens.Gold,848,168,1532,168);
+                g.DrawString("+99 TO MAXIMUM LIFE",font,Brushes.White,1080,768);
+                for(int i=0;i<8;i++)g.DrawString("INVENTORY",font,Brushes.Wheat,1125,147+i*25);
+            }
+            var pointer=new Point(1210,864);
+            var wide=Detect.Find(crowded,pointer,crowded.Height);
+            var one=Detect.Single(crowded,pointer,crowded.Height);
+            Expect(wide.Top<147 && one.Top>=340 && one.Top<=352 && one.Bottom>=750 && one.Bottom<768,
+                "Alt isolates the nearest title without changing the comparison crop");
+            var gear=Lens.Read(crowded,one,model,build).Result;
+            Expect(gear!=null && gear.Name=="Skull Wrap" && gear.Stats.Count==6 &&
+                Reference.Read(gear).Get("Life")=="16","read one crowded Alt tooltip through the last modifier");
+        }
         using(var scene=Boots(true,20,true,advanced:true)){
             var pointer=new Point(1550,636);
             var regular=Comparison.Read(scene,pointer,model,build).Result;

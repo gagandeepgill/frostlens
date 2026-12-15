@@ -4,7 +4,7 @@ FrostLens is an independent project. Grinding Gear Games has no affiliation with
 
 ## Inspect with Alt
 
-Hover an identified item, keep your pointer still and **hold Alt**. PoE 2 handles its normal inspection key. FrostLens waits at least 125 ms after detecting Alt, then reads one local screen area. It highlights readable stats in place and compares them with the reference saved for your build. **Release Alt** to clear the overlay. Press it again for the next item.
+Hover an identified item and **hold Alt**. Start in one inventory square until the tooltip appears. You can then move inside the recognized item. PoE 2 handles its normal inspection key. FrostLens waits at least 125 ms after detecting Alt, then reads one local screen area. It highlights readable stats in place and compares them with the reference saved for your build. **Release Alt** to clear the overlay. Press it again for the next item.
 
 Read the slot checklist beside the tooltip. **Has** marks a stat the active preset found. **Look for** means the read didn’t confirm it. **Check** means a number was unclear. Shift compares the same stat types. A match doesn’t tell you how strong the roll is or whether your total resistances are capped. Custom builds show up to six rules and a count of any others.
 
@@ -70,7 +70,7 @@ The shortcut listens for the physical **I** key while the game is in front and t
 
 ### Inventory OCR and automatic gear updates
 
-Hover an **equipped** item and hold **Alt** still until the tooltip is read. A message like **Equipped boots · Tracked** means the item is now the reference for the active Ice Shot preset. No save button is needed. If the tooltip is crowded, look for **Seen on Alt** in the gear guide. In the desktop layout FrostLens calls the left ring Ring 1 and the right ring Ring 2. Check the selected position when comparing a ring from your backpack.
+Hover an **equipped** item and hold **Alt** until the tooltip is read. A message like **Equipped boots · Tracked** means the item is now the reference for the active Ice Shot preset. No save button is needed. If the tooltip is crowded, look for **Seen on Alt** in the gear guide. In the desktop layout FrostLens calls the left ring Ring 1 and the right ring Ring 2. Check the selected position when comparing a ring from your backpack.
 
 A fresh Alt or Shift press can also spot changed icons in the same capture. When it detects a changed icon, FrostLens stops using its old numbers. The tray and gear guide tell you which item needs another Alt inspection. For example, if a chest changes, its old evasion can no longer support a Hybrid helmet recommendation. A Shift comparison with one clear equipped caption also refreshes that slot and shows **Equipped · tracked**. Shift alone can't identify ring positions.
 
@@ -115,7 +115,7 @@ Compare only the numbers shown. FrostLens keeps physical and elemental bow damag
 
 ## Setup
 
-Run FrostLens.exe on Windows with English OCR installed. Use the English PoE 2 client in windowed or borderless mode. Release the key to clear the highlights. They also clear after eight seconds, more than six pixels of movement or loss of focus. If the tooltip changes without moving the cursor, the old marks can remain until timeout. Press again for a fresh check.
+Run FrostLens.exe on Windows with English OCR installed. Use the English PoE 2 client in windowed or borderless mode. Release the key to clear the highlights. They clear on loss of focus and normally expire after eight seconds. A linked Shift + Alt calculation can stay open for up to 20 seconds while held. A detected click or leaving the recognized item clears Alt. Shift and unrecognized layouts keep the six-pixel movement limit. If the tooltip changes without moving the cursor, the old marks can remain until timeout. Press again for a fresh check.
 
 The legend fits under the name on the left. A current Greatbow estimate can appear on the right. Each side shrinks independently to fit clear space. Crowded tooltips use an external bar above or below the item. Narrow bars wrap the legend into two rows. If there’s no clear space, FrostLens skips that label and keeps the stat colors. Green means damage, blue defense, purple high priority for this build and yellow situational. Original means no tint. Diamonds mark targets for the selected gear slot. Verify actual rolls, resistance caps and skill requirements before switching items.
 
@@ -252,12 +252,11 @@ Final check, Dec 14 at 13:29 Toronto time. With the cursor immediately below Dir
 
 ## Moving inside an item
 
-The previous six-pixel movement threshold canceled both an in-flight read and an existing highlight. The timer now uses movement to request a fresh check of the visible text. A matching tooltip keeps its overlay without another OCR pass. Title glyphs are checked separately so switching between similar items can invalidate the result. A small region around the cursor is skipped during comparison. The app cannot hold open a tooltip that the game itself dismisses.
+Alt uses the original screen read for the entire hold. With the right-hand inventory visible, the cursor can move within a worn slot or a green backpack highlight that matches the item size. A partial, oversized or ambiguous highlight limits movement to the starting square. During the initial delay, stay in one square or one worn slot. Release Alt and press again after changing items. If the inventory header is hidden, the layout is unusual or the item is unreadable, retry with the cursor still.
 
-Check.cs drives the timer with synthetic game frames and pointer positions. The regression failed on the original movement reset, then caught a stale highlight on a title-only change. It also covers a cursor over text, loss of focus during OCR, an empty frame and tint without the underlying text. The pointer substitute is compiled only into Check.exe.
+The six-pixel cutoff used to clear a worn chest on the first move. InventoryChecks now exercises movement while Windows reads the text, the neighboring slot, a return to the original slot, an Alt click and disabled tracking. The saved 2560 × 1369 Dire Bane frame had a bright header above the bow. The earlier crop missed the item. Detect.Single isolates the title and includes the final modifier while leaving the Shift caption crop unchanged. The offscreen replay read 11 modifiers and held one highlight across 351 simulated positions, then cleared it on exit.
 
-On Dec 14, the live motion test held one highlight across 87 samples with up to 96 pixels of movement. The next highlight appeared 328 ms after the previous one cleared. The second stayed for 182 samples and up to 72 pixels of movement. The live window showed Brood Flight, a Fire Quiver, with its own highlights. The distances measure the larger horizontal or vertical displacement from each starting position. The test tracked visible overlay instances and did not record the game screen. Check.exe motion-stage opens a standalone native card for reproducing movement without a game session.
-
+The 125 ms delay gives the game time to draw. Pulse checks the deadline on each active timer tick. The inventory title and item text use separate Windows OCR engines because overlapping calls to one engine can abort. These tests use synthetic input or a saved image. Check live timing and placement in [#5](https://github.com/gagandeepgill/frostlens/issues/5).
 
 ## Responsive tooltip layout, Dec 14
 
@@ -291,6 +290,8 @@ The [Path of Upgrading scoring approach](https://github.com/coreydeli/path-of-up
 For optional PoB calculations use 64-bit Python 3.13 on PATH. Run `bash build.sh` and `bash setup-pob.sh`. Setup downloads about 420 MiB of SHA-256 checked archives into ignored bin/ and extracts [ExileLens](https://github.com/arewoz/ExileLens/tree/26968f47dadf71fa1e5055be8459dc069c9a4d22) and [PoB 2 v0.26.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.26.0). Existing release folders are reused. Keep pob_swap.py and both release folders alongside the executable.
 
 Choose **Link saved PoB build for Shift + Alt** in the tray once per session and preset. Select a trusted saved XML for your current build. Relink after changing the file or importing equipment. Hold Shift + Alt on the pair. No paste, sample fallback or extra screen read is involved. The same overlay can show the main skill’s map DPS change and effective hit pool change against the saved active loadout. The saved build may differ from your character.
+
+The saved Ice Shot example took 10.21 to 10.32 seconds in three local worker runs, longer than the ordinary eight-second hold. Keep both keys pressed and the pointer still while the saved pair is checked. The overlay shows the comparison first and gives the calculation up to 20 seconds total. Releasing either key cancels the worker. A result stays visible for at most eight seconds within that limit.
 
 The worker only simulates a pair of named rares when the names, bases and complete modifier lists uniquely match both items already saved in the XML, including the equipped slot. Newly found items absent from the file, unsupported modifiers, extra metadata such as sockets or quality, uncertain swaps and results arriving after the hold expires get no PoB numbers. Ordinary comparisons still work. A character equipment JSON alone has no skill tree or calculation settings.
 

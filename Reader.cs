@@ -48,7 +48,8 @@ static class Game {
     }}
     static Hold Classify(bool alt,bool shift,bool inventory,bool blocked){
         if(blocked || (inventory && (alt || shift)))return Hold.Blocked;
-        if(alt && shift)return Down(Keys.LButton)||Down(Keys.RButton)||Down(Keys.MButton)?Hold.Blocked:Hold.Detail;
+        if(alt && (Down(Keys.LButton)||Down(Keys.RButton)||Down(Keys.MButton)))return Hold.Blocked;
+        if(alt && shift)return Hold.Detail;
         if(inventory)return Hold.Inventory;
         return alt?Hold.Alt:shift?Hold.Shift:Hold.None;
     }
@@ -93,13 +94,21 @@ static class Game {
 }
 class Fragment { public string Text; public Rectangle Box; }
 static class Reader {
-    static OcrEngine engine=OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("en-US"));
+    static OcrEngine English(){return OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("en-US"));}
+    static readonly OcrEngine engine=English();
+    // Each Windows engine accepts only one operation at a time. The panel
+    // title can run alongside a single tooltip, even on a cold first press.
+    static readonly Lazy<OcrEngine> heading=new Lazy<OcrEngine>(English);
     public static bool Ready{get{return engine!=null;}}
     public static async Task<Fragment[]> Scan(Bitmap input){
         double scale=Math.Min(2.4,1000.0/input.Width);
-        using(var b=new Bitmap(input,(int)(input.Width*scale),(int)(input.Height*scale))){return await Recognize(b,scale).ConfigureAwait(false);}
+        using(var b=new Bitmap(input,(int)(input.Width*scale),(int)(input.Height*scale))){return await Recognize(b,scale,engine,135,4).ConfigureAwait(false);}
     }
-    public static async Task<Fragment[]> Recognize(Bitmap b,double scale,int threshold=135,int factor=4){
+    public static Task<Fragment[]> Heading(Bitmap b){
+        var reader=heading.Value;
+        return reader==null?Task.FromResult(new Fragment[0]):Recognize(b,1,reader,175,5);
+    }
+    static async Task<Fragment[]> Recognize(Bitmap b,double scale,OcrEngine reader,int threshold,int factor){
         int w=b.Width,h=b.Height;
         byte[] pixels=new byte[w*h*4];
         var bits=b.LockBits(new Rectangle(0,0,w,h),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
@@ -111,7 +120,7 @@ static class Reader {
             pixels[i]=pixels[i+1]=pixels[i+2]=c; pixels[i+3]=255;
         }
         using(var frame=SoftwareBitmap.CreateCopyFromBuffer(pixels.AsBuffer(),BitmapPixelFormat.Bgra8,w,h)){
-            var result=await engine.RecognizeAsync(frame).AsTask().ConfigureAwait(false);
+            var result=await reader.RecognizeAsync(frame).AsTask().ConfigureAwait(false);
             var text=result.Lines.Select(l=>l.Text).ToArray();
             // Windows OCR can skip the entire leading number when its percent sign touches it.
             // Retry only when a separate, wide last glyph precedes a known percentage phrase.
@@ -134,7 +143,7 @@ static class Reader {
             }
             if(retry.Count>0){
                 using(var alt=SoftwareBitmap.CreateCopyFromBuffer(pixels.AsBuffer(),BitmapPixelFormat.Bgra8,w,h)){
-                    var again=await engine.RecognizeAsync(alt).AsTask().ConfigureAwait(false);
+                    var again=await reader.RecognizeAsync(alt).AsTask().ConfigureAwait(false);
                     foreach(int i in retry){
                         var origin=result.Lines[i].Words[0].BoundingRect;
                         foreach(var line in again.Lines){
