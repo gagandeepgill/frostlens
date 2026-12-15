@@ -76,10 +76,12 @@ static class WornRetryChecks {
                     }
                 }
                 var initial=model.Read(fragments,build);
+                string before=Hash(screen);
                 var full=Lens.WornRead(screen,new Rectangle(Point.Empty,screen.Size),model,build,initial).Result;
                 var saved=Reference.Read(full,true);
                 bool ok=initial.State=="Check reading" && saved!=null && !saved.Ambiguous &&
                     (belt?saved.Get("Life")=="90" && saved.Get("Fire resist")=="31%":saved.Get("Attack crit increase")=="10%");
+                if(!ok)Console.WriteLine("  image hash before WornRead "+before+", after "+Hash(screen));
                 if(!ok){Explain(screen,model,build,initial,full);Sweep(rows,initial,belt);}
                 expect(ok,"advanced ranged percent recovery for "+(belt?"belt":"gloves"));
             }
