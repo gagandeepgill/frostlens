@@ -112,7 +112,7 @@ sealed class Inventory {
         }
         return total>=w*h*40?Rectangle.FromLTRB(x(l),y(t),x(r+1),y(bottom+1)):cell;
     }
-    public static bool PanelEdges(Bitmap frame){
+    static bool CloseButton(Bitmap frame){
         if(frame.Height<720 || frame.Width<frame.Height*.62)return false;
         // Require the red close control and the gold title in their expected
         // positions before spending time on OCR. Ignore chat and other panels.
@@ -122,7 +122,10 @@ sealed class Inventory {
             var c=frame.GetPixel(close.X+i*close.Width/5,close.Y+j*close.Height/5);
             if(c.R>60 && c.R>c.G*2 && c.R>c.B*2)red++;
         }
-        if(red<5)return false;
+        return red>=5;
+    }
+    public static bool PanelEdges(Bitmap frame){
+        if(!CloseButton(frame))return false;
         var title=Scale(frame,new Rectangle(236,48,128,31));
         int gold=0;
         for(int x=0;x<20;x++){
@@ -130,6 +133,23 @@ sealed class Inventory {
             if(c.R>160 && c.G>140 && c.B<c.R)gold++;
         }
         return gold>=6;
+    }
+    // An equipped tooltip can darken the title underneath it. Still require
+    // the close button and an exact inventory heading in this same image.
+    public static bool DimTitle(Bitmap frame,Rectangle card,Point mouse){
+        return CloseButton(frame) && card.Contains(Scale(frame,new Rectangle(232,48,132,31))) &&
+            slots.Values.Any(slot=>Scale(frame,slot).Contains(mouse));
+    }
+    static async Task<bool> ReadDimTitle(Bitmap frame){
+        var title=Scale(frame,new Rectangle(232,48,132,31));
+        using(var roi=frame.Clone(title,PixelFormat.Format32bppArgb)){
+            for(int y=0;y<roi.Height;y++)for(int x=0;x<roi.Width;x++)
+                roi.SetPixel(x,y,roi.GetPixel(x,y).G>=32?Color.White:Color.Black);
+            using(var heading=new Bitmap(roi,300,300*roi.Height/roi.Width)){
+                var rows=await Reader.Heading(heading).ConfigureAwait(false);
+                return rows.Length==1 && rows[0].Text.Trim().Equals("Inventory",StringComparison.OrdinalIgnoreCase);
+            }
+        }
     }
     static async Task<bool> Open(Bitmap frame){
         if(!PanelEdges(frame))return false;
@@ -177,7 +197,8 @@ sealed class Inventory {
     // Work only on a draft. Lens validates the gesture and the active build
     // before publishing any observations.
     public async Task<string> Read(Bitmap frame,Point mouse,Rectangle card,bool shift){
-        if(!await Open(frame).ConfigureAwait(false))return null;
+        if(!await Open(frame).ConfigureAwait(false) &&
+            (shift || !DimTitle(frame,card,mouse) || !await ReadDimTitle(frame).ConfigureAwait(false)))return null;
         if(shift)card=Detect.Find(frame,mouse,frame.Height);
         string hovered;
         Observe(frame,mouse,card,!shift,out hovered);

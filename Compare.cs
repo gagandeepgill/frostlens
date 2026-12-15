@@ -47,7 +47,7 @@ sealed class ShiftChecklist {
         }else{
             if(Total>0)Pick=equipped<0?GearPick.Choose(a,b,left,right,build):GearPick.Choose(b,a,right,left,build);
             Summary=Left+Right==0?"No targets matched":gain.Count>0 && loss.Count>0?"Trade-off":
-                gain.Count>0?"Candidate matches more":loss.Count>0?"Equipped matches more":"Same targets";
+                gain.Count>0?"Spare matches more":loss.Count>0?"Equipped matches more":"Same targets";
             if(Pick!=null && Pick.Before!=null){
                 var warning=new KeyValuePair<string,string>(build.Hybrid?"Before Hybrid":"Before Critical",Pick.Before);
                 Rows.Add(warning);
@@ -126,7 +126,7 @@ sealed class Comparison {
         altMatch=fromAlt;LeftConfirmed=leftConfirmed;
         left=a;right=b;equipped=side;Keys=keys;Cards=cards;Checklist=checklist;
         if(incomplete || checklist.Pick!=null || (side==0 && checklist.Total>0))
-            Verdict=new VerdictBanner(checklist.Pick,side,a.Slot,altEnabled,incomplete);
+            Verdict=new VerdictBanner(checklist.Pick,side,a.Slot,altEnabled,incomplete,a,b);
     }
     public static Comparison Match(Item a,Item b,bool wornLeft,bool wornRight,Build build,Rectangle cards,bool allowAlt=true,bool detailed=false,bool confirmLeft=false){
         if(a==null || b==null || a.Slot!=b.Slot || wornLeft&&wornRight)return null;
@@ -136,8 +136,10 @@ sealed class Comparison {
         int side=wornLeft?-1:wornRight?1:0;
         // A saved Alt reading may identify a side but is never a new observation.
         if(side==0 && allowAlt && !build.Custom && a.Slot!="rings" && build.SeenOnAlt(a.Slot) &&
-            l.Name!=r.Name && !l.Ambiguous && !r.Ambiguous){
+            l.Name!=r.Name && (!l.Ambiguous || l.MultiplePhysical) && (!r.Ambiguous || r.MultiplePhysical)){
             var saved=build.Saved(a.Slot);
+            // The spare can have two physical lines. Only the unambiguous
+            // worn reference may match. GearPick still blocks a swap.
             if(saved!=null)side=saved.MatchesAlt(l)?-1:saved.MatchesAlt(r)?1:0;
         }
         bool fromAlt=side!=0 && !wornLeft && !wornRight;
@@ -155,6 +157,21 @@ sealed class Comparison {
         return new Comparison(l,r,side,keys,cards,checklist,fromAlt,allowAlt && !build.Custom,manual,marked,false);
     }
 
+    internal static bool Restriction(Fragment line,Item item){
+        // The quiver's usage restriction sits under its modifiers. It isn't
+        // an Equipped caption, even when OCR splits the final word onto a new line.
+        return item!=null && item.Slot=="quivers" && item.Stats.Count>0 &&
+            line.Box.Top>=item.Stats.Max(s=>s.Box.Bottom) &&
+            Regex.IsMatch(line.Text.Trim(),@"^can only be equipped (if|'f) you are wielding a( bow[.]?)?$",RegexOptions.IgnoreCase);
+    }
+    static bool Marker(Fragment[] rows,Item item){
+        return rows.Any(line=>line.Text.IndexOf("equip",StringComparison.OrdinalIgnoreCase)>=0 && !Restriction(line,item));
+    }
+    static int Footer(Fragment[] rows,Item item,Rectangle crop){
+        var footer=rows.FirstOrDefault(line=>Restriction(line,item));
+        if(footer==null)return 0;
+        return crop.Top+footer.Box.Bottom+(footer.Text.Trim().EndsWith(" a",StringComparison.OrdinalIgnoreCase)?2*footer.Box.Height:0);
+    }
     static bool Equipped(Fragment line){
         return Regex.IsMatch(line.Text.Trim(),@"^(currently\s+)?equipped\s*:?$",RegexOptions.IgnoreCase);
     }
@@ -198,12 +215,13 @@ sealed class Comparison {
             if(Caption(second,r))model.VerifyRing(l,first,frame,a);
         }
         // A partial, misplaced or duplicated marker cannot be repaired with an older reference.
-        bool noMarker=!first.Concat(second).Any(line=>line.Text.IndexOf("equip",StringComparison.OrdinalIgnoreCase)>=0);
+        bool noMarker=!Marker(first,l) && !Marker(second,r);
         // The OCR crop extends past both items. Only reserve that extra space
         // when the last modifier actually needs it.
         var cards=Rectangle.Union(a,b);
         int bottom=Math.Max(detectedBottom,Math.Max(LastRow(l,a,h),LastRow(r,b,h)));
-        cards.Height=Math.Min(cards.Bottom,bottom)-cards.Top;
+        int footer=Math.Max(Footer(first,l,a),Footer(second,r,b));
+        cards.Height=Math.Min(frame.Height,Math.Max(footer,Math.Min(cards.Bottom,bottom)))-cards.Top;
         // Session-only layout choice. Never apply it over an equipped slot,
         // outside the backpack or when a caption is partially readable.
         bool manual=confirmLeft && noMarker && Backpack(frame.Size,mouse);
@@ -348,9 +366,9 @@ sealed class Comparison {
                 using(var ink=new SolidBrush(c))g.DrawString(text,f,ink,new RectangleF(x-w/2,y-14,w,28),fmt);
             };
             string worn=LeftConfirmed?"Worn · Manual":altMatch?"Worn · Alt match":tracked?"Equipped · tracked":"Equipped";
-            label(equipped<0?worn:equipped>0?"Candidate":"Left item",title,Ivory,89,23+offset,152);
+            label(equipped<0?worn:equipped>0?"Spare":"Left item",title,Ivory,89,23+offset,152);
             label(!goals && Checklist.Fit!=null?Checklist.Fit:goals?Checklist.Profile:Reference.Label(left.Slot).ToUpperInvariant(),title,Ivory,250,23+offset,195);
-            label(equipped>0?worn:equipped<0?"Candidate":"Right item",title,Ivory,411,23+offset,152);
+            label(equipped>0?worn:equipped<0?"Spare":"Right item",title,Ivory,411,23+offset,152);
             if(goals){
                 string suffix="/"+Checklist.Total+(Checklist.Total==1?" target":" targets");
                 label(Checklist.LeftFit ?? (Checklist.Left+suffix),small,Ivory,89,46+offset,145);
@@ -402,19 +420,76 @@ sealed class VerdictBanner {
     public readonly GearVerdict Kind;
     public readonly string Title,Detail,Condition,Requirement;
     readonly bool bow;
-    public readonly string Eligibility;
+    readonly int wornSide;
+    public readonly string Eligibility,Next,Benefit,LeftFact,RightFact;
+    // Only compare scalar values found on both cards, never interpret an
+    // unreadable stat as a zero. These lines do not influence the verdict.
+    static string Gains(Reference worn,Reference spare){
+        var gains=new List<string>();
+        foreach(string key in new[]{"Move speed","Life","Attack speed","Physical damage/sec","Projectile levels",
+            "Bow damage","Energy shield","Evasion","Fire resist","Cold resist","Lightning resist","Accuracy"}){
+            var x=worn.Get(key);var y=spare.Get(key);
+            decimal a,b;
+            if(x==null || y==null || !decimal.TryParse(x.TrimEnd('%'),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out a) ||
+               !decimal.TryParse(y.TrimEnd('%'),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out b) || b<=a)continue;
+            string name=key=="Physical damage/sec"?"physical DPS":key.ToLowerInvariant();
+            gains.Add("+"+(b-a).ToString("0.##",CultureInfo.InvariantCulture)+(x.EndsWith("%")?"%":"")+" "+name);
+            if(gains.Count==2)break;
+        }
+        return gains.Count==0?null:"Gain   "+string.Join("   ·   ",gains);
+    }
+
+    static string Fact(Reference item,Reference other){
+        foreach(string key in new[]{"Physical damage/sec","Bow damage","Move speed","Cold to attacks","Physical to attacks",
+            "Attack speed","Life","Energy shield","Evasion","Projectile levels","Fire resist","Cold resist",
+            "Lightning resist","Fire to attacks","Lightning to attacks","Accuracy","Spirit","Armour"}){
+            var value=item.Get(key);
+            if(value==null || value==other.Get(key))continue;
+            var label=key=="Physical damage/sec"?"physical DPS":key.Replace(" to attacks"," damage").ToLowerInvariant();
+            return value+" "+label;
+        }
+        return null;
+    }
+
     const int Row=20;
-    public int Height {get{return 55+(Eligibility==null?0:Row)+(Condition==null?0:Row)+(Requirement==null?0:Row);}}
-    public VerdictBanner(GearPick pick,int equipped,string slot,bool altEnabled,bool incomplete=false){
+    public int Height {get{
+        int extra=(Next==null?0:1)+(Benefit==null && LeftFact==null && RightFact==null?0:1)+
+            (Eligibility==null?0:1)+(Condition==null?0:1)+(Requirement==null?0:1);
+        return 55+extra*Row;
+    }}
+    public VerdictBanner(GearPick pick,int equipped,string slot,bool altEnabled,bool incomplete,Reference leftItem,Reference rightItem){
+        wornSide=equipped;
         Eligibility=pick==null?null:pick.Eligibility;
         Kind=pick==null?GearVerdict.CheckFirst:pick.Verdict;
-        if(incomplete){
-            Title="CHECK FIRST";
-            Detail=(altEnabled?"Hold Alt on equipped ":"Recheck equipped ")+Reference.Label(slot);
-            Condition="Incomplete reading";
+        if(incomplete || pick==null){
+            Title=incomplete?"CHECK FIRST":"WORN ITEM UNKNOWN";
+            string name=Reference.Label(slot);
+            if(!incomplete){
+                LeftFact=Fact(leftItem,rightItem);
+                RightFact=Fact(rightItem,leftItem);
+            }else Condition="Part of the equipped item was unreadable";
+            if(slot=="rings"){
+                Detail="Match the ring name to the one you wear.";
+                Next="Check both ring slots before swapping.";
+            }else if(altEnabled){
+                Detail="1. Hold Alt on the "+name+" you wear, then release Alt.";
+                Next="2. Hold Shift on the spare "+name+" in your bag or stash.";
+            }else{
+                Detail="Check the "+name+" names against what you wear.";
+                Next="The two tooltips can switch sides.";
+            }
             return;
         }
-        bow=slot=="bows" && pick!=null && equipped!=0;
+        if(Kind==GearVerdict.CheckFirst){
+            var worn=equipped<0?leftItem:rightItem;
+            var spare=equipped<0?rightItem:leftItem;
+            Benefit=Gains(worn,spare);
+            if(Benefit==null){
+                LeftFact=Fact(leftItem,rightItem);
+                RightFact=Fact(rightItem,leftItem);
+            }
+        }
+        bow=slot=="bows" && equipped!=0;
         if(bow){
             bool swap=Kind==GearVerdict.Replace,wait=Kind==GearVerdict.CheckFirst;
             bool left=swap?equipped>0:equipped<0;
@@ -426,9 +501,18 @@ sealed class VerdictBanner {
             Requirement=pick.Requirement;
         }else if(Kind==GearVerdict.CheckFirst){
             Title="CHECK FIRST";
-            Detail=pick!=null?pick.Reason:slot=="rings"?"Cannot tell which ring is equipped":
-                altEnabled?"Hold Alt on worn gear, then retry Shift":"Cannot tell which item is equipped";
-            if(pick!=null && pick.Before!=null)Condition=pick.Action;
+            Detail=pick.Reason;
+            if(pick.Before!=null)Condition=pick.Action;
+            else if(Detail.StartsWith("−"))Detail="Lose   "+Detail;
+            else if(pick.Action=="Check candidate requirements first")Title="CHECK REQUIREMENTS";
+            else if(Detail=="Overlapping or combined rolls" && (leftItem.MultiplePhysical || rightItem.MultiplePhysical)){
+                Title="KEEP FOR NOW";
+                Detail="Two physical damage rolls make the total unclear.";
+            }else if(Detail=="Overlapping or combined rolls"){
+                Title="KEEP FOR NOW";
+                Detail="Some bonuses overlap. Check their totals.";
+            }else if(Detail=="No advantage on readable build stats")
+                Detail="Keep yours for now. No clear improvement.";
         }else{
             bool replace=Kind==GearVerdict.Replace;
             Title=replace?"REPLACE":"KEEP";
@@ -470,14 +554,23 @@ sealed class VerdictBanner {
                     g.DrawString(text,fit,brush,new RectangleF(12,cy-12,476,24),fmt);
                 cy+=Row;
             };
+            if(Benefit!=null){
+                using(var green=new SolidBrush(Color.FromArgb(148,222,171)))line(Benefit,green);
+            }else if(LeftFact!=null || RightFact!=null){
+                var leftLabel=wornSide==0?"Left":wornSide<0?"Worn":"Spare";
+                var rightLabel=wornSide==0?"Right":wornSide>0?"Worn":"Spare";
+                line(leftLabel+"   "+(LeftFact??"See tooltip")+"     |     "+rightLabel+"   "+(RightFact??"See tooltip"),gold);
+            }
             if(!bow)line(Condition,gold);
-            line(compactManual?"Manual left  ·  "+Detail:compactAlt?"Alt match  ·  "+Detail:Detail,ivory);
+            using(var red=new SolidBrush(Color.FromArgb(255,168,145)))
+                line(compactManual?"Manual left  ·  "+Detail:compactAlt?"Alt match  ·  "+Detail:Detail,Detail.StartsWith("Lose   ")?red:ivory);
+            line(Next,ivory);
             if(Requirement!=null){
                 using(var band=new SolidBrush(Color.FromArgb(74,45,10)))g.FillRectangle(band,5,cy-10,490,Row);
                 line(Requirement,gold);
             }
             if(bow)line(Condition,gold);
-            line(Eligibility,ivory);
+            if(Eligibility!=null)line(Eligibility.Replace("Eligibility unknown","Check requirements"),ivory);
         }
     }
     static void Symbol(Graphics g,Color color,float x,float y,bool keep,bool swap){

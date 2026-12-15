@@ -128,6 +128,7 @@ class Build {
         tracked[position]=read;
         Inventory.Confirm(position);
         Inventory.Inspected.Add(position);
+        item.ReadyToCompare=position!="rings" && position!="rings2" && read.CanIdentify;
         item.Changes=new string[0];item.Comparison=null;
         item.Focus="Equipped "+Inventory.Label(position)+"  ·  Tracked";
         item.Why="This item is the reference for your next comparison.";

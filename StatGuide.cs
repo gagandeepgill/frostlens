@@ -32,9 +32,12 @@ static class StatGuide {
         return box;
     }
 
+    static int Height(Item item){
+        return 47+27*Math.Min(Limit,item.Targets.Length)+(item.ReadyToCompare?30:0);
+    }
     static Rectangle Find(Item item,Rectangle occupied,Rectangle game,Point mouse,Func<Rectangle,bool> free,double scale){
         int w=(int)Math.Round(Width*scale);
-        int h=(int)Math.Ceiling((47+27*Math.Min(Limit,item.Targets.Length))*scale);
+        int h=(int)Math.Ceiling(Height(item)*scale);
         int gap=Math.Max(6,game.Height/160);
         int x=occupied.Left+(occupied.Width-w)/2;
         int y=Math.Max(game.Top,Math.Min(occupied.Top,game.Bottom-h));
@@ -54,7 +57,7 @@ static class StatGuide {
         float scale=box.Width/(float)Width;
         g.ScaleTransform(scale,scale);
         g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-        int height=47+27*Math.Min(Limit,item.Targets.Length);
+        int height=Height(item);
         using(var bg=new SolidBrush(Color.FromArgb(250,12,17,22)))
         using(var border=new Pen(Color.FromArgb(156,126,77)))
         using(var rule=new Pen(Color.FromArgb(70,62,48))){
@@ -76,6 +79,11 @@ static class StatGuide {
                 PanelView.Label(g,t.Name,91,y,build.Custom?404:184,17,PanelView.White,false,false,true);
                 if(!build.Custom)PanelView.Label(g,t.Why,281,y,214,16,PanelView.Muted,false,false,true);
                 y+=27;
+            }
+            if(item.ReadyToCompare){
+                g.DrawLine(rule,14,y,Width-14,y);
+                PanelView.Label(g,"Worn item found",15,y+6,153,16,PanelView.colors[0],true,false,true);
+                PanelView.Label(g,"Release Alt. Hold Shift over the spare.",169,y+6,330,16,PanelView.White,false,false,true);
             }
         }
         g.Restore(saved);

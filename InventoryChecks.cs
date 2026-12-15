@@ -278,6 +278,23 @@ static class InventoryChecks {
             System.Threading.Tasks.Task.WaitAll(item,heading);
             expect(item.Result.Length>=6 && heading.Result.Length>0,"simultaneous item and inventory title OCR");
         }
+        using(var scene=Scene()){
+            var around=new Rectangle(1580,0,690,390);
+            var pointer=new Point(2400,286);
+            using(var g=Graphics.FromImage(scene))
+            using(var dim=new SolidBrush(Color.FromArgb(201,0,0,0))){
+                g.FillRectangle(Brushes.Black,0,0,1580,1369);
+                g.FillRectangle(dim,around);
+                g.FillRectangle(Brushes.Gold,2375,228,40,106);
+            }
+            var inv=new Inventory();
+            expect(!Inventory.PanelEdges(scene) && inv.Read(scene,pointer,around,false).Result=="quivers",
+                "Alt on worn quiver reads a dim but legible Inventory heading");
+            expect(inv.ScanPanel(scene).Result==-1 && inv.Read(scene,pointer,around,true).Result==null,
+                "dim heading cannot trigger inventory scanning or Shift tracking");
+            using(var g=Graphics.FromImage(scene))g.FillRectangle(Brushes.Black,1980,67,315,44);
+            expect(inv.Read(scene,pointer,around,false).Result==null,"no inspection without a readable title");
+        }
         HoldAreas(expect);
         NearbyTooltip(expect);
         StableIcons(model,expect);
