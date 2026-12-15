@@ -9,14 +9,15 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
-// "Keep my last 20 reads for testing". Off at every start. When on, each press
+// "Keep my last 200 reads for testing". Remembered across restarts (keep-reads.txt
+// in the reads folder; off until first ticked). When on, each press
 // hands over the crop it already took, with the pointer and what FrostLens said.
 // A background task writes it as a replay case (frame.png + read.case, format in
 // docs/testing/2026-12-15-saved-reads.md) under %LOCALAPPDATA%\FrostLens\reads
-// and deletes the oldest beyond 20. Nothing is captured for this, and nothing
+// and deletes the oldest beyond 200. Nothing is captured for this, and nothing
 // here touches saved gear.
 sealed class SavedReads {
-    public const int Keep=20;
+    public const int Keep=200;
     public static readonly string DefaultRoot=Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FrostLens","reads");
     static readonly Regex folder=new Regex(@"^\d{8}-\d{6}-\d{3}-(i|alt|shift|detail)(-\d+)?$");
@@ -61,7 +62,7 @@ sealed class SavedReads {
 
     internal string Write(Read read){
         Directory.CreateDirectory(root);
-        string name=read.At.ToString("yyyyMMdd-HHmmss-fff")+"-"+Gesture(read.Gesture).ToLowerInvariant();
+        string name=FolderName(read);
         string dir=Path.Combine(root,name);
         for(int n=2;Directory.Exists(dir);n++)dir=Path.Combine(root,name+"-"+n);
         string tmp=dir+".tmp";
@@ -94,6 +95,21 @@ sealed class SavedReads {
             .Where(d=>folder.IsMatch(Path.GetFileName(d)))
             .OrderBy(d=>Path.GetFileName(d),StringComparer.Ordinal).ToArray();
     }
+    // The tick's own setting, beside the reads it keeps. Off unless "on" was written.
+    public const string Setting="keep-reads.txt";
+    public static bool Remembered(string root){
+        try{string f=Path.Combine(root,Setting);return File.Exists(f) && File.ReadAllText(f).Trim()=="on";}
+        catch(Exception){return false;}
+    }
+    public void Remember(bool on){
+        try{Directory.CreateDirectory(root);File.WriteAllText(Path.Combine(root,Setting),on?"on":"off");}
+        catch(Exception){}
+    }
+    // The folder a read is written to, as the press log names it. A second read
+    // in the same millisecond would get "-2", which one press at a time never does.
+    internal static string FolderName(Read read){
+        return read.At.ToString("yyyyMMdd-HHmmss-fff")+"-"+Gesture(read.Gesture).ToLowerInvariant();
+    }
     public int Count(){try{return Folders().Length;}catch(Exception){return 0;}}
     // Deletes only folders this tick wrote. Returns how many could not be deleted.
     public int DeleteAll(){
@@ -107,7 +123,7 @@ sealed class SavedReads {
 
     internal static string CaseText(Read r){
         var s=new StringBuilder();
-        s.Append("# Saved by the \"Keep my last 20 reads for testing\" tick. Add expect lines to label it.\n");
+        s.Append("# Saved by the \"Keep my last 200 reads for testing\" tick. Add expect lines to label it.\n");
         s.Append("source saved read ").Append(r.At.ToString("yyyy-MM-dd HH:mm:ss.fff")).Append('\n');
         if(!string.IsNullOrEmpty(r.Stamp))s.Append("stamp ").Append(Line(r.Stamp)).Append('\n');
         if(r.Build>=1 && r.Build<=4)s.Append("build ").Append(r.Build).Append('\n');

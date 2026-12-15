@@ -23,7 +23,7 @@ partial class Check {
         "slots                      which worn slot the pointer is on (no OCR)",
         "replay <folder>            whole-app replay of private game frames (.case files)",
         "replay-cards <folder>      draw 1920x1080 (and 2560x1369 stash) test cards and cases into folder, then replay them",
-        "trace                      --check-hover trace checks",
+        "trace                      --check-hover trace, key guard, focus and Alt slide checks (no OCR)",
         "shift-preview <frame>      Shift comparison on a saved frame",
         "shift-checklist <frame>    Shift checklist on a saved frame",
         "shift-pick <folder>        picks on saved frames",
@@ -72,15 +72,18 @@ partial class Check {
         if(args.Length>0 && args[0]=="slots"){
             SlotHoverChecks.Run(Expect);
             SavedReadsChecks.Run(Expect);
+            PressLogChecks.Run(Expect);
             CardWidthChecks.Run(new Model(),Expect);
             StashWornChecks.Run(new Model(),Expect);
-            Console.WriteLine(checks+" slot hover, saved read, card width and stash worn side checks passed");
+            Console.WriteLine(checks+" slot hover, saved read, press log, card width and stash worn side checks passed");
             return;
         }
         if(args.Length>0 && args[0]=="trace"){
             TraceChecks.Run(Expect);
             KeyGuardChecks.Run(Expect);
-            Console.WriteLine(checks+" trace and key guard checks passed");
+            FocusChecks(Expect);
+            ShiftFrameChecks.AltSlide(Expect);
+            Console.WriteLine(checks+" trace, key guard, focus and Alt slide checks passed");
             return;
         }
         if(args.Length>0 && args[0]=="gear-lab"){
@@ -155,6 +158,7 @@ partial class Check {
         SlotHoverChecks.Run(Expect);
         SlotHoverChecks.Covered(Expect);
         SavedReadsChecks.Run(Expect);
+        PressLogChecks.Run(Expect);
         UtilityChecks(m);
         BowIdentityChecks(m);
         PartialEquippedChecks(m);
@@ -444,6 +448,7 @@ partial class Check {
         MotionChecks();
         TraceChecks.Run(Expect);
         KeyGuardChecks.Run(Expect);
+        FocusChecks(Expect);
         Console.WriteLine(checks+" checks passed");
     }
 }

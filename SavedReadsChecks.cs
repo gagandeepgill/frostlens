@@ -7,7 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
 
-// "Keep my last 20 reads for testing": what one press leaves on disk, the cap of 20,
+// "Keep my last 200 reads for testing": what one press leaves on disk, the cap of 200,
 // that the tick changes no answer, and what it costs per press.
 static class SavedReadsChecks {
     public static void Run(Action<bool,string> expect){
@@ -57,10 +57,17 @@ static class SavedReadsChecks {
                 hand.Start();store.Save(read);hand.Stop();
             }
             store.Flush();write.Stop();
+            // 180 more small reads: 202 in all, the newest 200 stay.
+            for(int i=22;i<202;i++){
+                var read=new SavedReads.Read{Gesture=i%4==0?Hold.Inventory:i%4==1?Hold.Alt:i%4==2?Hold.Shift:Hold.Detail,
+                    At=start.AddSeconds(i),Game=new Size(2560,1369),Frame=Noise(16,16,i)};
+                store.Save(read);
+            }
+            store.Flush();
             var folders=Directory.GetDirectories(store.Root).Select(Path.GetFileName).OrderBy(n=>n,StringComparer.Ordinal).ToArray();
-            expect(folders.Length==20 && store.Count()==20,"keeps the newest 20 reads");
-            expect(folders[0]=="20261215-160002-000-shift" && folders[19]=="20261215-160021-000-alt","oldest deleted first, gesture in the folder name");
-            var newest=Path.Combine(store.Root,folders[19]);
+            expect(folders.Length==200 && store.Count()==200,"keeps the newest 200 reads");
+            expect(folders[0]=="20261215-160002-000-shift" && folders[199]=="20261215-160321-000-alt","oldest deleted first, gesture in the folder name");
+            var newest=Path.Combine(store.Root,"20261215-160021-000-alt");
             using(var png=new Bitmap(Path.Combine(newest,"frame.png")))
                 expect(Same(png,copy),"frame.png is the press's own crop");
             var lines=File.ReadAllLines(Path.Combine(newest,"read.case"));

@@ -30,9 +30,14 @@ partial class Lens : ApplicationContext {
     Point anchor;
     Rectangle holdArea,travel;
     int version;
-    // A Shift hold cancelled by moving while the key stays down. The next
-    // check needs a fresh press, so say so once the pointer rests on an item.
-    bool slidShift;
+    // A Shift or Alt hold cancelled by moving while the key stays down. The
+    // next check needs a fresh press, so say so once the pointer rests on an
+    // item. Alt speaks only if that hold already showed a result (shownAt is
+    // the version of the hold that did), so Alt held for ground labels never does.
+    Hold slidKey;
+    int shownAt=-1;
+    // The game is the foreground window, wherever the pointer is.
+    bool gameFront;
     Point slidFrom,restAt;
     long restSince,hintUntil;
     HoverTrace trace;
@@ -97,6 +102,7 @@ partial class Lens : ApplicationContext {
     public Lens(bool preview,bool test,string testProfile=null){
         profiles=new Profiles(testProfile);
         Game.Mock=test;
+        log=null;
     }
     public InventorySummary TestSummary {get;private set;}
     public Comparison TestComparison;
@@ -113,6 +119,8 @@ partial class Lens : ApplicationContext {
     public void TestShiftEnabled(bool value){shiftEnabled=value;Reset();}
     public void TestExpire(){expires=0;TestTick();}
     public void TestPulse(){Pulse(null,EventArgs.Empty);}
+    public void TestFocus(){Foreground();}
+    public int TestInterval {get{return timer.Interval;}}
     public void TestTick(){Tick(null,EventArgs.Empty);}
     public void TestTrace(System.IO.TextWriter sink){StartTrace(new HoverTrace(sink),true);}
     public void TestDialog(bool open){choosing=open;}
@@ -127,14 +135,19 @@ partial class Lens : ApplicationContext {
 #endif
     public Lens(bool preview){
         profiles=new Profiles(config);
+        try{reads.On=SavedReads.Remembered(reads.Root);}catch(Exception){}
         var menu=TrayMenu();
         tray.Icon=MakeIcon();tray.Text="FrostLens  •  Alt to check  /  Shift to compare";
         tray.ContextMenuStrip=menu;tray.Visible=true;
         tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)Choose();};
         if(profiles.GearError)tray.ShowBalloonTip(5000,"Saved gear unavailable","The original profiles.gear file was kept. Changes are temporary.",ToolTipIcon.Warning);
         else tray.ShowBalloonTip(5000,"FrostLens","I checks inventory icons. Alt reads one item. Shift compares two. Shift + Alt shows details. Each press can capture one screen area, including while typing or closing inventory. Gear saves on this PC for each build. Turn checks off in the tray.",ToolTipIcon.Info);
+        LogStart();
         timer.Tick+=Pulse;
         timer.Start();
+        // Look as soon as Windows says the front window changed, not up to a
+        // timer period later. The timer stays as the fallback.
+        Game.WatchFocus(Foreground);
         if(preview)Preview();
     }
     void SetTracking(bool enabled){
@@ -247,7 +260,7 @@ partial class Lens : ApplicationContext {
             failedUntil=time.ElapsedMilliseconds+5000;
         }catch(Exception){}
     }
-    void Reset(){hintUntil=0;holdArea=Rectangle.Empty;version++;if(simulation!=null)simulation.Cancel();captureAt=0;armed=false;current=Hold.None;previewUntil=0;HideAll();expires=0;}
+    void Reset(){NotRead("cancelled");hintUntil=0;holdArea=Rectangle.Empty;version++;if(simulation!=null)simulation.Cancel();captureAt=0;armed=false;current=Hold.None;previewUntil=0;HideAll();expires=0;}
     void Preview(){
         Reset();
         previewUntil=time.ElapsedMilliseconds+12000;
@@ -263,11 +276,21 @@ partial class Lens : ApplicationContext {
         bool watch=!lastGame.IsEmpty && !paused && !choosing && FastPoll;
         var gesture=watch?Game.Inspection:Hold.None;
         bool due=captureAt!=0 && !busy && time.ElapsedMilliseconds>=captureAt;
-        if(!due && time.ElapsedMilliseconds<nextTick && gesture==lastGesture)return;
+        // Game in front, pointer outside it: look on every pulse so the
+        // neutral sample is taken within one pulse of the pointer coming in.
+        bool outside=gameFront && lastGame.IsEmpty && FastPoll;
+        if(!due && !outside && time.ElapsedMilliseconds<nextTick && gesture==lastGesture)return;
         lastGesture=gesture;
         Tick(sender,e);
         nextTick=time.ElapsedMilliseconds+60;
-        timer.Interval=!lastGame.IsEmpty && FastPoll?15:65;
+        timer.Interval=(!lastGame.IsEmpty || gameFront) && FastPoll?15:65;
+    }
+    // Windows foreground event (Game.WatchFocus). Runs one tick now, on the
+    // UI thread, from inside a native callback: nothing may escape it.
+    void Foreground(){
+        if(closing)return;
+        try{nextTick=0;Pulse(null,EventArgs.Empty);}
+        catch(Exception ex){Recover(ex);}
     }
     void Tick(object sender,EventArgs e){
         if(closing)return;
@@ -285,20 +308,25 @@ partial class Lens : ApplicationContext {
         if(previewUntil>time.ElapsedMilliseconds)return;
         if(previewUntil!=0)Reset();
         Rectangle game=Rectangle.Empty;
-        bool active=false;
-        try{active=!paused && Game.Active(out game);}
+        bool active=false,front=false;
+        try{active=!paused && Game.Active(out game,out front);}
         catch(ArgumentException){}
         catch(InvalidOperationException){}
         catch(System.ComponentModel.Win32Exception){}
+        gameFront=front;
         if(!active){
             if(Tracing)TraceChange("wait",paused?"Waiting: paused":"Waiting: "+Game.WaitReason());
+            NotRead(paused?"paused in the tray":"game lost focus");
             if(!lastGame.IsEmpty){Reset();lastGame=Rectangle.Empty;}
+            PausedKey();
             Status(paused?"Paused":"Waiting for Path of Exile 2");return;
         }
         if(Tracing)TraceChange("wait","Game found "+game.Width+"x"+game.Height);
-        if(game!=lastGame){Reset();lastGame=game;slidShift=false;}
+        bool fronted=game!=lastGame;
+        if(fronted){NotRead("game window changed");Reset();lastGame=game;slidKey=Hold.None;GameFound(game.Size);}
         if(hintUntil!=0 && time.ElapsedMilliseconds>=hintUntil){hintUntil=0;marks.Hide();}
         var down=Game.Inspection;
+        bool fresh=down!=seen;seen=down;
         if(Tracing)TraceChange("key",HoverTrace.Key(down));
         if(current==Hold.Inventory){
             // A tap is enough. Releasing I arms the next gesture without
@@ -309,25 +337,31 @@ partial class Lens : ApplicationContext {
                 CaptureOnce();
                 return;
             }
+            NotRead(next?"another key was pressed first":Cancel(down,game));
             Reset();
             armed=next;
         }
         // Adding the second modifier is a fresh press. Cancel the pending
         // single-key read or invalidate its result before starting the pair.
         if(down==Hold.Detail && (current==Hold.Shift || current==Hold.Alt) && Still(game)){
+            NotRead("second key added, Shift+Alt reads instead");
             Reset();
             armed=true;
         }
         if(current!=Hold.None && (down!=current || !Still(game))){
-            bool slid=current==Hold.Shift && down==Hold.Shift && game==lastGame && time.ElapsedMilliseconds<expires;
+            bool slid=down==current && game==lastGame && time.ElapsedMilliseconds<expires &&
+                (current==Hold.Shift || current==Hold.Alt && shownAt==version);
             var from=anchor;
+            NotRead(Cancel(down,game));
             Reset();
-            if(slid){slidShift=true;slidFrom=from;restAt=Point.Empty;}
+            if(slid){slidKey=down;slidFrom=from;restAt=Point.Empty;}
         }
         // A neutral sample in the foreground is required after every hold,
         // cancelled read, focus change or chord. A held key never rearms.
-        if(down!=Hold.Shift)slidShift=false;
-        if(slidShift && !armed && current==Hold.None)SlidShift(game);
+        if(fresh && !armed && current==Hold.None && down!=Hold.None)
+            Unread(down,fronted?"key already down when the game came to the front":"key already down, release all keys and press again");
+        if(down!=slidKey)slidKey=Hold.None;
+        if(slidKey!=Hold.None && !armed && current==Hold.None)Slid(game);
         if(down==Hold.None){
             armed=true;
             if(altEnabled && profiles.Selected.Inventory.Pending.Count>0){
@@ -340,11 +374,11 @@ partial class Lens : ApplicationContext {
         }
         if(armed){
             armed=false;
-            if(down==Hold.Blocked || (down==Hold.Alt && !altEnabled) || (down==Hold.Shift && !shiftEnabled))return;
-            if(down==Hold.Detail && (!altEnabled || !shiftEnabled))return;
-            if(down==Hold.Inventory && (!trackEquipped || !inventoryKey || profiles.Selected.Custom))return;
+            string off=Refused(down);
+            if(off!=null){Unread(down,off);return;}
             current=down;
             anchor=Game.Mouse;
+            StartPress(down);
             travel=new Rectangle(anchor,new Size(1,1));
             if(down!=Hold.Inventory){
                 holdArea=Inventory.AltArea(game.Size,new Point(anchor.X-game.X,anchor.Y-game.Y));
@@ -357,7 +391,7 @@ partial class Lens : ApplicationContext {
     }
     // Pointer position only: no capture. Speak once the pointer has rested
     // for 150 ms on a different inventory square than the cancelled press.
-    void SlidShift(Rectangle game){
+    void Slid(Rectangle game){
         var p=Game.Mouse;
         if(p!=restAt){restAt=p;restSince=time.ElapsedMilliseconds;return;}
         if(time.ElapsedMilliseconds-restSince<150)return;
@@ -368,8 +402,9 @@ partial class Lens : ApplicationContext {
         // Stash and shop cells need a frame to measure; use the panel region
         // and a move of at least one stash cell instead.
         if(!moved && !Inventory.StashGlide(game.Size,at,from))return;
-        slidShift=false;
-        ShowHint(ShiftHint.Held,Rectangle.Inflate(new Rectangle(p,new Size(1,1)),game.Height/50,game.Height/50));
+        var text=slidKey==Hold.Alt?ShiftHint.HeldAlt:ShiftHint.Held;
+        slidKey=Hold.None;
+        ShowHint(text,Rectangle.Inflate(new Rectangle(p,new Size(1,1)),game.Height/50,game.Height/50));
     }
     void CaptureOnce(){
         if(captureAt!=0 && time.ElapsedMilliseconds>=captureAt && !busy){
@@ -437,9 +472,12 @@ partial class Lens : ApplicationContext {
         lastAlt.Text="Last Alt: "+label+" "+outcome+"   /   "+detail;
         lastAlt.Visible=true;
         TraceHover("Alt "+slot+" "+title+" "+detail);
+        Observe("detail",detail);
         return title;
     }
     async void Scan(Hold requested){
+        // This read now owns the press and writes its log line when it ends.
+        var pressed=TakePress();
         if(closing||choosing||busy||paused||previewUntil!=0)return;
         int revision=version;
         Bitmap shot=null;
@@ -555,8 +593,13 @@ partial class Lens : ApplicationContext {
                 if(!Valid(revision,requested) || active!=profiles.Selected)return;
                 if(inventory)active.Inventory=build.Inventory;
                 if(item!=null)Observe("item",SavedReads.Item(item.Slot));
-                if(crop.Right==game.Right)Observe("outcome",CheckWorn(active,Inventory.AtSlot(b.Size,pos),hovered,item));
+                if(crop.Right==game.Right){
+                    var outcome=CheckWorn(active,Inventory.AtSlot(b.Size,pos),hovered,item);
+                    Observe("outcome",outcome);
+                    if(outcome!=null)shownAt=revision;
+                }
                 if(item==null){Say("No readable gear");return;}
+                shownAt=revision;
                 latest=item;
 #if TEST
                 if(Game.Mock){Showing=true;return;}
@@ -575,11 +618,12 @@ partial class Lens : ApplicationContext {
                 Say(item.State+" • "+item.Matched+" matches");
             }
         }catch(Exception ex){
+            if(pressed!=null)pressed.Error=ex.GetType().Name;
             if(!closing && revision==version){Reset();TraceHover(ex.GetType().Name);Say("Check failed");}
-        }finally{if(!closing)SaveGear();busy=false;HandRead(shot);}
+        }finally{if(!closing)SaveGear();busy=false;HandRead(shot,revision,requested,pressed);}
     }
     protected override void ExitThreadCore(){
-        closing=true;profiles.SaveGear();reads.Flush(2000);version++;if(simulation!=null)simulation.Cancel();ClosePob();timer.Stop();timer.Dispose();marks.Dispose();panel.Dispose();request.Dispose();
+        closing=true;Game.StopFocus();profiles.SaveGear();reads.Flush(2000);Exiting();version++;if(simulation!=null)simulation.Cancel();ClosePob();timer.Stop();timer.Dispose();marks.Dispose();panel.Dispose();request.Dispose();
         tray.Visible=false;tray.Icon.Dispose();tray.ContextMenuStrip.Dispose();tray.Dispose();
         base.ExitThreadCore();
     }
