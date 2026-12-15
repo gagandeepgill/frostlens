@@ -94,8 +94,8 @@ class Report:
 
 
 def run(args, cwd=None, timeout=1800):
-    if FAKE and args and str(args[0]).lower().endswith('.exe'):
-        args = [bash()] + list(args)  # test stand-ins are shell scripts
+    if FAKE and args and Path(str(args[0])).name.lower() == 'check.exe':
+        args = [bash()] + list(args)  # the test's Check.exe is a shell script
     try:
         done = subprocess.run([str(a) for a in args], cwd=cwd, capture_output=True, timeout=timeout,
                               encoding='utf-8', errors='replace')
