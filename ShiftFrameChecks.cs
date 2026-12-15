@@ -204,6 +204,55 @@ static class ShiftFrameChecks {
             Game.Fixture=null;Game.Mock=false;
         }
     }
+    // Alt held and slid to another item (audit 4, B2). A note, never a
+    // second capture, and only after that hold showed a result. A blank
+    // frame: the amulet hold gives a worn-slot outcome ("Not saved"), a hold
+    // in the world gives none. No OCR needed.
+    public static void AltSlide(Action<bool,string> expect){
+        string path=Path.Combine("bin",Guid.NewGuid().ToString("N")+".tsv");
+        using(var blank=new Bitmap(W,H))
+        using(var lens=new Lens(false,true,path)){
+            Game.Fixture=blank;Game.Shots=0;
+            Game.ShiftDown=Game.AltDown=Game.InventoryDown=Game.OtherKey=Game.ClickDown=false;
+            Action<Point> move=p=>{Game.Pointer=p;lens.TestTick();};
+            Action finish=()=>{
+                var wait=Stopwatch.StartNew();
+                while(lens.Reading && wait.ElapsedMilliseconds<5000){Application.DoEvents();Thread.Sleep(10);}
+                expect(!lens.Reading,"Alt read finished");
+            };
+            var amulet=new Point(2266,308);
+            var ring=new Point(2263,388);
+            expect(Inventory.AtSlot(new Size(W,H),amulet)=="amulets" && Inventory.AtSlot(new Size(W,H),ring)!="amulets","amulet and ring squares differ");
+            Action<Point> press=p=>{
+                Game.AltDown=false;move(p);
+                Game.AltDown=true;lens.TestTick();Thread.Sleep(150);lens.TestTick();finish();
+            };
+            press(amulet);
+            expect(Game.Shots==1 && lens.TestHint==null,"Alt on the amulet: one capture, no note yet");
+            move(ring);
+            Thread.Sleep(200);lens.TestTick();
+            expect(Game.Shots==1 && lens.TestHint==ShiftHint.HeldAlt,"held Alt onto ring 1: note, no capture "+lens.TestHint);
+            lens.TestClearHint();
+            Thread.Sleep(200);lens.TestTick();
+            expect(lens.TestHint==null && Game.Shots==1,"the Alt note shows once");
+            // Released before resting: nothing.
+            press(amulet);lens.TestClearHint();
+            move(ring);Game.AltDown=false;lens.TestTick();
+            Thread.Sleep(200);Game.AltDown=true;lens.TestTick();
+            expect(lens.TestHint==null,"releasing Alt clears the slide");
+            // Alt held in the world (ground labels): no result, so no note.
+            var world=new Point(600,700);
+            press(world);
+            expect(Game.Shots==3,"Alt in the world: one capture");
+            move(new Point(900,500));
+            Thread.Sleep(200);lens.TestTick();Thread.Sleep(200);lens.TestTick();
+            expect(lens.TestHint==null && Game.Shots==3,"Alt held in the world and moved: no note "+lens.TestHint);
+            Game.AltDown=false;lens.TestTick();
+            File.Delete(Path.ChangeExtension(path,"gear"));
+            File.Delete(Path.ChangeExtension(path,"gear.lock"));
+            Game.Fixture=null;Game.Mock=false;
+        }
+    }
     // Rows Windows OCR returned on the runner for the drawn 1080 quiver pair
     // (PR 86): serif "TT" read as "IT", and the spare's "20%" dropped.
     static void OcrSlips(Model model,Action<bool,string> expect){
@@ -226,5 +275,6 @@ static class ShiftFrameChecks {
         Geometry(model,expect);
         Read(model,expect);
         Hints(expect);
+        AltSlide(expect);
     }
 }

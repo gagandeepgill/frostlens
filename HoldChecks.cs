@@ -156,6 +156,60 @@ partial class Check {
             Game.Mock=false;Game.Fixture=null;
         }
     }
+    // First press after the game comes to the front (audit 4, B1). Mock
+    // game, no OCR: Game.Shots counts the one screen crop a press may take.
+    public static void FocusChecks(Action<bool,string> expect){
+        using(var frame=new Bitmap(1800,1369))
+        using(var lens=new Lens(false,true)){
+            Game.Fixture=null;Game.Pointer=new Point(900,700);
+            Game.AltDown=Game.ShiftDown=Game.InventoryDown=Game.OtherKey=Game.ClickDown=false;
+            Game.Shots=0;
+            Action finish=()=>{
+                var wait=Stopwatch.StartNew();
+                while(lens.Reading&&wait.ElapsedMilliseconds<5000){Application.DoEvents();Thread.Sleep(10);}
+            };
+            // Hold Alt past its delay on timer pulses, then release.
+            Func<int> hold=()=>{
+                int before=Game.Shots;
+                lens.TestPulse();Thread.Sleep(80);lens.TestPulse();Thread.Sleep(80);lens.TestPulse();finish();
+                Game.AltDown=false;lens.TestPulse();
+                return Game.Shots-before;
+            };
+            Action away=()=>{Game.Fixture=null;Game.AltDown=false;lens.TestTick();Thread.Sleep(70);};
+            // Timer only (main before this fix): the first look after focus
+            // already sees Alt down, so the press never arms.
+            away();
+            Game.Fixture=frame;Game.AltDown=true;
+            expect(hold()==0,"timer only: Alt pressed before the first look after focus is lost");
+            // Foreground event: Windows says the game came to the front, one
+            // tick runs at once with Alt still up, and Alt 5 ms later reads.
+            away();
+            Game.Fixture=frame;lens.TestFocus();
+            Thread.Sleep(5);Game.AltDown=true;
+            expect(hold()==1,"focus event: Alt pressed 5 ms after focus reads once");
+            away();
+            Game.Fixture=frame;lens.TestFocus();
+            Thread.Sleep(5);Game.InventoryDown=true;
+            lens.TestPulse();Thread.Sleep(220);lens.TestPulse();finish();
+            Game.InventoryDown=false;lens.TestPulse();finish();
+            expect(Game.Shots==2,"focus event: I tapped 5 ms after focus reads once");
+            // A key held across the focus change (Alt from Alt+Tab) never reads.
+            away();
+            Game.AltDown=true;Game.Fixture=frame;lens.TestFocus();
+            expect(hold()==0,"Alt held across the focus change never reads");
+            // Game in front, pointer outside it: look every pulse, 15 ms.
+            away();
+            Game.Fixture=frame;Game.Pointer=new Point(1900,700);
+            lens.TestFocus();
+            expect(lens.TestInterval==15,"game in front, pointer outside: 15 ms pulses "+lens.TestInterval);
+            Game.Pointer=new Point(900,700);lens.TestPulse();
+            Game.AltDown=true;
+            expect(hold()==1,"Alt pressed right after the pointer comes back in reads once");
+            Game.Fixture=null;lens.TestTick();Thread.Sleep(70);lens.TestPulse();
+            expect(lens.TestInterval==65,"no game in front: back to 65 ms "+lens.TestInterval);
+            Game.Fixture=null;Game.AltDown=false;
+        }
+    }
     static void NativeMotion(){
         Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
         Application.EnableVisualStyles();
