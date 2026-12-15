@@ -12,7 +12,7 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1 && head=$(git rev-parse -
     if [[ -n "$(git status --porcelain --untracked-files=no 2>/dev/null || echo x)" ]]; then dirty=true; fi
 fi
 months=(Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec)
-if [[ $sha != unknown && $dirty == false ]] && day=$(git log -1 --format=%cs 2>/dev/null) && [[ $day =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})$ ]]; then
+if [[ $sha != unknown && $dirty == false ]] && day=$(git log -1 --format=%ci 2>/dev/null) && [[ $day =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2}) ]]; then
     when="$((10#${BASH_REMATCH[3]})) ${months[$((10#${BASH_REMATCH[2]}-1))]} ${BASH_REMATCH[1]}"; label="$sha ($when)"
 else
     [[ $sha == unknown ]] || dirty=true
