@@ -248,8 +248,11 @@ sealed class Comparison {
         var foundA=a;
         var foundB=b;
         var bounds=new Rectangle(Point.Empty,frame.Size);
-        a=Rectangle.Intersect(bounds,Rectangle.FromLTRB(bodyA.Left,a.Top-h/18,Math.Min(split,bodyA.Right),a.Bottom+h/23));
-        b=Rectangle.Intersect(bounds,Rectangle.FromLTRB(Math.Max(split,bodyB.Left),b.Top-h/18,bodyB.Right,b.Bottom+h/23));
+        // Keep today's crop for a card about Detect's width: widen only a
+        // side whose measured edge is well past Detect's.
+        Func<int,int,int> wide=(found,measured)=>Math.Abs(measured-found)>h/25?measured:found;
+        a=Rectangle.Intersect(bounds,Rectangle.FromLTRB(wide(a.Left,bodyA.Left),a.Top-h/18,Math.Min(split,wide(a.Right,bodyA.Right)),a.Bottom+h/23));
+        b=Rectangle.Intersect(bounds,Rectangle.FromLTRB(Math.Max(split,wide(b.Left,bodyB.Left)),b.Top-h/18,wide(b.Right,bodyB.Right),b.Bottom+h/23));
         Fragment[][] cardsText;
         // Clone both crops from the one capture before either reader starts.
         // WhenAll preserves card order even if the right side finishes first.
