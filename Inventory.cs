@@ -139,6 +139,14 @@ sealed partial class Inventory {
         return slot=="bows"?4:slot=="body armours" || slot=="quivers"?3:
             slot=="boots" || slot=="helmets" || slot=="gloves"?2:slot=="belts"?1:0;
     }
+    // Pointer only, no frame: the pointer rests in the stash or shop panel
+    // region at least one stash cell from where the press started.
+    public static bool StashGlide(Size game,Point p,Point from){
+        int h=game.Height;
+        double cell=47.5*h/973;
+        if(h<720 || p.X<0 || p.X>=h*.62 || p.Y<h*.11 || p.Y>=h)return false;
+        return Math.Max(Math.Abs(p.X-from.X),Math.Abs(p.Y-from.Y))>=cell;
+    }
     // Stash tabs have different origins. Only accept an isolated rectangular
     // highlight in the left panel. Keep its sampled edges inside the tint.
     public static Rectangle StashArea(Bitmap frame,Point p,string slot=null){
@@ -482,7 +490,7 @@ sealed partial class Inventory {
         }
         return rows>=3;
     }
-    int Observe(Bitmap frame,Point mouse,Rectangle card,bool inspect,out string hovered,Rectangle clipped=default(Rectangle),bool rememberPanel=true,Rectangle hint=default(Rectangle),Point? pointer=null){
+    internal int Observe(Bitmap frame,Point mouse,Rectangle card,bool inspect,out string hovered,Rectangle clipped=default(Rectangle),bool rememberPanel=true,Rectangle hint=default(Rectangle),Point? pointer=null){
         observed.Clear();
         // Alt reads at the pointer. I looks from the panel centre but knows
         // where the pointer rests.
@@ -490,6 +498,10 @@ sealed partial class Inventory {
         hovered=null;
         var other=card.IsEmpty?Rectangle.Empty:Detect.Find(frame,mouse,frame.Height,card);
         if(!other.IsEmpty && !Detect.Find(frame,mouse,frame.Height,card,other).IsEmpty)return 0;
+        // A card sized to a long line (a bow) reaches past Detect's fixed
+        // width. Slots under its measured body are covered too.
+        var body=Detect.Body(frame,card,other);
+        var otherBody=Detect.Body(frame,other,card);
         int count=0;
         foreach(var slot in slots){
             var rect=Scale(frame,slot.Value);
@@ -506,7 +518,8 @@ sealed partial class Inventory {
                 hovered=slot.Key;
                 continue;
             }
-            if(!adjacent && (safe.IntersectsWith(card) || safe.IntersectsWith(other)))continue;
+            if(!adjacent && (safe.IntersectsWith(card) || safe.IntersectsWith(other) ||
+                safe.IntersectsWith(body) || safe.IntersectsWith(otherBody)))continue;
             // Never sample or learn a neighbour under the pointer or its key hint.
             bool under=Hover(frame.Size,slot.Key).Contains(tip);
             if(!under && rect.IntersectsWith(hint))continue;
