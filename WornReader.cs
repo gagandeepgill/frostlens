@@ -9,7 +9,7 @@ static class WornReader {
         if(first==null || first.State!="Check reading" || !first.ExactBase)return first;
         using(var roi=screen.Clone(card,PixelFormat.Format32bppArgb)){
             var gaps=first.Stats.Where(s=>s.Detail=="value unclear").ToArray();
-            var rows=await Reader.Advanced(roi,gaps).ConfigureAwait(false);
+            var rows=RepairLabels(await Reader.Advanced(roi,gaps).ConfigureAwait(false),gaps);
             var next=model.Read(rows,build);
             return CompleteRetry(first,next)?next:first;
         }
@@ -45,6 +45,34 @@ static class WornReader {
         if(retry==null)return false;
         if(retry.Summary==first.Summary)return true;
         return first.Summary=="unclear" && saved!=null && retry.Summary==saved.Summary;
+    }
+    // The darker, rescaled retry can misread one letter of a label the first
+    // read already got right (runner OCR read "TO MXXIMUM LIFE"). The label
+    // is known from the first read, so on the gap's own line, with the same
+    // words and word lengths and exactly one differing letter, keep the
+    // retry's leading number and restore the known label. The number still
+    // has to pass Model's range check and CompleteRetry.
+    internal static Fragment[] RepairLabels(Fragment[] rows,Stat[] gaps){
+        if(rows==null)return rows;
+        foreach(var row in rows){
+            if(row.Text==null)continue;
+            foreach(var gap in gaps){
+                if(gap.Box.IsEmpty || !gap.Box.IntersectsWith(row.Box))continue;
+                var want=gap.Text.Split(' ');
+                var words=row.Text.Split(' ');
+                if(words.Length<=want.Length)continue;
+                int start=words.Length-want.Length,diff=0;
+                for(int i=0;i<want.Length && diff<=1;i++){
+                    string a=words[start+i],b=want[i];
+                    if(a.Length!=b.Length || !a.All(char.IsLetter)){diff=2;break;}
+                    for(int c=0;c<a.Length;c++)if(char.ToUpperInvariant(a[c])!=char.ToUpperInvariant(b[c]))diff++;
+                }
+                if(diff!=1)continue;
+                row.Text=string.Join(" ",words.Take(start))+" "+gap.Text;
+                break;
+            }
+        }
+        return rows;
     }
     static bool PercentageRow(Stat stat){
         return System.Text.RegularExpressions.Regex.IsMatch(stat.Text,@"(?i)^(?:increased |reduced |to critical (?:hit chance|damage bonus)|to (?:fire|cold|lightning|chaos|all elemental) resistance)");
