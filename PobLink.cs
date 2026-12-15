@@ -176,7 +176,7 @@ static class PobJudge {
             System.Globalization.CultureInfo.InvariantCulture,out d)?d:-1;
     }
     public static string By(string character){
-        return "Judged by Path of Building with your character"+(string.IsNullOrEmpty(character)?"":" · "+character);
+        return "Judged by Path of Building with your "+(string.IsNullOrEmpty(character)?"character":character);
     }
     // "Level 70 Deadeye, saved 2 days ago" from the linked save's header.
     public static string Character(PobLink.Info info,DateTime now){

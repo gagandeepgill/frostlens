@@ -258,7 +258,7 @@ static class GearLabChecks {
         var log=p.Judge("PoB map · Ice Shot DPS +0.3% · EHP +2.6%","Level 70 Deadeye, saved 2 days ago");
         expect(p.Verdict.Kind==GearVerdict.Replace && p.Verdict.Title==VerdictBanner.Swap && p.Verdict.Winner==1 &&
             p.Verdict.Detail=="Ice Shot damage +0.3% · toughness +2.6%." &&
-            p.Verdict.Basis=="Judged by Path of Building with your character · Level 70 Deadeye, saved 2 days ago","character says swap");
+            p.Verdict.Basis=="Judged by Path of Building with your Level 70 Deadeye, saved 2 days ago","character says swap");
         expect(log=="swap","press log line holds no numbers");
         expect(p.Verdict.Height==height,"the banner keeps the size it was placed with");
         p.Verdict.Tagged=true;
