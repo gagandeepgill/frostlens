@@ -1,7 +1,7 @@
 # Builds FrostLens and runs the offline checks on a GitHub-hosted Windows machine.
 # No game, no private data, no uploaded artifacts, no secrets and no AI step.
-# The build and pob jobs pass on the runner. The ocr and pob-integration jobs
-# hold checks that behave differently there and stay red until fixed.
+# The build and pob jobs pass on the runner. The ocr job holds checks that
+# behave differently there and stays red until fixed.
 # PC-only (never run here): Check.exe picker, stage, guide-stage, motion-stage,
 # live checks, saved-frame replays and deployment.
 name: Windows checks
@@ -101,10 +101,10 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # These run in full and fail honestly. On the hosted runner, 15 Dec 2026:
-  # gear-store fails one generated OCR case every run (WornRetryChecks, belt),
-  # and Check.exe and background each hold a timing check that fails on some
-  # runs. Nothing here is skipped or allowed to fail. Move a step up into the
-  # build job once it passes reliably on the runner.
+  # all three modes fail one generated OCR case every run (WornRetryChecks,
+  # belt: the runner reads MXXIMUM). The two timing checks that failed on some
+  # runs now hold OCR with Reader.TestHold. Nothing here is skipped or allowed
+  # to fail. Move a step up into the build job once it passes reliably.
   ocr:
     name: OCR and timing checks (known runner differences)
     runs-on: windows-2025
@@ -186,78 +186,10 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Only when PoB files change, or on a manual run. Passes on the runner.
+  # gear-lab integration joined it once pob_swap.py accepted the byte order
+  # mark Check.exe writes on the runner's UTF-8 console (PR 61).
   pob:
     name: Pinned PoB engine test
-    needs: build
-    # Runs even when a check in the build job failed: it builds for itself.
-    if: ${{ !cancelled() && needs.build.outputs.pob == 'true' }}
-    runs-on: windows-2025
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.13'
-          architecture: x64
-
-      # The two public engine archives, at the versions and SHA-256 digests
-      # pinned in setup-pob.sh. The key changes whenever that script does.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            bin/ExileLens-*
-            bin/PathOfBuilding-PoE2-*
-          key: pob-engines-${{ hashFiles('setup-pob.sh') }}
-
-      - name: Build the app and the checks
-        id: checks
-        run: |
-          bash build.sh
-          bash build.sh test
-
-      # The runner's Git Bash has no unzip. setup-pob.sh calls
-      # "unzip -q <zip> -d <folder>", so give it that one form through
-      # Windows tar, after its own SHA-256 check has passed.
-      - name: Provide unzip for setup-pob.sh
-        run: |
-          if ! command -v unzip >/dev/null; then
-            mkdir -p "$RUNNER_TEMP/shim"
-            printf '%s\n' '#!/usr/bin/env bash' 'set -eu' '[[ $# -eq 4 && $1 == -q && $3 == -d ]] || { echo "unzip shim: unsupported arguments" >&2; exit 2; }' '/c/Windows/System32/tar.exe -xf "$2" -C "$4"' > "$RUNNER_TEMP/shim/unzip"
-            chmod +x "$RUNNER_TEMP/shim/unzip"
-            cygpath -w "$RUNNER_TEMP/shim" >> "$GITHUB_PATH"
-          fi
-
-      - name: Fetch the pinned engines
-        run: bash setup-pob.sh
-
-      - name: tests/greatbow.py
-        run: python -I -B tests/greatbow.py 2>&1 | tee greatbow.out
-
-      - name: Summary
-        if: always()
-        run: |
-          {
-            echo "### Pinned PoB engine test at \`${GITHUB_SHA::7}\`"
-            echo
-            echo "| Step | Last line |"
-            echo "| --- | --- |"
-            for name in greatbow; do
-              if [[ -s "$name.out" ]]; then line=$(tail -n 1 "$name.out" | tr -d '\r|' | cut -c1-160); else line="DID NOT RUN"; fi
-              echo "| $name | $line |"
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  # Fails on the hosted runner, 15 Dec 2026: the worker Check.exe starts
-  # closes without a reply (GearLab.cs, "PoB closed without a result").
-  # Runs in full and fails honestly until that is fixed.
-  pob-integration:
-    name: PoB integration check (known runner difference)
     needs: build
     # Runs even when a check in the build job failed: it builds for itself.
     if: ${{ !cancelled() && needs.build.outputs.pob == 'true' }}
@@ -307,7 +239,11 @@ jobs:
         id: engines
         run: bash setup-pob.sh
 
+      - name: tests/greatbow.py
+        run: python -I -B tests/greatbow.py 2>&1 | tee greatbow.out
+
       - name: Check.exe gear-lab integration
+        if: ${{ !cancelled() && steps.engines.outcome == 'success' }}
         run: ./bin/Check.exe gear-lab integration 2>&1 | tee integration.out
 
       # Check.exe hides the worker's error output. When the integration
@@ -355,11 +291,11 @@ jobs:
         if: always()
         run: |
           {
-            echo "### PoB integration check at \`${GITHUB_SHA::7}\`"
+            echo "### Pinned PoB engine test at \`${GITHUB_SHA::7}\`"
             echo
             echo "| Step | Last line |"
             echo "| --- | --- |"
-            for name in integration; do
+            for name in greatbow integration; do
               if [[ -s "$name.out" ]]; then line=$(tail -n 1 "$name.out" | tr -d '\r|' | cut -c1-160); else line="DID NOT RUN"; fi
               echo "| $name | $line |"
             done

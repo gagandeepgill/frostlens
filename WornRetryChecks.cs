@@ -31,11 +31,7 @@ static class WornRetryChecks {
                 var fragments=new Fragment[rows.Length];
                 using(var g=Graphics.FromImage(screen)){
                     g.Clear(Color.Black);
-                    // Draw without antialiasing. Antialiased edge pixels can depend
-                    // on earlier drawing in the process: on the GitHub runner the
-                    // first draw of this card differed from identical later draws
-                    // in 67 grey edge pixels, and OCR read MXXIMUM from it.
-                    g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.SingleBitPerPixelGridFit;
+                    g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                     for(int j=0;j<rows.Length;j++){
                         int y=65+j*44;
                         string text=rows[j];
