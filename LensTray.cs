@@ -178,17 +178,20 @@ partial class Lens {
             return;
         }
         choosing=true;Reset();
+        bool applied=false;
         try{
             using(var dialog=new OpenFileDialog{
                 Title="Choose poe_api_response.json after importing your character in Path of Building 2",
                 Filter="Character response (*.json)|*.json",FileName="poe_api_response.json",RestoreDirectory=true}){
                 if(dialog.ShowDialog()!=DialogResult.OK)return;
                 Equipment gear;
+                var saved=File.GetLastWriteTimeUtc(dialog.FileName);
                 using(var file=File.OpenRead(dialog.FileName))gear=Equipment.Read(file,model,weaponSet);
                 var build=profiles.Selected;
-                if(MessageBox.Show(gear.Preview(build),"FrostLens   /   Check your gear",MessageBoxButtons.YesNo,
+                var now=DateTime.UtcNow;
+                if(MessageBox.Show(gear.Preview(build,saved,now),"FrostLens   /   Check your gear",MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-                gear.Apply(build);lastAlt.Visible=false;
+                gear.Apply(build,Equipment.Old(saved,now));applied=true;lastAlt.Visible=false;
                 SaveGear();
                 ClosePob();
                 latest=null;
@@ -196,7 +199,9 @@ partial class Lens {
                 Status(gear.Count+" positions loaded");
             }
         }catch(Exception){
-            MessageBox.Show("No gear changed. In Path of Building 2, import your character’s items, then choose the new poe_api_response.json. A character list or build XML won’t work.","FrostLens");
+            MessageBox.Show(applied?
+                "Gear was imported, but the tray menu didn’t finish updating. Check the saved gear line in the tray menu.":
+                "No gear changed. In Path of Building 2, import your character’s items, then choose the new poe_api_response.json. A character list or build XML won’t work.","FrostLens");
         }finally{choosing=false;}
     }
     void OpenLink(string url){

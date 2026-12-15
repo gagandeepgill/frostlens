@@ -43,6 +43,8 @@ sealed class Equipment {
     };
     const int Limit=4*1024*1024;
     readonly Dictionary<string,Reference> found=new Dictionary<string,Reference>();
+    // Positions with an item the import could not use, and why.
+    readonly Dictionary<string,string> unread=new Dictionary<string,string>();
     readonly string character,source;
     readonly int weaponSet;
     Equipment(Character c,int set){
@@ -86,7 +88,8 @@ sealed class Equipment {
             if(!slots.TryGetValue(id,out slot))continue;
             if(!seen.Add(id))throw new InvalidDataException();
             var basis=Display(Plain(g.baseType??g.typeLine));
-            if(g.identified==false || !model.KnownBase(basis,slot))continue;
+            if(g.identified==false){result.unread[id]="unidentified";continue;}
+            if(!model.KnownBase(basis,slot)){result.unread[id]=basis==""?"no base type":"unknown base "+basis;continue;}
             var name=Display(g.name);
             var item=new Item{Slot=slot,Base=basis,Name=name==""?basis:name};
             if(g.requirements!=null && g.requirements.Length>0)
@@ -95,35 +98,84 @@ sealed class Equipment {
                 foreach(var p in g.properties)if(p!=null)item.Properties.Add(p.Row());
             foreach(var mods in new[]{g.implicitMods,g.explicitMods,g.craftedMods,g.runeMods,g.enchantMods,g.fracturedMods}){
                 if(mods==null)continue;
-                foreach(var mod in mods){
-                    if(string.IsNullOrWhiteSpace(mod) || mod.Length>512)continue;
-                    item.Stats.Add(new Stat{Text=Plain(mod.Trim())});
+                // One entry can hold two modifier lines separated by a newline.
+                foreach(var entry in mods){
+                    if(string.IsNullOrWhiteSpace(entry) || entry.Length>512)continue;
+                    foreach(var mod in entry.Split('\n'))
+                        if(!string.IsNullOrWhiteSpace(mod))item.Stats.Add(new Stat{Text=Plain(mod.Trim())});
                 }
             }
             var r=Reference.Read(item);
             if(r!=null)result.found.Add(id,r);
+            else result.unread[id]="rolls not readable";
         }
+        // The swap set says nothing about the weapon held in set 1.
+        if(weaponSet==2)
+            foreach(var id in new[]{"Weapon","Offhand"})
+                if(!seen.Contains(id))result.unread[id]="no swap weapon";
         if(result.Count==0)throw new InvalidDataException();
         return result;
     }
-    public string Preview(Build build){
-        var lines=new List<string>{character,"",Count+" of 10 positions matched for "+build.Name+" (weapon set "+weaponSet+").",""};
-        if(build.LastImportKey!=source){
-            if(build.LastImportKey!=null)lines.Add("Previous import   /   "+Build.ImportLabel(build.LastImportKey));
-            lines.Add("Other presets keep their own imports for review. Automatic readings will clear and saved slots will need confirmation.");
-            lines.Add("");
+    static string Position(string id){return id=="Ring2"?"rings2":slots[id];}
+    // PoB writes the file only when the player imports there.
+    public static readonly TimeSpan OldAfter=TimeSpan.FromHours(1);
+    public static bool Old(DateTime savedUtc,DateTime nowUtc){return nowUtc-savedUtc>OldAfter;}
+    static string Age(TimeSpan age){
+        if(age<TimeSpan.FromMinutes(1))return "just now";
+        if(age<TimeSpan.FromHours(1))return (int)age.TotalMinutes+" min ago";
+        if(age<TimeSpan.FromHours(48))return (int)age.TotalHours+" h ago";
+        return (int)age.TotalDays+" days ago";
+    }
+    static string Saved(DateTime savedUtc,DateTime nowUtc){
+        var local=savedUtc.ToLocalTime();
+        var day=local.Date==nowUtc.ToLocalTime().Date?"today":local.ToString("d MMM",System.Globalization.CultureInfo.InvariantCulture);
+        var text="File saved "+local.ToString("HH:mm",System.Globalization.CultureInfo.InvariantCulture)+" "+day+" ("+Age(nowUtc-savedUtc)+")";
+        return Old(savedUtc,nowUtc)?text+". If you changed gear since, import again in PoB first.":text;
+    }
+    public string Preview(Build build,DateTime? savedUtc=null,DateTime? nowUtc=null){
+        var lines=new List<string>{character};
+        if(savedUtc!=null)lines.Add(Saved(savedUtc.Value,nowUtc??DateTime.UtcNow));
+        lines.AddRange(new[]{"",Count+" of 10 positions matched for "+build.Name+" (weapon set "+weaponSet+").",""});
+        if(build.LastImportKey!=null && build.LastImportKey!=source)
+            lines.Add("Previous import   /   "+Build.ImportLabel(build.LastImportKey));
+        var cleared=build.OthersClearedBy(source).ToArray();
+        if(cleared.Length==0)lines.Add("Other presets keep their saves.");
+        else{
+            lines.Add("Different character: other presets lose the previous character’s saves.");
+            foreach(var other in cleared){
+                int alt=other.AltOnlyCount,imported=other.ImportedNotPendingCount;
+                var loss=new List<string>();
+                if(alt>0)loss.Add(alt+" Alt save"+(alt==1?"":"s")+" removed");
+                if(imported>0)loss.Add(imported+" imported slot"+(imported==1?"":"s")+" need"+(imported==1?"s":"")+" Alt again");
+                lines.Add("   "+other.Name+": "+(loss.Count==0?"nothing saved":string.Join(", ",loss)));
+            }
         }
+        if(build.PobPath!=null)lines.Add("This preset’s PoB build link will be removed. Link it again after importing in PoB.");
+        lines.Add("");
         foreach(var pair in slots){
             var label=pair.Key=="Ring"?"Ring 1":pair.Key=="Ring2"?"Ring 2":Reference.Label(pair.Value);
+            var saved=build.StoredAt(Position(pair.Key));
             Reference r;
-            lines.Add(label+"    "+(found.TryGetValue(pair.Key,out r)?r.Name+"   ·   "+r.Summary+(r.Needs==null?"":"   ·   Needs "+r.Needs.Summary):"No comparison"));
+            string reason;
+            string text;
+            if(found.TryGetValue(pair.Key,out r))
+                text=r.Name+"   ·   "+r.Summary+(r.Needs==null?"":"   ·   Needs "+r.Needs.Summary);
+            else if(unread.TryGetValue(pair.Key,out reason))
+                text="Not read ("+reason+"). "+(saved==null?"Nothing saved":"Keeps saved "+saved.Name+", Hold Alt again");
+            else text="Empty in this file"+(saved==null?"":". Clears saved "+saved.Name);
+            lines.Add(label+"    "+text);
         }
-        return string.Join("\r\n",lines)+"\r\n\r\nReplace this build’s saved gear on this PC?\r\nUnmatched positions will be cleared. Import again after changing gear.";
+        return string.Join("\r\n",lines)+"\r\n\r\nReplace this build’s saved gear on this PC?\r\n"+
+            "Positions that couldn’t be read keep their saved item until you Alt it. Import again after changing gear.";
     }
-    public void Apply(Build build){
+    // An old file is not proof of what is worn now: wait for the next I,
+    // as after a restart.
+    public void Apply(Build build,bool old=false){
         if(build.Custom)throw new InvalidOperationException();
         build.ReplaceGear(found.Values.Where(r=>r.Slot!="rings"),
-            found.ContainsKey("Ring")?found["Ring"]:null,found.ContainsKey("Ring2")?found["Ring2"]:null);
+            found.ContainsKey("Ring")?found["Ring"]:null,found.ContainsKey("Ring2")?found["Ring2"]:null,
+            unread.Keys.Select(Position));
+        if(old)build.Inventory.AwaitingIcon.UnionWith(found.Keys.Select(Position));
         build.SetImport(source);
     }
 }
