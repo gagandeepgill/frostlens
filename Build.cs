@@ -150,6 +150,8 @@ partial class Build {
     public bool Track(Reference item){
         // The equipped caption doesn't say which ring position it belongs to.
         if(Custom || item==null || item.Partial || item.Slot=="rings" || !AcceptReading(item.Slot,item))return false;
+        // A reading the save file could not hold is turned away unchanged.
+        if(!item.Savable(false))return false;
         var previous=Stored(item.Slot);
         bool replacement=!item.Same(previous);
         if(replacement)ConfirmedStats=null;
@@ -164,6 +166,10 @@ partial class Build {
         if(Custom || position==null || item==null || (position=="rings2"?"rings":position)!=item.Slot)return false;
         var read=Reference.ReadWorn(item);
         if(!AcceptReading(position,read)){
+            Inventory.FailedAlt.Add(position);
+            return false;
+        }
+        if(!read.Savable(false)){
             Inventory.FailedAlt.Add(position);
             return false;
         }
@@ -183,19 +189,30 @@ partial class Build {
         item.Why=read.Partial?"Only clear values saved. Recheck before swapping.":"This item is the reference for your next comparison.";
         return true;
     }
-    public void Remember(Reference r){
+    public bool Remember(Reference r){
+        if(r==null || !r.Savable(true))return false;
         string key=Key(r.Slot);
         ConfirmedStats=null;
         Inventory.Reset(key);
         stale.Remove(key);
         tracked.Remove(key);
         references[key]=r;
+        return true;
     }
+#if TEST
+    // Puts a reading in memory past the doors, to prove the save backstop.
+    public void TestStore(string key,Reference r){references[key]=r;}
+#endif
     public Reference StoredAt(string key){return Stored(key);}
     public void ReplaceGear(IEnumerable<Reference> pieces,Reference first,Reference second,IEnumerable<string> keep=null){
         var next=pieces.ToDictionary(r=>r.Slot);
         if(first!=null)next["rings"]=first;
         if(second!=null)next["rings2"]=second;
+        // A piece the save file could not hold is treated like an unread
+        // position: the saved item stays, pending the next Alt.
+        var refused=next.Where(p=>!p.Value.Savable(true)).Select(p=>p.Key).ToArray();
+        foreach(var key in refused)next.Remove(key);
+        keep=(keep??Enumerable.Empty<string>()).Concat(refused).ToArray();
         // A position the import could not read keeps its saved item, but
         // only as a pending identity until the next Alt confirms it.
         var keptManual=new Dictionary<string,Reference>();
@@ -213,8 +230,8 @@ partial class Build {
         foreach(var pair in keptManual){references[pair.Key]=pair.Value;Inventory.Pending.Add(pair.Key);}
         foreach(var pair in keptTracked){tracked[pair.Key]=pair.Value;Inventory.Pending.Add(pair.Key);}
         sourceKey=null;
-        if(first==null && second!=null)Ring=2;
-        else if(second==null)Ring=1;
+        if(!next.ContainsKey("rings") && next.ContainsKey("rings2"))Ring=2;
+        else if(!next.ContainsKey("rings2"))Ring=1;
     }
     public void Forget(string slot){
         string key=Key(slot);

@@ -8,6 +8,16 @@ using System.Text;
 // Only accepted comparison values cross the restart boundary. No Item,
 // OCR rows, XML paths, screen pixels or executable object graphs.
 sealed partial class Reference {
+    // The one rule for what the save file can hold. The reader enforces it,
+    // so every door gear enters through (Alt, Shift caption, picker, import)
+    // checks it first and memory never holds a reading the file would refuse.
+    // A manual or imported reference is never partial; an automatic one is
+    // ambiguous only when it is partial.
+    public bool Savable(bool manual){
+        return !string.IsNullOrEmpty(Name) && !string.IsNullOrEmpty(baseName) &&
+            numbers.Count>=1 && numbers.Count<=64 && ambiguous.Count<=64 &&
+            (manual?!Partial:!Ambiguous || Partial);
+    }
     public static void WriteSaved(BinaryWriter writer,Reference value,bool v2){
         writer.Write(value!=null);
         if(value==null)return;
@@ -81,8 +91,28 @@ partial class Build {
         }
         writer.Write("");
     }
+    // Old preset name -> current name, so a later rename keeps old files
+    // loading. Empty today. Never reuse an old name as a current one.
+    internal static readonly Dictionary<string,string> OldNames=new Dictionary<string,string>();
+    // The preset a saved block belongs to, by name, in any order.
+    public static Build Preset(IEnumerable<Build> presets,string saved){
+        var list=presets.Where(b=>!b.Custom).ToList();
+        string current;
+        if(!list.Any(b=>b.Name==saved) && OldNames.TryGetValue(saved,out current))saved=current;
+        return list.FirstOrDefault(b=>b.Name==saved);
+    }
+    // The first position whose reading the file could not hold, or null.
+    public string Unsavable(){
+        foreach(string key in Inventory.Positions){
+            Reference value;
+            if(references.TryGetValue(key,out value) && !value.Savable(true) ||
+                tracked.TryGetValue(key,out value) && !value.Savable(false))return key;
+        }
+        return null;
+    }
+    public int StoredCount {get{return references.Keys.Union(tracked.Keys).Count();}}
+    // The preset name was read by Profiles.Decode.
     public void ReadGear(BinaryReader reader,bool v2=false){
-        if(reader.ReadString()!=Name)throw new InvalidDataException();
         Ring=reader.ReadInt32();
         if(Ring!=1 && Ring!=2)throw new InvalidDataException();
         sourceKey=reader.ReadString();
@@ -93,7 +123,7 @@ partial class Build {
             if(!Inventory.Positions.Contains(key) || Stored(key)!=null)throw new InvalidDataException();
             var manual=Reference.ReadSaved(reader,key,v2);
             var automatic=Reference.ReadSaved(reader,key,v2);
-            if(manual==null && automatic==null || manual!=null && manual.Partial || automatic!=null && automatic.Ambiguous && !automatic.Partial)throw new InvalidDataException();
+            if(manual==null && automatic==null || manual!=null && !manual.Savable(true) || automatic!=null && !automatic.Savable(false))throw new InvalidDataException();
             if(manual!=null)references.Add(key,manual);
             if(automatic!=null)tracked.Add(key,automatic);
             if(reader.ReadBoolean())stale.Add(key);
@@ -118,6 +148,11 @@ partial class Profiles {
     byte[] previous,protectedFile;
     bool blocked;
     public bool GearError {get;private set;}
+    // The file was rejected at start: nothing is written until it is set aside.
+    public bool GearBlocked {get{return blocked;}}
+    // Why the last save wrote nothing, when FrostLens refused it itself
+    // (not Windows). Null after a good save or an IO failure.
+    public string GearProblem {get;private set;}
     byte[] Encode(){
         using(var data=new MemoryStream())
         using(var writer=new BinaryWriter(data)){
@@ -127,8 +162,9 @@ partial class Profiles {
             return data.ToArray();
         }
     }
-    byte[] ReadFile(){
-        using(var file=File.OpenRead(GearPath)){
+    byte[] ReadFile(){return ReadAll(GearPath);}
+    static byte[] ReadAll(string gear){
+        using(var file=File.OpenRead(gear)){
             if(file.Length<=0 || file.Length>limit)throw new InvalidDataException();
             using(var reader=new BinaryReader(file))return reader.ReadBytes((int)file.Length);
         }
@@ -140,10 +176,50 @@ partial class Profiles {
         using(var reader=new BinaryReader(data)){
             string header=reader.ReadString();
             if(header!="FrostLens gear 1" && header!="FrostLens gear 2")throw new InvalidDataException();
-            foreach(var build in restored)build.ReadGear(reader,header=="FrostLens gear 2");
-            if(data.Position!=data.Length)throw new InvalidDataException();
+            // Presets are matched by name (or an old name), in any order. An
+            // unknown or repeated name still rejects the whole file.
+            var loaded=new HashSet<Build>();
+            while(data.Position<data.Length){
+                var build=Build.Preset(restored,reader.ReadString());
+                if(build==null || !loaded.Add(build))throw new InvalidDataException();
+                build.ReadGear(reader,header=="FrostLens gear 2");
+            }
+            if(loaded.Count==0)throw new InvalidDataException();
         }
         return restored;
+    }
+    // Read-only, for Check.exe gear-load: decrypt and decode a copy of a
+    // saved gear file. Never writes, renames or locks anything.
+    public static List<Build> ReadCopy(string gear){
+        return Decode(ProtectedData.Unprotect(ReadAll(gear),purpose,DataProtectionScope.CurrentUser));
+    }
+    string Refused(){
+        foreach(var build in All.Where(b=>!b.Custom)){
+            string key=build.Unsavable();
+            if(key!=null)return Inventory.Label(key)+" on "+build.Name+" could not be stored, so nothing was written. Hold Alt on it again.";
+        }
+        return "FrostLens could not store saved gear, so nothing was written. The saved file is unchanged.";
+    }
+    // Way out of a file rejected at start: rename it beside itself, never
+    // delete or overwrite, then save what memory holds. Returns the new
+    // path, or null when nothing changed (still blocked).
+    public string SetAside(){
+        if(path==null || !blocked)return null;
+        try{
+            string target;
+            using(File.Open(GearPath+".lock",FileMode.OpenOrCreate,FileAccess.Write,FileShare.None)){
+                string stem=GearPath+".unreadable-"+DateTime.Now.ToString("yyyyMMdd-HHmmss",System.Globalization.CultureInfo.InvariantCulture);
+                target=stem;
+                for(int n=2;File.Exists(target);n++)target=stem+"-"+n;
+                // File.Move never replaces an existing file.
+                File.Move(GearPath,target);
+            }
+            blocked=false;
+            protectedFile=null;
+            previous=new byte[0];
+            SaveGear();
+            return target;
+        }catch(Exception){return null;}
     }
     void LoadGear(){
         if(path==null)return;
@@ -158,12 +234,15 @@ partial class Profiles {
     }
     public void SaveGear(){
         if(path==null || blocked)return;
+        GearProblem=null;
         try{
             var bytes=Encode();
             if(bytes.SequenceEqual(previous)){GearError=false;return;}
             // Never write a file the reader would reject: that would block
-            // every preset's gear after the next start. Keep the old file.
-            Decode(bytes);
+            // every preset's gear after the next start. Keep the old file and
+            // name the slot. The doors should already have refused it.
+            try{Decode(bytes);}
+            catch(Exception){GearProblem=Refused();throw;}
             var encrypted=ProtectedData.Protect(bytes,purpose,DataProtectionScope.CurrentUser);
             if(encrypted.Length>limit)throw new InvalidDataException();
             Directory.CreateDirectory(Path.GetDirectoryName(path));
