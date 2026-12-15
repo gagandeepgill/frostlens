@@ -67,7 +67,27 @@ static class SlotHoverChecks {
                 "beside the amulet square is no slot");
         }
     }
+    // A tall body armour card opened up and left, flush with the top of the
+    // window (owner's clip, 15 Dec 2026). Two wider frame rows sit above its
+    // title rule, and the fixed-width OCR crop reaches over the slot.
+    static void TopCard(Action<bool,string> expect){
+        var card=new Rectangle(1398,0,694,431);
+        var body=new Rectangle(2073,296,126,194);
+        foreach(int reach in new[]{0,39})
+        using(var frame=new Bitmap(2560,1372))
+        using(var g=Graphics.FromImage(frame))
+        using(var gold=new Pen(Color.FromArgb(200,160,60))){
+            g.Clear(Color.Black);
+            Action<int,int,int> rule=(y,l,r)=>g.DrawLine(gold,l,y,r+reach,y);
+            rule(0,1423,2052);rule(1,1420,2052);
+            for(int y=3;y<=5;y++)rule(y,1458,2031);
+            rule(68,1460,2029);
+            expect(WornBounds.Beside(frame,card,body)==(reach==0),reach==0?
+                "body armour beside a card at the top of the window":"title rules within a few pixels of the slot stay blocked");
+        }
+    }
     public static void Run(Action<bool,string> expect){
+        TopCard(expect);
         foreach(var size in new[]{new Size(2560,1372),new Size(2560,1369),new Size(1920,1080)}){
             string at=" at "+size.Width+"x"+size.Height;
             foreach(var pair in Measured){
