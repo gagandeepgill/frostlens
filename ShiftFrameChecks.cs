@@ -204,7 +204,25 @@ static class ShiftFrameChecks {
             Game.Fixture=null;Game.Mock=false;
         }
     }
+    // Rows Windows OCR returned on the runner for the drawn 1080 quiver pair
+    // (PR 86): serif "TT" read as "IT", and the spare's "20%" dropped.
+    static void OcrSlips(Model model,Action<bool,string> expect){
+        var build=Build.Defaults()[0];
+        Func<string[],Item> read=rows=>{int y=10;return model.Read(rows.Select(t=>{y+=30;return new Fragment{Text=t,Box=new Rectangle(40,y,400,20)};}),build);};
+        var worn=read(new[]{"DREAD STING","VOLANT QUIVER","QUIVER","REQUIRES: LEVEL 60","22% INCREASED ARROW SPEED",
+            "ADDS 10 TO 16 COLD DAMAGE TO AITACKS","33% INCREASED DAMAGE WITH BOW SKILLS","10% INCREASED CRITICAL HIT CHANCE FOR AITACKS"});
+        var spare=read(new[]{"BRAMBLE TIP","BROADHEAD QUIVER","QUIVER","REQUIRES: LEVEL 12","ADDS 2 TO 3 PHYSICAL DAMAGE TO A\"ITACKS",
+            "ADDS 8 TO 11 FIRE DAMAGE TO ATTACKS","20% INCREASED CRITICAL HIT CHANCE FOR AITACKS"});
+        expect(worn!=null && worn.Stats.Any(t=>t.Text=="10% increased Critical Hit Chance for attacks" || t.Text.EndsWith("for attacks",StringComparison.OrdinalIgnoreCase) && t.Text.StartsWith("10%")),
+            "OCR \"AITACKS\" reads as attacks");
+        var pair=Comparison.Match(worn,spare,false,false,build,new Rectangle(0,0,100,100));
+        expect(pair!=null && pair.Keys.Contains("Attack crit increase"),"quiver pair with OCR \"AITACKS\" shares attack crit "+(pair==null?"none":string.Join(",",pair.Keys)));
+        var lost=read(new[]{"BRAMBLE TIP","BROADHEAD QUIVER","QUIVER","REQUIRES: LEVEL 12","ADDS 2 TO 3 PHYSICAL DAMAGE TO ATTACKS",
+            "ADDS 8 TO 11 FIRE DAMAGE TO ATTACKS","INCREASED CRITICAL HIT CHANCE FOR ATTACKS"});
+        expect(lost!=null && lost.State=="Check reading","a dropped leading percent asks for a re-read");
+    }
     public static void Run(Model model,Action<bool,string> expect){
+        OcrSlips(model,expect);
         Geometry(model,expect);
         Read(model,expect);
         Hints(expect);

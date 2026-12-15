@@ -298,6 +298,8 @@ class Model {
         s=Regex.Replace(s,@"(?i)\bl[il1]fe\b","life");
         s=Regex.Replace(s,@"(?i)\b[eé]vas[i1l]on\b","evasion");
         s=Regex.Replace(s,@"(?i)\bres[i1l]stance","resistance");
+        // Windows OCR reads a serif "TT" as "IT", sometimes with a stray quote ("AITACKS", "A\"ITACKS").
+        s=Regex.Replace(s,@"(?i)\ba[""']?(?:[il1]t|t[il1])acks\b","attacks");
         s=Regex.Replace(s,@"(?i)^(\d+)[,–-](\d+) (life regeneration|mana regeneration|attacks per second)", "$1.$2 $3");
         return Regex.Replace(s,@"\s+"," ");
     }
