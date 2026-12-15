@@ -38,6 +38,13 @@ static class InventoryChecks {
                     g.FillRectangle(Brushes.Aquamarine,width-(int)(347*unit),(int)(531*unit),
                         (int)(94*unit),(int)(45*unit));
                 }
+                using(var g=Graphics.FromImage(frame))
+                    g.FillRectangle(Brushes.DarkGreen,width-(int)(579*unit),(int)(535*unit),(int)(39*unit),(int)(83*unit));
+                var flask=new Point(width-(int)(560*unit),(int)(550*unit));
+                var lower=new Point(flask.X,(int)(600*unit));
+                expect(Inventory.AltArea(size,flask,frame,"life flasks").Contains(lower) &&
+                    Inventory.AltArea(size,flask,frame,"mana flasks").Contains(lower) &&
+                    !Inventory.AltArea(size,flask,frame,"charms").Contains(lower),"utility hold sizes "+height);
                 var bow=Inventory.AltArea(size,anchor,frame,"bows");
                 expect(bow.Contains(far) && !bow.Contains(bow.Right,far.Y) &&
                     Inventory.AltArea(size,far,frame,"bows")==bow,"fixed bow area "+height);
@@ -50,6 +57,71 @@ static class InventoryChecks {
                         (int)(44*unit),(int)(44*unit));
                 expect(!Inventory.AltArea(size,anchor,frame,"bows").Contains(far),"ignore ambiguous tint "+height);
             }
+        }
+    }
+    static void CompareMotion(Action<bool,string> expect){
+        using(var pair=Check.Pair())
+        using(var lens=new Lens(false,true)){
+            using(var g=Graphics.FromImage(pair)){
+                g.FillRectangle(Brushes.Wheat,1518,54,145,34);
+                g.FillEllipse(Brushes.DarkRed,1874,56,30,28);
+                g.FillRectangle(Brushes.DarkGreen,1589,695,102,103);
+            }
+            Game.Fixture=pair;
+            Game.Shots=0;
+            Action<Point> move=p=>{Game.Pointer=p;lens.TestTick();};
+            Action finish=()=>{
+                var wait=Stopwatch.StartNew();
+                while(lens.Reading && wait.ElapsedMilliseconds<5000){Application.DoEvents();Thread.Sleep(10);}
+                expect(!lens.Reading,"comparison OCR finished");
+            };
+            var start=new Point(1605,713);
+            int shots=0;
+            foreach(bool detailed in new[]{false,true}){
+                lens.TestTracking(!detailed);
+                Game.ShiftDown=Game.AltDown=false;move(start);
+                Game.ShiftDown=true;Game.AltDown=detailed;lens.TestTick();
+                move(new Point(1625,730));
+                Thread.Sleep(210);lens.TestTick();
+                move(new Point(1678,780));finish();
+                move(start);
+                shots++;
+                expect(lens.Showing && Game.Shots==shots,"hold across boots cells during and after OCR "+detailed);
+                move(new Point(1695,780));move(start);
+                expect(!lens.Showing && Game.Shots==shots,"leaving boots cancels comparison even on return "+detailed);
+            }
+            Game.ShiftDown=Game.AltDown=false;lens.TestTick();
+            using(var g=Graphics.FromImage(pair))g.FillRectangle(Brushes.DarkGreen,118,608,104,104);
+            move(new Point(136,625));Game.ShiftDown=true;lens.TestTick();
+            Thread.Sleep(150);lens.TestTick();move(new Point(203,698));finish();
+            expect(lens.Showing && Game.Shots==3,"stash comparison follows a clear two by two selection");
+            move(new Point(225,698));
+            expect(!lens.Showing && Game.Shots==3,"stash comparison clears outside the selected area");
+            var stash=new Point(136,625);
+            expect(Inventory.StashArea(pair,stash,"bows").IsEmpty,"wrong stash footprint");
+            using(var utility=new Bitmap(pair.Width,pair.Height)){
+                using(var g=Graphics.FromImage(utility))g.FillRectangle(Brushes.DarkGreen,118,608,52,104);
+                expect(Inventory.StashArea(utility,stash,"life flasks").Contains(140,691) &&
+                    Inventory.StashArea(utility,stash,"belts").IsEmpty &&
+                    Inventory.StashArea(utility,stash,"charms").IsEmpty,"stash flask shape is distinct");
+            }
+            using(var g=Graphics.FromImage(pair)){
+                g.FillRectangle(Brushes.Black,118,608,52,52);
+                g.FillRectangle(Brushes.Black,1518,54,145,34);
+            }
+            expect(Inventory.StashArea(pair,new Point(202,695),"boots").IsEmpty,"incomplete stash tint");
+            Game.ShiftDown=false;move(start);Game.ShiftDown=true;lens.TestTick();
+            Thread.Sleep(150);lens.TestTick();move(new Point(1678,780));finish();
+            expect(lens.Showing && Game.Shots==4,"clear highlighted group survives a hidden inventory heading");
+            using(var g=Graphics.FromImage(pair)){
+                g.FillRectangle(Brushes.Wheat,1518,54,145,34);
+                g.FillRectangle(Brushes.DarkGreen,1589,800,102,51);
+            }
+            Game.ShiftDown=false;move(start);Game.ShiftDown=true;lens.TestTick();
+            Thread.Sleep(150);lens.TestTick();move(new Point(1678,834));move(start);finish();
+            expect(!lens.Showing && Game.Shots==5,"a mistaken three-row selection cannot revive after boots OCR");
+            Game.ShiftDown=false;lens.TestTick();
+            Game.Fixture=null;Game.Mock=false;
         }
     }
     static void NearbyTooltip(Action<bool,string> expect){
@@ -296,6 +368,7 @@ static class InventoryChecks {
             expect(inv.Read(scene,pointer,around,false).Result==null,"no inspection without a readable title");
         }
         HoldAreas(expect);
+        CompareMotion(expect);
         NearbyTooltip(expect);
         StableIcons(model,expect);
         InventoryKey(model,expect);

@@ -12,6 +12,12 @@ The checklist looks for clear space first. It can sit over scenery beside a sing
 
 I, Alt and Shift are enabled by default for the built-in Ice Shot presets. A fresh hold can read the screen even during chat or combat while PoE 2 is in front and the pointer is over the game. Right-click the tray snowflake to turn off **Check one item on Alt**, **Compare visible items on Shift**, or both with **Pause all item checks**. Keep I separate from the inspection keys. A quick tap can end before the tooltip draws.
 
+## Flasks, charms and belts
+
+Alt highlights the readable values on life flasks, mana flasks and charms. Use Shift for shared numbers or Shift + Alt for their meaning. Compare life to life, mana to mana and charms with the same base. Check recovery, time and charge cost together. A higher number can mean a slower recovery or a more expensive use. FrostLens leaves these comparisons neutral and does not add them to the ten saved gear positions.
+
+Belts keep their usual gear comparison. Check Strength, life, resistances and available charm slots. If a replacement has fewer readable charm slots or the new count is unclear, the banner warns you before swapping.
+
 ## Compare in detail with Shift + Alt
 
 Hold **Shift + Alt** in either order over an item with two visible English tooltips. Keep both Alt and Shift checks enabled. FrostLens shows one comparison panel. Each build target gets a row with its effect when space allows. The game keeps its own advanced values and tier labels. FrostLens uses the actual rolls for the comparison. Release either key to clear the panel, then release both before checking again.
@@ -22,7 +28,7 @@ Use the usual in-game price check click while holding both keys. FrostLens passe
 
 ## Compare with Shift
 
-Hover an identified item and hold **Shift** still while PoE 2 displays both tooltips. FrostLens shows the selected build’s checklist and up to six shared numbers beside the tooltips. Release Shift to dismiss the comparison. Press again over the next item. No import or clipboard is needed.
+Hover an identified spare and hold **Shift** while PoE 2 displays both tooltips. Start in one square until the cards appear. You can then move within a recognized item while holding Shift or Shift + Alt. A multi-cell item needs a clear selection highlight. In the stash, the highlight must be isolated and match the expected item size. Leaving the recognized area clears the comparison, even if you move back during recognition. Release and press again for another item. FrostLens shows the selected build’s checklist and up to six shared numbers beside the tooltips. Release Shift to dismiss the comparison. Press again over the next item. No import or clipboard is needed.
 
 The banner sits centered below the lower of the two tooltips. If space is tight, the table shrinks before the verdict moves above or beside the pair. The pointer can also block placement.
 
@@ -103,6 +109,8 @@ Hover an identified item and hold **Alt**. Read the short check by the tooltip f
 
 ### Load your equipped gear together
 
+The bundled PoB calculation engine does not download a character or create an import file. The desktop app handles the import. Gear references, the linked XML and manual confirmations last for this session. Pressing I checks icons and cannot read hidden rolls. The tray’s XML link is for calculations and does not write your rolls to disk.
+
 1. In [Path of Building Community for PoE 2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), import your character’s **items**. Selecting a character list alone won’t work.
 2. Right-click the FrostLens snowflake. Choose **Import equipped gear from PoB 2…**, pick weapon set 1 or 2 and select `poe_api_response.json` in Path of Building’s working folder. [PoB’s downloader](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dev/src/Classes/PoEAPI.lua) writes the latest response there when it has write access. Another request may replace it. Keep that file private.
 3. Verify the character, league, active build and matched positions before choosing **Yes**. This replaces the current build’s references for this session and clears unmatched positions. Choose **No** to keep your existing set. The selected weapon set determines the weapon and offhand. Both rings keep their own positions.
@@ -124,7 +132,7 @@ Compare only the numbers shown. FrostLens keeps physical and elemental bow damag
 
 ## Setup
 
-Run FrostLens.exe on Windows with English OCR installed. Use the English PoE 2 client in windowed or borderless mode. Release the key to clear the highlights. They clear on loss of focus and normally expire after eight seconds. A linked Shift + Alt calculation can stay open for up to 20 seconds while held. A detected click or leaving the recognized item clears Alt. Shift and unrecognized layouts keep the six-pixel movement limit. If the tooltip changes without moving the cursor, the old marks can remain until timeout. Press again for a fresh check.
+Run FrostLens.exe on Windows with English OCR installed. Use the English PoE 2 client in windowed or borderless mode. Release the key to clear the highlights. They clear on loss of focus and normally expire after eight seconds. A linked Shift + Alt calculation can stay open for up to 20 seconds while held. A detected click or leaving the recognized item clears Alt. Unrecognized layouts keep the six-pixel movement limit. When the backpack grid is visible but the item size is unclear, stay within the starting cell. If the tooltip changes without moving the cursor, the old marks can remain until timeout. Press again for a fresh check.
 
 The legend fits under the name on the left. A current Greatbow estimate can appear on the right. Each side shrinks independently to fit clear space. Crowded tooltips use an external bar above or below the item. Narrow bars wrap the legend into two rows. If both the corners and bars are blocked, Alt puts the missing legend or price in the build checklist when it fits. Hiding the legend leaves pricing on. Only matching Greatbows get the dated estimate. After 24 hours the price changes to a reminder to check listings in the tray. If space runs out, the stat colors still work. Green means damage, blue defense, purple high priority for this build and yellow situational. Original means no tint. Diamonds mark targets for the selected gear slot. Verify actual rolls, resistance caps and skill requirements before switching items.
 
@@ -294,9 +302,9 @@ Run `bash build.sh test` and `bin/Check.exe background` with an optional existin
 
 Hold Alt over an identified item for its fit on the Ice Shot checklist. Shift compares fit by side. The verdict and its damage or trade-off reason come first. A higher fit can still mean lower DPS. Identity, ambiguous numbers, missing reads and safety gates can suppress the scores without hiding useful stats.
 
-The [Path of Upgrading scoring approach](https://github.com/coreydeli/path-of-upgrading/blob/034c8e3778d3860028137c710269ff3cc14af876/src/core/gearscore.cpp) uses FrostLens benchmarks in GearScore.cs. The first two slot priorities weigh 3 and 2. Others weigh 1. Each gets at most full credit. Missing stats earn zero. Custom presets and detected penalties don't get scores. Keep Path-of-Upgrading-LICENSE.txt with the executable. Fit needs no external engine.
+The [Path of Upgrading scoring approach](https://github.com/coreydeli/path-of-upgrading/blob/034c8e3778d3860028137c710269ff3cc14af876/src/core/gearscore.cpp) uses FrostLens benchmarks in GearScore.cs. The first two slot priorities weigh 3 and 2. Others weigh 1. Each gets at most full credit. Missing stats earn zero. Custom presets and detected penalties suppress the score, except for the verified Greatbow range line described below. Keep Path-of-Upgrading-LICENSE.txt with the executable. Fit needs no external engine.
 
-For optional PoB calculations use 64-bit Python 3.13 on PATH. Run `bash build.sh` and `bash setup-pob.sh`. Setup downloads about 420 MiB of SHA-256 checked archives into ignored bin/ and extracts [ExileLens](https://github.com/arewoz/ExileLens/tree/26968f47dadf71fa1e5055be8459dc069c9a4d22) and [PoB 2 v0.26.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.26.0). Existing release folders are reused. Keep pob_swap.py and both release folders alongside the executable.
+For optional PoB calculations use 64-bit Python 3.13 on PATH. Run `bash build.sh` and `bash setup-pob.sh`. Setup downloads about 420 MiB of SHA-256 checked archives into ignored bin/ and extracts [ExileLens](https://github.com/arewoz/ExileLens/tree/26968f47dadf71fa1e5055be8459dc069c9a4d22) and [PoB 2 v0.26.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.26.0). Existing release folders are reused. Keep pob_swap.py, pob_range.lua and both release folders alongside the executable.
 
 Choose **Link saved PoB build for Shift + Alt** in the tray once per session and preset. Select a trusted saved XML for your current build. Relink after changing the file or importing equipment. Hold Shift + Alt on the pair. No paste, sample fallback or extra screen read is involved. The same overlay can show the main skill’s map DPS change and effective hit pool change against the saved active loadout. The saved build may differ from your character.
 
@@ -304,7 +312,7 @@ Choose **Link saved PoB build for Shift + Alt** in the tray once per session and
 
 Linking a saved build starts one local Python worker in the background. The first load can take about ten seconds. While it loads, Shift + Alt can still show the regular comparison. Keep both keys down for the PoB result. A fast repeat skips the pending label. The 20-second total limit and eight-second result limit still apply. Releasing a key cancels an active swap. A canceled request waiting for startup leaves the background load alone.
 
-The worker remembers up to 16 successful results in memory. It checks the linked XML content and exact evidence for both items, including ring verification, before using a result again. A changed file requires relinking. Unlinking, importing, changing the preset, pausing or exiting retires the worker. It also closes after five minutes without a simulation request. The next eligible comparison can start it again. Use the matching pob_swap.py beside FrostLens.exe.
+The worker remembers up to 16 successful results in memory. It checks the linked XML content and exact evidence for both items, including ring verification, before using a result again. A changed file requires relinking. Unlinking, importing, changing the preset, pausing or exiting retires the worker. It also closes after five minutes without a simulation request. The next eligible comparison can start it again. Keep the matching pob_swap.py and pob_range.lua beside FrostLens.exe.
 
 Each inspection still takes at most one screenshot. The two Shift cards use separate Windows OCR engines with a fallback if the second is unavailable. The last four successful text reads are reusable only when the original crop pixels, dimensions and recognition settings match. The cache keeps text and coordinates in memory. It never stores a screenshot on disk. Each check rebuilds the verdict for the current preset and references.
 
@@ -320,4 +328,14 @@ The new path skips fuzzy base matches, unsupported modifiers, missing rows, qual
 
 On December 14, 2026 a generated two-card frame went through Windows OCR and local PoB 0.26.0. The public Spark build contained the equipped ring only. The new Sapphire Ring changed displayed primary DPS by +0.0% and EHP by −2.1%. Dropping one row suppressed the simulation. The XML hash stayed unchanged. Run `python -B tests/new_candidate.py` and the integration command below. Live tooltip layouts and timing remain unverified.
 
-On December 14, 2026 a parser-only check isolated an unsupported 50% reduced Projectile Range on a Greatbow. Its two implicits are in PoB 0.26.0 src/Data/Bases/bow.lua lines 120–125. An earlier synthetic Greatbow omitted the penalty. Discard its fit and DPS results. Greatbow fit and simulation stay suppressed under [#32](https://github.com/gagandeepgill/frostlens/issues/32). The integration test instead adds a second named ring to a temporary public Spark build. Run `bash build.sh test`, `bin/Check.exe gear-lab integration` and `bin/Check.exe background` to check scoring, the verified swap, rejected partial reads and cancellation.
+### Greatbow range and quality
+
+The pinned PoB parser read the first word of “Projectile Range” as a projectile count and left part of the modifier unparsed. FrostLens loads pob_range.lua in its own worker. It applies the exact 50% reduced range line to the active skill's range multiplier. The installed PoB files stay unchanged.
+
+The checklist needs an exact Greatbow base, displayed physical damage and quality, +20% to Maximum Quality and 50% reduced Projectile Range. Fit measures the selected priorities. The range drawback stays visible. For a PoB swap, both rare bows must already be saved in the linked XML. FrostLens checks the full modifiers, actual quality, physical damage endpoints and attack rate. The game can round a halfway attack rate to 1.27 where PoB reports 1.26. The maximum quality implicit does not grant free quality. A mismatch, unsupported modifier, unverified range or failed restore suppresses the delta.
+
+**In range** means the shot reaches the target. The result does not predict how many shots will miss because the target is too far away. A saved map setup can differ from your character.
+
+On December 14, 2026 the public Ice Shot fixture with synthetic bows produced a range multiplier of 1, then 0.5 with the Greatbow, then 1 again. The reverse swap also restored equipment and left the XML unchanged. The public fixture logged missing passive nodes, so its absolute DPS is unsuitable as a character benchmark. A separate offline replay of the saved stash pair recovered the clipped modifier from the same capture. Live timing still needs verification.
+
+Run bash build.sh test, bin/Check.exe background, bin/Check.exe gear-lab integration and python -I -B tests/greatbow.py after installing the pinned dependencies. InventoryChecks covers movement across a highlighted item and exit to its neighbor. The utility checks use synthetic item text and offscreen rendering.

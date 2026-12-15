@@ -33,11 +33,18 @@ sealed class GearScore {
     }
     public static GearScore Rate(Item item,Build build){
         // The class-only fallback "Bows" can hide a Greatbow and its range penalty (#32).
-        if(item==null || string.Equals(item.Base,"Greatbow",StringComparison.OrdinalIgnoreCase) ||
-            (item.Slot=="bows" && (string.IsNullOrWhiteSpace(item.Base) ||
+        if(item==null)return null;
+        bool greatbow=string.Equals(item.Base,"Greatbow",StringComparison.OrdinalIgnoreCase);
+        const string range="50% reduced Projectile Range";
+        if(greatbow && (item.Slot!="bows" || !item.ExactBase || item.GreatbowQuality==null ||
+            Market.PhysicalDps(item)<=0 || item.Stats.Count(s=>s.Text.Equals(range,StringComparison.OrdinalIgnoreCase))!=1 ||
+            item.Stats.Count(s=>s.Text.Equals("+20% to Maximum Quality",StringComparison.OrdinalIgnoreCase))!=1 ||
+            item.Stats.Count(s=>Regex.IsMatch(s.Text,"maximum quality|projectile range",RegexOptions.IgnoreCase))!=2))return null;
+        if((item.Slot=="bows" && (string.IsNullOrWhiteSpace(item.Base) ||
                 string.Equals(item.Base,"Bows",StringComparison.OrdinalIgnoreCase))) ||
             build.Custom || item.State=="Check reading" || item.State=="Off build" ||
-            item.Stats.Any(s=>s.Detail=="value unclear" || Targets.Penalty(s.Text)))return null;
+            item.Stats.Any(s=>s.Detail=="value unclear" ||
+                Targets.Penalty(s.Text) && !(greatbow && s.Text.Equals(range,StringComparison.OrdinalIgnoreCase))))return null;
         var targets=Targets.For(build,item.Slot);
         if(targets.Length==0 || targets.Any(t=>!goals.ContainsKey(t.Name)))return null;
         var score=new GearScore();

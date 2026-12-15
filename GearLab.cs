@@ -48,7 +48,17 @@ static class PobSwap {
         return true;
     }
     static string[] Evidence(Item item){
-        return new[]{item.Name,item.Base}.Concat(item.Stats.Select(s=>s.Text)).ToArray();
+        var head=new[]{item.Name,item.Base};
+        var rolls=item.Stats.Select(s=>s.Text);
+        if(item.Base=="Greatbow"){
+            if(item.GreatbowQuality==null || !item.ExactBase)return head;
+            var evidence=item.Properties.Where(p=>p.StartsWith("Physical Damage",StringComparison.OrdinalIgnoreCase) ||
+                p.StartsWith("Attacks per Second",StringComparison.OrdinalIgnoreCase));
+            head=head.Concat(new[]{"Quality: "+item.GreatbowQuality}).Concat(evidence).ToArray();
+        }
+        if(item.Slot=="bows")
+            rolls=rolls.Where(s=>!System.Text.RegularExpressions.Regex.IsMatch(s,@"^Bow: Item Level [0-9]+$"));
+        return head.Concat(rolls).ToArray();
     }
     public static string Request(string path,Item worn,Item candidate){
         using(var memory=new MemoryStream()){
@@ -125,7 +135,8 @@ sealed class PobSession : IDisposable {
         string root=AppDomain.CurrentDomain.BaseDirectory;
         if(!Directory.Exists(System.IO.Path.Combine(root,PobSwap.Release,"src")) ||
            !Directory.Exists(System.IO.Path.Combine(root,"PathOfBuilding-PoE2-0.26.0")) ||
-           !File.Exists(System.IO.Path.Combine(root,"pob_swap.py")))return null;
+           !File.Exists(System.IO.Path.Combine(root,"pob_swap.py")) ||
+           !File.Exists(System.IO.Path.Combine(root,"pob_range.lua")))return null;
         var start=new ProcessStartInfo("python.exe","-I -B -u pob_swap.py --session"){
             WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,

@@ -60,6 +60,15 @@ static class Guide {
                 i.Focus=b.Hybrid?"Compare total evasion for Ghost Dance":hit("Life")?"Compare evasion and elemental resistances":"Look for life on your chest armour";
                 i.Why=b.Hybrid?"More evasion helps Ghost Dance restore energy shield.":"Evasion helps you avoid hits. Life helps when one lands.";
                 break;
+            case "life flasks":
+            case "mana flasks":
+                i.Focus="Compare "+(i.Slot=="life flasks"?"life":"mana")+" recovered and time per use";
+                i.Why="Check how many charges each use costs and how fast they refill.";
+                break;
+            case "charms":
+                i.Focus="Check the trigger before comparing duration";
+                i.Why="Keep the effect you need. Compare charge costs on matching charms.";
+                break;
             case "belts":
                 i.Focus="Check Strength before changing belts";
                 i.Why="Losing Strength can leave you unable to use gear.";

@@ -7,6 +7,77 @@ using System.Windows.Forms;
 using System.Threading;
 
 class Check {
+    static void UtilityChecks(Model model){
+        var b=Build.Defaults()[0];
+        Func<string[],Item> read=lines=>model.Read(lines,b);
+        foreach(var title in new[]{"ULTIMATE LIFE FLASK","ULTIMATE MANA FLASK","THAWING CHARM"}){
+            using(var frame=Boots(false,20,false,utility:title)){
+                var mouse=new Point(1530,526);
+                var area=Detect.Single(frame,mouse,frame.Height);
+                var item=area.IsEmpty?null:Lens.Read(frame,area,model,b).Result;
+                var key=title.Contains("CHARM")?"Duration (s)":title.Contains("LIFE")?"Life recovered":"Mana recovered";
+                Expect(item!=null && Utility.Supports(item.Slot) && item.Matched>=2,"utility OCR "+title);
+                var pair=Comparison.Read(frame,mouse,model,b,true,true).Result;
+                Expect(pair!=null && pair.Keys.Contains(key) && pair.Verdict==null,"utility comparison OCR "+title);
+            }
+        }
+        var life=read(new[]{"Dense Ultimate Life Flask of the Constant","Recovers 920 Life over 2.00 Seconds",
+            "Consumes 10 of 75 Charges on use","Currently has 30 Charges","41% increased Recovery rate","25% increased Charges gained"});
+        Expect(life!=null && life.Slot=="life flasks" && life.Base=="Ultimate Life Flask" &&
+            life.Matched==3 && life.Focus.Contains("life"),"Alt life flask checklist and magic title");
+        var mana=read(new[]{"Ultimate Mana Flask","Recovers 310 Mana over 3 Seconds","Consumes 10 of 75 Charges on use"});
+        var charm=read(new[]{"Thawing Charm","Lasts 3 Seconds","Consumes 40 of 40 Charges on use",
+            "Immune to Freeze","Used when you become Frozen","Gains 0.2 Charges per Second"});
+        Expect(mana.Slot=="mana flasks" && mana.Matched==2,"Alt mana recovery");
+        Expect(charm.Slot=="charms" && charm.Matched==3 && charm.Focus.Contains("trigger"),"Alt charm checklist");
+        foreach(var item in new[]{life,mana,charm}){
+            Expect(GearScore.Rate(item,b)==null && Reference.Read(item)==null,"no fit or saved utility reference");
+            var metrics=Reference.Read(item,true);
+            Expect(metrics.Get("Charges per use")!=null && metrics.Get("Max charges")!=null,"charge cost and capacity");
+        }
+        Expect(Reference.Read(life,true).Get("Life recovered")=="920" && Reference.Read(life,true).Get("Recovery (s)")=="2" &&
+            Reference.Read(life,true).Get("Charges gained")=="25%","flask totals and modifier stay separate");
+        Expect(Reference.Read(charm,true).Get("Charges/sec")=="0.2","charm passive charge gain");
+        var other=read(new[]{"Staunching Charm","Lasts 3 Seconds","Consumes 30 of 40 Charges on use"});
+        var second=read(new[]{"Thawing Charm of the Wide","Lasts 3.6 Seconds","Consumes 40 of 50 Charges on use",
+            "20% increased Duration","25% increased maximum Charges"});
+        var smaller=read(new[]{"Lesser Life Flask","Recovers 50 Life over 3 Seconds","Consumes 10 of 60 Charges on use"});
+        var smallerMana=read(new[]{"Medium Mana Flask","Recovers 70 Mana over 3 Seconds","Consumes 10 of 65 Charges on use"});
+        foreach(bool detailed in new[]{false,true}){
+            Func<Item,Item,Comparison> pair=(x,y)=>Comparison.Match(x,y,true,false,b,Rectangle.Empty,true,detailed);
+            Expect(pair(life,mana)==null && pair(other,charm)==null && pair(life,charm)==null,"never mix utility types");
+            Expect(pair(life,smaller).Keys.Contains("Life recovered") && pair(smallerMana,mana).Keys.Contains("Mana recovered"),"flask totals compared");
+            var view=pair(charm,second);
+            Expect(view.Keys.Contains("Duration (s)") && view.Keys.Contains("Max charges") && view.Checklist.Pick==null &&
+                view.Verdict==null && view.Checklist.SwapRequest==null && !view.TrackEquipped(b),"same charm values without swapping or tracking");
+            Expect(!detailed || view.Checklist.Reasons.Count>0,"detailed utility tradeoffs");
+            var neutral=Comparison.Match(life,smaller,false,false,b,Rectangle.Empty,true,detailed,true);
+            Expect(!neutral.LeftConfirmed && neutral.Delta("Life recovered")=="" && neutral.Verdict==null,"no manual side for utilities");
+            using(var frame=new Bitmap(1600,1000)){
+                var box=view.Place(frame,new Point(1500,900));
+                Expect(!box.IsEmpty,"utility comparison fits");
+                using(var card=view.Render(box.Size))Expect(card.Width==box.Width,"utility renders offscreen");
+            }
+        }
+        Expect(read(new[]{"Ultimate Life Flask","Recovers 200 Mana over 2 Seconds"})==null,"wrong resource rejected");
+        Expect(read(new[]{"Ultimate Life Flask","Recovers 200 Mana over 2 Seconds","Consumes 10 of 75 Charges on use"})==null,
+            "charge cost cannot rescue a contradictory flask");
+        Expect(read(new[]{"Thawing Charm","Ruby Charm","Lasts 3 Seconds"})==null,"mixed charm cards");
+        Expect(read(new[]{"Thawing Charm","Lasts ٢ Seconds"})==null,"unsupported digits rejected");
+        Expect(read(new[]{"Charm","Lasts 3 Seconds"})==null,"no generic charm guess");
+        Expect(read(new[]{"Thawing Charm","Currently has 20 Charges"})==null,"ignore transient charges");
+        Expect(read(new[]{"Thawing Charm","Consumes 45 of 40 Charges on use"})==null,"reject impossible costs");
+        var repeated=read(new[]{"Thawing Charm","Lasts 3 Seconds","Lasts 4 Seconds","Consumes 30 of 40 Charges on use"});
+        Expect(Comparison.Match(repeated,second,true,false,b,Rectangle.Empty)==null,"no duplicate utility metrics");
+        var belt=read(new[]{"Double Belt","Has 3 Charm Slots","+24 to Strength","+80 to maximum Life","+31% to Fire Resistance"});
+        var fewer=read(new[]{"Fine Belt","Has 1 Charm Slot","+24 to Strength","+120 to maximum Life","+31% to Fire Resistance"});
+        var belts=Comparison.Match(belt,fewer,true,false,b,Rectangle.Empty);
+        Expect(belt.Matched==3 && belts.Keys.Contains("Charm slots") && belts.Delta("Charm slots")=="−2" &&
+            belts.Verdict.Kind==GearVerdict.CheckFirst && belts.Verdict.Detail.Contains("3 → 1"),"more life cannot hide lost belt slots");
+        var unseen=read(new[]{"Fine Belt","+24 to Strength","+120 to maximum Life","+31% to Fire Resistance"});
+        Expect(Comparison.Match(belt,unseen,true,false,b,Rectangle.Empty).Verdict.Detail.Contains("check spare"),
+            "missing belt slot count stays unknown");
+    }
     static void EquipmentChecks(Model model){
         const string boot=@"{ 'inventoryId':'Boots','name':'Fleet','baseType':'Bound Boots',
             'explicitMods':['20% increased Movement Speed','+63 to maximum [Life]'] }";
@@ -84,8 +155,8 @@ class Check {
         }
         return b;
     }
-    static Bitmap Pair(bool marker=true,int gap=20){return Boots(marker,gap,false);}
-    static Bitmap Boots(bool marker,int gap,bool trade,bool wornRight=false,int captionY=264,bool advanced=false){
+    internal static Bitmap Pair(bool marker=true,int gap=20){return Boots(marker,gap,false);}
+    static Bitmap Boots(bool marker,int gap,bool trade,bool wornRight=false,int captionY=264,bool advanced=false,string utility=null){
         var scene=new Bitmap(1920,1080);
         using(var g=Graphics.FromImage(scene))
         using(var f=new Font("Georgia",18,GraphicsUnit.Pixel))
@@ -111,6 +182,13 @@ class Check {
                     left?"+63 TO MAXIMUM LIFE":"+105 TO MAXIMUM LIFE",
                     left?"+38% TO FIRE RESISTANCE":"+26% TO FIRE RESISTANCE",
                     left?"+24 TO DEXTERITY":"+21 TO DEXTERITY"};
+                if(utility!=null){
+                    bool charm=utility.Contains("CHARM");
+                    lines=new[]{utility,"","",charm?"LASTS 3 SECONDS":"RECOVERS 410 "+
+                        (utility.Contains("MANA")?"MANA":"LIFE")+" OVER 3 SECONDS",
+                        "CONSUMES 10 OF 40 CHARGES ON USE",charm?"20% INCREASED DURATION":"25% INCREASED RECOVERY RATE",
+                        left?"20% INCREASED CHARGES GAINED":"30% INCREASED CHARGES GAINED","",""};
+                }
                 if(advanced)lines[6]=left?"+63 (60-69) TO MAXIMUM LIFE":"+105 (100-109) TO MAXIMUM LIFE";
                 if(trade){
                     if(left)lines[3]="EVASION RATING: 285";
@@ -1077,7 +1155,7 @@ class Check {
                 Expect(Game.Shots==7,"ignore Shift already held when activated");
                 shift(false);shift(true);shift(false);settle();
                 Expect(Game.Shots==7,"short tap cancelled before capture");
-                shift(true);Game.Pointer=new Point(1560,636);settle();settle();
+                shift(true);Game.Pointer=new Point(1590,636);settle();settle();
                 Expect(Game.Shots==7,"motion cancels pending capture without rearming");
                 var totals=Requirements.Parse(new[]{"Level 80, 100 Dex, 90 Int, 70 Str"});
                 lens.TestBuild.ConfirmedStats=totals;
@@ -1625,10 +1703,23 @@ class Check {
             var supported=read("Snakewood Shortbow",new string[0]);
             Expect(GearScore.Rate(supported,build)!=null && Comparison.Match(other,supported,true,false,
                 build,Rectangle.Empty,true,true).Checklist.SwapRequest!=null,"ordinary bow stays eligible for a linked check");
-            foreach(var mods in new[]{new[]{quality,range},new[]{quality},new[]{range},new string[0]}){
+            var complete=read("Greatbow",new[]{"Quality: +40%",quality,range});
+            Expect(GearScore.Rate(complete,build)!=null,"fit on verified Greatbow with actual quality");
+            foreach(bool detail in new[]{true,false})foreach(bool worn in new[]{true,false}){
+                var result=Comparison.Match(other,complete,!worn,worn,build,Rectangle.Empty,true,detail);
+                Expect(result.Checklist.Fit!=null && result.Verdict.Condition.Contains("50%"),
+                    "Greatbow fit retains the range cost");
+                var request=result.Checklist.SwapRequest;
+                Expect(detail?request!=null && request.Contains("Quality: 40") && request.Contains("Physical Damage") &&
+                    request.Contains("Reduced Projectile Range") && request.Contains("Maximum Quality"):request==null,
+                    "only detailed comparison sends quality, weapon values and both implicits");
+            }
+            foreach(var mods in new[]{new[]{quality,range},new[]{quality},new[]{range},new string[0],
+                new[]{"Quality: +40%",quality},new[]{"Quality: +40%",range},new[]{"Quality: +41%",quality,range},
+                new[]{"Quality: +40%",quality,range,range},new[]{"Quality: +40%",quality,range,"10% reduced Attack Speed"}}){
                 var item=read("Greatbow",mods);
                 Expect(item.Base=="Greatbow" && GearScore.Rate(item,build)==null,"no fit with either Greatbow implicit missing or unsupported");
-                foreach(string mod in mods)Expect(item.Stats.Any(s=>string.Equals(s.Text,mod,StringComparison.OrdinalIgnoreCase)),
+                foreach(string mod in mods.Where(x=>!x.StartsWith("Quality:")))Expect(item.Stats.Any(s=>string.Equals(s.Text,mod,StringComparison.OrdinalIgnoreCase)),
                     "keep the visible Greatbow implicit "+mod);
                 foreach(bool detail in new[]{false,true})foreach(bool worn in new[]{false,true}){
                     var pair=Comparison.Match(other,item,!worn,worn,build,Rectangle.Empty,true,detail);
@@ -1636,7 +1727,7 @@ class Check {
                         pair.Checklist.RightFit==null && pair.Checklist.SwapRequest==null &&
                         pair.Checklist.Simulation==null,"no Greatbow comparison score or simulation");
                     Expect(pair.Keys.Contains("Physical damage/sec"),"Greatbow damage stays visible");
-                    if(mods.Contains(range))Expect(pair.Verdict.Condition.Contains("50%"),"preserve the visible range penalty");
+                    if(mods.Contains(range) && mods.Length<=3)Expect(pair.Verdict.Condition.Contains("50%"),"preserve the visible range penalty");
                 }
             }
             foreach(var mods in new[]{new[]{quality},new string[0]}){
@@ -1716,6 +1807,7 @@ class Check {
         Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
         var m=new Model();
         var def=Build.Defaults();
+        UtilityChecks(m);
         BowIdentityChecks(m);
         PartialEquippedChecks(m);
         LossChecks.Run(m,Expect);

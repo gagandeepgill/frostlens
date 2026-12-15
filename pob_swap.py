@@ -19,10 +19,108 @@ def key(line):
     return " ".join(line.lower().split())
 
 
+QUALITY = "+20% to maximum quality"
+RANGE = "50% reduced projectile range"
+
+
+def greatbow(raw, visible):
+    """Require actual quality, damage and speed in addition to every saved roll."""
+    lines = [key(line) for line in raw.splitlines() if line.strip()]
+    seen = [key(line) for line in visible]
+    if (len(seen) < 8 or lines[:3] != ["rarity: rare", *seen[:2]] or seen[1] != "greatbow"
+            or not re.fullmatch("[a-z]+ [a-z]+", seen[0])):
+        return None
+    quality = re.fullmatch(r"quality: ([1-9]|[1-3][0-9]|40)", seen[2])
+    damage = re.fullmatch(r"physical damage: ([1-9][0-9]{0,3})[-–]([1-9][0-9]{0,3})", seen[3])
+    speed = re.fullmatch(r"attacks per second: ([0-4][.][0-9]{1,2})", seen[4])
+    if not quality or not damage or not speed:
+        return None
+    header = []
+    for index, line in enumerate(lines[3:], 3):
+        count = re.fullmatch(r"implicits: ([2-9])", line)
+        if count:
+            break
+        if not re.fullmatch(r"(item level|levelreq): [0-9]+|quality: [0-9]+|sockets: [s ]+|rune: [a-z' ]+", line):
+            return None
+        header.append(line)
+    else:
+        return None
+    if [x for x in header if x.startswith("quality:")] != [seen[2]]:
+        return None
+    mods = lines[index+1:]
+    implicit = mods[:int(count[1])]
+    if ([x for x in implicit if not x.startswith("{enchant}{rune}")] != [QUALITY, RANGE]
+            or len(mods) <= len(implicit) or mods.count(QUALITY) != 1 or mods.count(RANGE) != 1):
+        return None
+    rolls = [x.removeprefix("{enchant}{rune}") for x in mods]
+    if sorted(rolls) != sorted(seen[5:]):
+        return None
+    return dict(quality=int(quality[1]), low=int(damage[1]), high=int(damage[2]), speed=float(speed[1]))
+
+
+def verify_bow(engine, raw, visible):
+    parsed = engine.parse_item(raw)
+    item = parsed.get("item") or {}
+    if (not parsed.get("parse_ok") or not item.get("identified") or item.get("unparsed_mod_lines") != 0
+            or item.get("type") != "Bow" or key(item["base_name"]) != key(visible[1])):
+        return False
+    if key(visible[1]) != "greatbow":
+        return True
+    proof = greatbow(raw, visible)
+    if not proof or item.get("quality") != proof["quality"]:
+        return False
+    rows = engine._call("describe_item", {"item_raw": raw})
+    # PoB may substitute a different rune for a legacy rune name. Never
+    # accept that substitution just because the new modifier also parses.
+    if [key(r["line"]) for r in rows["implicit"]] != [QUALITY, RANGE]:
+        return False
+    actual = [key(row["line"]) for group in ("rune", "implicit", "explicit", "enchant")
+              for row in rows[group] if not key(row["line"]).startswith("bonded: ")]
+    return sorted(actual) == sorted(map(key, visible[5:]))
+
+
+def observed(row, visible, proof):
+    if (row.get("invalid") or key(row.get("base", "")) != key(visible[1])
+            or key(row.get("name", "")).split(",")[0] != key(visible[0])):
+        return False
+    if proof is None:
+        return row.get("reach") == 1
+    # The game and pinned engine round halfway attack rates differently.
+    return (row.get("reach") == 0.5 and not row.get("bonded")
+            and all(row.get(k) == proof[k] for k in ("quality", "low", "high"))
+            and abs(row["speed"] - proof["speed"]) <= 0.01001)
+
+
+def bow_swap(engine, slot, raw, worn_raw, worn, candidate):
+    if slot != "Weapon 1" or not all(verify_bow(engine, text, seen) for text, seen in
+                                     ((worn_raw, worn), (raw, candidate))):
+        return None
+    before = engine.get_equipment()
+    host = engine._session.host
+    host._dostring("frostBegin()", "begin range check")
+    try:
+        result = engine.evaluate_candidate(slot, raw, context="MAP")
+    finally:
+        host._dostring("return frostEnd()", "finish range check")
+        try:
+            trace = json.loads(host.lua.lua_tolstring(host.state, -1, None))
+        finally:
+            host.lua.lua_settop(host.state, 0)
+    if not result["restore"]["pass"] or engine.get_equipment() != before or trace[0] != trace[-1]:
+        engine.invalidate_build()
+        return None
+    if (not observed(trace[0], worn, greatbow(worn_raw, worn)) or
+            not any(observed(row, candidate, greatbow(raw, candidate)) for row in trace[1:-1])):
+        return None
+    return result
+
+
 def matches(raw, visible):
     lines = [key(line) for line in raw.splitlines() if line.strip()]
     seen = [key(line) for line in visible]
-    if len(seen) < 4 or seen[1] == "greatbow" or lines[:3] != ["rarity: rare", *seen[:2]]:
+    if len(seen) >= 2 and seen[1] == "greatbow":
+        return greatbow(raw, visible) is not None
+    if len(seen) < 4 or lines[:3] != ["rarity: rare", *seen[:2]]:
         return False
     mods = []
     for line in lines[3:]:
@@ -127,7 +225,14 @@ def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
              and matches(x.get("raw") or "", worn)]
     if len(slots) != 1:
         return UNVERIFIED
-    result = engine.evaluate_candidate(slots[0], raw, context="MAP")
+    range_check = "greatbow" in (key(worn[1]), key(candidate[1]))
+    if range_check:
+        worn_raw = next(text for text in items if matches(text, worn))
+        result = bow_swap(engine, slots[0], raw, worn_raw, worn, candidate)
+        if not result:
+            return UNVERIFIED
+    else:
+        result = engine.evaluate_candidate(slots[0], raw, context="MAP")
     if not result["restore"]["pass"]:
         engine.invalidate_build()
         return UNVERIFIED
@@ -145,6 +250,8 @@ def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
     c, d = ehp["current"], ehp["candidate"]
     if not all(isinstance(x, (int, float)) and math.isfinite(x) and x >= 0 for x in (a, b, c, d)) or not a or not c:
         return UNVERIFIED
+    if range_check:
+        label += " (in range)"
     return f"PoB map · {label} DPS {(b-a)/a:+.1%} · EHP {(d-c)/c:+.1%}"
 
 
@@ -153,7 +260,10 @@ def create_engine():
     os.environ["POB2_PATH"] = str(POB)
     os.environ["GIT_CEILING_DIRECTORIES"] = str(ROOT)
     from exilelens.engine import Engine
-    return Engine()
+    engine = Engine()
+    engine.start()
+    engine._session.host._dostring((ROOT / "pob_range.lua").read_text(encoding="utf-8"), "Greatbow range")
+    return engine
 
 
 CHANGED = "PoB build changed · Relink XML"

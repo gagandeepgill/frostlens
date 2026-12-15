@@ -218,7 +218,7 @@ sealed class GearPick {
     }
 
     public static GearPick Choose(Item worn,Item next,Reference a,Reference b,Build build){
-        if(build.Custom)return null;
+        if(build.Custom || Utility.Supports(a.Slot))return null;
         bool block;
         string eligibility=Requirements.Check(worn,a,b,build,out block);
         var pick=Score(worn,next,a,b,build,block);
@@ -230,6 +230,8 @@ sealed class GearPick {
         return pick;
     }
     static GearPick Score(Item worn,Item next,Reference a,Reference b,Build build,bool blocked){
+        if(a.Slot=="belts" && Change(a.Get("Charm slots"),b.Get("Charm slots"))<0)
+            return new GearPick("Check charm slots","Charm slots   "+a.Get("Charm slots")+" → "+(b.Get("Charm slots")??"check spare"));
         if(a.UnclearBonus!=null || b.UnclearBonus!=null)
             return new GearPick("Check both items","Recheck "+(a.UnclearBonus??b.UnclearBonus)+" on both quivers");
         if(a.Ambiguous || b.Ambiguous || worn.Stats.Concat(next.Stats).Any(s=>

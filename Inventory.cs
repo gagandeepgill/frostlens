@@ -79,7 +79,7 @@ sealed class Inventory {
         while(p.X>=x(col+1))col++;
         while(p.Y>=y(row+1))row++;
         var cell=Rectangle.FromLTRB(x(col),y(row),x(col+1),y(row+1));
-        if(frame==null || slot=="rings" || slot=="amulets")return cell;
+        if(frame==null || slot=="rings" || slot=="amulets" || slot=="charms")return cell;
         // Look for the contiguous green selection behind the art. Neighbouring
         // icons, partial rows and ambiguous groups must not enlarge a hold.
         var hits=new Dictionary<Point,int>();
@@ -90,7 +90,7 @@ sealed class Inventory {
             if(hits.TryGetValue(key,out n))return n;
             for(int a=1;a<=10;a++)for(int b=1;b<=10;b++){
                 var c=frame.GetPixel(x(i)+(x(i+1)-x(i))*a/11,y(j)+(y(j+1)-y(j))*b/11);
-                if(c.G>=23 && c.G<=110 && c.G>c.R+12 && c.G>c.B+10)n++;
+                if(Selected(c))n++;
             }
             return hits[key]=n;
         };
@@ -101,12 +101,7 @@ sealed class Inventory {
         while(tint(col,t-1)>=12)t--;
         while(tint(col,bottom+1)>=12)bottom++;
         int w=r-l+1,h=bottom-t+1;
-        if(w!=2 || h>4)return cell;
-        if(slot!=null){
-            int expected=slot=="bows"?4:slot=="body armours" || slot=="quivers"?3:
-                slot=="boots" || slot=="helmets" || slot=="gloves"?2:slot=="belts"?1:0;
-            if(h!=expected)return cell;
-        }
+        if(!Footprint(w,h,slot))return cell;
         int total=0;
         for(int i=l;i<=r;i++){
             if(tint(i,t-1)>=12 || tint(i,bottom+1)>=12)return cell;
@@ -116,6 +111,48 @@ sealed class Inventory {
             }
         }
         return total>=w*h*40?Rectangle.FromLTRB(x(l),y(t),x(r+1),y(bottom+1)):cell;
+    }
+    static bool Selected(Color c){return c.G>=23 && c.G<=110 && c.G>c.R+12 && c.G>c.B+10;}
+    static bool Footprint(int w,int h,string slot){
+        if(w==1){
+            if(h==1)return slot==null || slot=="rings" || slot=="amulets" || slot=="charms";
+            return h==2 && (slot==null || slot=="life flasks" || slot=="mana flasks");
+        }
+        return w==2 && h>=1 && h<=4 && (slot==null || h==Rows(slot));
+    }
+    static int Rows(string slot){
+        return slot=="bows"?4:slot=="body armours" || slot=="quivers"?3:
+            slot=="boots" || slot=="helmets" || slot=="gloves"?2:slot=="belts"?1:0;
+    }
+    // Stash tabs have different origins. Only accept an isolated rectangular
+    // highlight in the left panel. Keep its sampled edges inside the tint.
+    public static Rectangle StashArea(Bitmap frame,Point p,string slot=null){
+        double cell=47.5*frame.Height/973;
+        if(frame.Height<720 || p.X>=frame.Height*.62 || p.Y<frame.Height*.11)return Rectangle.Empty;
+        int step=Math.Max(3,(int)Math.Round(cell/10));
+        int dx=(int)(cell*2.25),dy=(int)(cell*4.25);
+        int l=frame.Width,r=-1,t=frame.Height,b=-1,hits=0;
+        for(int y=Math.Max(0,p.Y-dy);y<=Math.Min(frame.Height-1,p.Y+dy);y+=step)
+        for(int x=Math.Max(0,p.X-dx);x<=Math.Min(frame.Width-1,p.X+dx);x+=step){
+            if(!Selected(frame.GetPixel(x,y)))continue;
+            l=Math.Min(l,x);r=Math.Max(r,x);t=Math.Min(t,y);b=Math.Max(b,y);hits++;
+        }
+        var area=Rectangle.FromLTRB(l,t,r+1,b+1);
+        if(!area.Contains(p) || r>=frame.Height*.62 || t<frame.Height*.11)return Rectangle.Empty;
+        double w=(r-l+step)/cell,h=(b-t+step)/cell;
+        int cols=(int)Math.Round(w),rows=(int)Math.Round(h);
+        if(Math.Abs(w-cols)>.18 || Math.Abs(h-rows)>.18 || rows<1 || rows>4 ||
+            !Footprint(cols,rows,slot) || hits*step*step<.4*cols*rows*cell*cell)return Rectangle.Empty;
+        // Reject L-shaped groups or gaps between separate items.
+        for(int i=0;i<cols;i++)for(int j=0;j<rows;j++){
+            int count=0;
+            for(int x=1;x<=5;x++)for(int y=1;y<=5;y++){
+                var c=frame.GetPixel(l+area.Width*(6*i+x)/(6*cols),t+area.Height*(6*j+y)/(6*rows));
+                if(Selected(c))count++;
+            }
+            if(count<4)return Rectangle.Empty;
+        }
+        return area;
     }
     static bool CloseButton(Bitmap frame){
         if(frame.Height<720 || frame.Width<frame.Height*.62)return false;

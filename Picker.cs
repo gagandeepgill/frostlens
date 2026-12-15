@@ -155,7 +155,8 @@ class Picker:Form {
             remember.Text="Use as my "+slot;
             forget.Visible=saved!=null || pending!=null || b.NeedsCheck(i.Slot);
             forget.Text=pending!=null || clearing?"Undo":"Clear";
-            reference.Text=!comparable?"Choose an Ice Shot gear slot for comparisons.":
+            reference.Text=Utility.Supports(i.Slot)?"Compare matching flasks or charms with Shift. These items aren't saved.":
+                !comparable?"Choose an Ice Shot gear slot for comparisons.":
                 clearing?"Apply to clear the saved "+slot+" for this build.":
                 pending!=null?"Apply to remember "+pending.Name+" for this session. "+pending.Summary:
                 b.NeedsCheck(i.Slot)?"Recheck this "+slot+" with Alt or import your current gear.":
