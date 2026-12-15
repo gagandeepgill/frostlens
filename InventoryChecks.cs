@@ -217,15 +217,16 @@ static class InventoryChecks {
             Thread.Sleep(260);lens.TestTick();
             expect(Game.Shots==5 && lens.Reading,"inventory OCR started");
             lens.TestTracking(false);settle();
-            expect(!lens.Showing && !profile.NeedsCheck("body armours") && profile.Saved("body armours")==chest,
-                "disabling tracking discards late results and restores original gear");
+            expect(!lens.Showing && profile.NeedsCheck("body armours") && profile.Saved("body armours")==null && profile.Saved("boots")==boots,
+                "disabling tracking discards late results and restores only unchanged gear");
             key(false);key(true);key(false);settle();
             expect(Game.Shots==5,"I respects disabled gear tracking");
             lens.TestTracking(true);profile.Custom=true;key(false);key(true);key(false);settle();
             expect(Game.Shots==5,"custom keyword profiles skip gear reads");
             profile.Custom=false;
             key(false);key(true);key(false);settle();
-            expect(lens.Showing && Game.Shots==6,"new tap after tracking resumes");
+            expect(lens.Showing && Game.Shots==6 && lens.TestSummary.Saved==1 && profile.NeedsCheck("body armours"),
+                "a new baseline cannot validate the changed imported chest");
             Game.Pointer=new Point(2138,394);Game.AltDown=true;lens.TestTick();
             expect(!lens.Showing && lens.TestSummary==null,"Alt immediately dismisses the inventory summary");
             settle();

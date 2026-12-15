@@ -193,14 +193,15 @@ sealed class InventorySummary {
     public InventorySummary(int count,Build build){
         Checked=count;Saved=build.SavedCount;
         var pending=build.Inventory.Pending.OrderBy(k=>k).Select(Inventory.Label).ToArray();
-        warning=pending.Length>0 || count<10;
+        warning=pending.Length>0 || count<10 || build.DifferentImport;
         if(pending.Length>0){
-            Detail="Recheck  ·  "+string.Join(", ",pending.Take(3));
-            if(pending.Length>3)Detail+=" +"+(pending.Length-3);
+            int shown=build.DifferentImport?1:3;
+            Detail=(build.DifferentImport?"Different import  ·  Recheck ":"Recheck  ·  ")+string.Join(", ",pending.Take(shown));
+            if(pending.Length>shown)Detail+=" +"+(pending.Length-shown);
         }else if(count==0)Detail="Equipment area obscured";
         else if(count<10)Detail="Some slots were hidden";
         else if(Saved==0)Detail="Import PoB gear to load item stats";
-        else Detail="Using saved rolls for this build";
+        else Detail=build.Source==null?"Using saved rolls for this build":build.LoadoutLabel;
     }
     public Rectangle Place(Rectangle game){
         var panel=Inventory.Crop(game);

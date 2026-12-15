@@ -11,7 +11,7 @@ class Picker:Form {
     readonly TextBox name=new TextBox(),want=new TextBox(),avoid=new TextBox(),gear=new TextBox();
     readonly Label info=new Label(), goals=new Label(), advice=new Label(),descriptor=new Label();
     readonly Button apply=new Button(),remember=new Button(),forget=new Button();
-    readonly Label reference=new Label();
+    readonly Label reference=new Label(),source=new Label();
     readonly Color brass=PanelView.Gold;
     Reference pending;
     bool clearing;
@@ -62,6 +62,8 @@ class Picker:Form {
         BackColor=Color.FromArgb(17,18,18);ForeColor=ink;
         ClientSize=new Size(902,614);
         Caption("F R O S T L E N S      /      G E A R   G U I D E",24,14,12,brass);
+        source.AutoEllipsis=true;source.UseMnemonic=false;source.ForeColor=ice;
+        Add(source,375,11,501,26);
         Caption("Your build",24,39,25,ink);
         Caption("Inspect an item",375,39,25,ink);
         list.Items.AddRange(profiles.All.ToArray());list.Items.Add("+  New custom build");
@@ -119,6 +121,8 @@ class Picker:Form {
         avoid.Text=edit&&b!=null?b.Avoid:"";gear.Text=edit&&b!=null?b.Gear:"";
         ResetReference();
         info.Text=b==null?"Enter the stats you want. Low priority wins ties.":Guide.Stage(b);
+        source.Text=b==null || b.Source==null?"":(b.DifferentImport?"Recheck gear   /   ":"Imported   /   ")+b.Source;
+        source.ForeColor=b!=null && b.DifferentImport?brass:ice;
         apply.Text=edit?"Save and use build":"Use this build";
         loading=false;RefreshCard();
     }
@@ -154,7 +158,7 @@ class Picker:Form {
             reference.Text=!comparable?"Choose an Ice Shot gear slot for comparisons.":
                 clearing?"Apply to clear the saved "+slot+" for this build.":
                 pending!=null?"Apply to remember "+pending.Name+" for this session. "+pending.Summary:
-                b.NeedsCheck(i.Slot)?"Icon changed. Hold Alt over the equipped "+slot+" to refresh.":
+                b.NeedsCheck(i.Slot)?"Recheck this "+slot+" with Alt or import your current gear.":
                 saved!=null?(b.SeenOnAlt(i.Slot)?"Seen on Alt   ·   ":b.IsTracked(i.Slot)?"Seen on Shift   ·   ":"This session   ·   ")+saved.Name+Environment.NewLine+saved.Summary:
                 value!=null?"Use this "+slot+" as your reference? Check the numbers before saving.":
                 index<0?"No clear values for this "+slot+". Check the item in game.":

@@ -43,9 +43,13 @@ sealed class Equipment {
     };
     const int Limit=4*1024*1024;
     readonly Dictionary<string,Reference> found=new Dictionary<string,Reference>();
-    readonly string character;
-    Equipment(Character c){
+    readonly string character,source;
+    readonly int weaponSet;
+    Equipment(Character c,int set){
+        weaponSet=set;
         character=c.name+(string.IsNullOrWhiteSpace(c.league)?"":"   /   "+c.league);
+        // Display rejects control characters, so a tab cannot occur inside a field.
+        source=string.Join("\t","Set "+set,c.name,c.league,c.realm);
     }
     public int Count {get{return found.Count;}}
     // Linked keywords arrive as [Life] or [Evasion|Evasion Rating].
@@ -55,7 +59,8 @@ sealed class Equipment {
     static string Display(string name){
         return new string((name??"").Where(c=>!char.IsControl(c) && char.GetUnicodeCategory(c)!=System.Globalization.UnicodeCategory.Format).Take(55).ToArray()).Trim();
     }
-    public static Equipment Read(Stream file,Model model){
+    public static Equipment Read(Stream file,Model model,int weaponSet=1){
+        if(weaponSet!=1 && weaponSet!=2)throw new ArgumentOutOfRangeException("weaponSet");
         if(file.Length<2 || file.Length>Limit)throw new InvalidDataException();
         var quotas=new XmlDictionaryReaderQuotas{MaxDepth=40,MaxArrayLength=Limit,MaxStringContentLength=Limit};
         Response response;
@@ -67,13 +72,19 @@ sealed class Equipment {
         if(c==null || !c.Poe2 || c.equipment==null || c.equipment.Length>256 ||
             Display(c.name)=="" || c.name!=Display(c.name) || (c.league!=null && c.league!=Display(c.league)))
             throw new InvalidDataException();
-        var result=new Equipment(c);
+        var result=new Equipment(c,weaponSet);
         var seen=new HashSet<string>();
         foreach(var g in c.equipment){
             string slot;
             if(g==null || string.IsNullOrEmpty(g.inventoryId))throw new InvalidDataException();
-            if(!slots.TryGetValue(g.inventoryId,out slot))continue;
-            if(!seen.Add(g.inventoryId))throw new InvalidDataException();
+            string id=g.inventoryId;
+            if(weaponSet==2){
+                if(id=="Weapon" || id=="Offhand")continue;
+                if(id=="Weapon2")id="Weapon";
+                if(id=="Offhand2")id="Offhand";
+            }
+            if(!slots.TryGetValue(id,out slot))continue;
+            if(!seen.Add(id))throw new InvalidDataException();
             var basis=Display(Plain(g.baseType??g.typeLine));
             if(g.identified==false || !model.KnownBase(basis,slot))continue;
             var name=Display(g.name);
@@ -88,13 +99,18 @@ sealed class Equipment {
                 }
             }
             var r=Reference.Read(item);
-            if(r!=null)result.found.Add(g.inventoryId,r);
+            if(r!=null)result.found.Add(id,r);
         }
         if(result.Count==0)throw new InvalidDataException();
         return result;
     }
     public string Preview(Build build){
-        var lines=new List<string>{character,"",Count+" of 10 positions matched for "+build.Name+" (weapon set 1).",""};
+        var lines=new List<string>{character,"",Count+" of 10 positions matched for "+build.Name+" (weapon set "+weaponSet+").",""};
+        if(build.LastImportKey!=source){
+            if(build.LastImportKey!=null)lines.Add("Previous import   /   "+Build.ImportLabel(build.LastImportKey));
+            lines.Add("Other presets keep their own imports for review. Automatic readings will clear and saved slots will need confirmation.");
+            lines.Add("");
+        }
         foreach(var pair in slots){
             var label=pair.Key=="Ring"?"Ring 1":pair.Key=="Ring2"?"Ring 2":Reference.Label(pair.Value);
             Reference r;
@@ -106,5 +122,6 @@ sealed class Equipment {
         if(build.Custom)throw new InvalidOperationException();
         build.ReplaceGear(found.Values.Where(r=>r.Slot!="rings"),
             found.ContainsKey("Ring")?found["Ring"]:null,found.ContainsKey("Ring2")?found["Ring2"]:null);
+        build.SetImport(source);
     }
 }

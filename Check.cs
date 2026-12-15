@@ -471,7 +471,10 @@ class Check {
         Expect(snapshot.Saved("body armours").Get("Evasion")=="279" && presets[0].Saved("body armours")==null,"isolated in-flight snapshot and independent builds");
         swap.TrackEquipped(build);
         build.ClearTracked();
-        Expect(build.Saved("body armours")==manual,"disable restores original reference");
+        Expect(build.Saved("body armours")==null && build.NeedsCheck("body armours"),"a different tracked chest leaves the old manual chest stale");
+        Expect(pair(plain,chest).TrackEquipped(build),"reconfirm the original chest");
+        build.ClearTracked();
+        Expect(build.Saved("body armours")==manual,"disable restores a confirmed unchanged reference");
         swap.TrackEquipped(build);build.Remember(manual);
         Expect(build.Saved("body armours")==manual && !build.IsTracked("body armours"),"explicit save overrides tracked gear");
         swap.TrackEquipped(build);build.Forget("body armours");
@@ -1421,6 +1424,7 @@ class Check {
         var def=Build.Defaults();
         PartialEquippedChecks(m);
         LossChecks.Run(m,Expect);
+        IdentityChecks.Run(m,Expect);
         StatGuideChecks(m);
         string folder=background && args.Length==2?args[1]:null;
         using(var sample=Sample()){
