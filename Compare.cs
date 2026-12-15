@@ -121,12 +121,12 @@ sealed class Comparison {
         tracked=caption!=null && build.Track(caption);
         return tracked;
     }
-    Comparison(Reference a,Reference b,int side,string[] keys,Rectangle cards,ShiftChecklist checklist,bool fromAlt,bool altEnabled,bool leftConfirmed,Reference marked,bool incomplete){
+    Comparison(Reference a,Reference b,int side,string[] keys,Rectangle cards,ShiftChecklist checklist,bool fromAlt,bool altEnabled,bool leftConfirmed,Reference marked,bool incomplete,string altProblem=null){
         caption=marked;
         altMatch=fromAlt;LeftConfirmed=leftConfirmed;
         left=a;right=b;equipped=side;Keys=keys;Cards=cards;Checklist=checklist;
         if(incomplete || checklist.Pick!=null || (side==0 && checklist.Total>0))
-            Verdict=new VerdictBanner(checklist.Pick,side,a.Slot,altEnabled,incomplete,a,b);
+            Verdict=new VerdictBanner(checklist.Pick,side,a.Slot,altEnabled,incomplete,a,b,altProblem);
     }
     public static Comparison Match(Item a,Item b,bool wornLeft,bool wornRight,Build build,Rectangle cards,bool allowAlt=true,bool detailed=false,bool confirmLeft=false){
         if(a==null || b==null || a.Slot!=b.Slot || wornLeft&&wornRight)return null;
@@ -150,11 +150,23 @@ sealed class Comparison {
         var marked=wornLeft?l:wornRight?r:null;
         bool incomplete=side!=0 && !fromAlt && build.IncompleteCaption(side<0?l:r);
         // Missing OCR rows cannot establish a missing target on either side.
-        if(incomplete)return new Comparison(l,r,0,new string[0],cards,new ShiftChecklist(),false,allowAlt,false,marked,true);
+        string problem=null;
+        if(allowAlt && !build.Custom && a.Slot!="rings" && (side==0 || incomplete)){
+            if(build.Inventory.FailedAlt.Contains(a.Slot))problem="Alt couldn't read all the worn item's stats.";
+            else if(build.NeedsCheck(a.Slot))problem="Your equipped item may have changed.";
+            else if(build.SeenOnAlt(a.Slot)){
+                var seen=build.Saved(a.Slot);
+                problem=seen==null || !seen.CanIdentify?"Alt needs a clear name and two stats.":
+                    l.Name==r.Name?"Both items have the same name.":
+                    l.Ambiguous || r.Ambiguous?"Some rolls overlap on these items.":
+                    "Shift could not match your saved "+Reference.Label(a.Slot)+".";
+            }
+        }
+        if(incomplete)return new Comparison(l,r,0,new string[0],cards,new ShiftChecklist(),false,allowAlt,false,marked,true,problem);
         var keys=l.Shared(r,build).ToArray();
         var checklist=new ShiftChecklist(a,b,l,r,side,build,detailed);
         if(keys.Length==0 && checklist.Total==0)return null;
-        return new Comparison(l,r,side,keys,cards,checklist,fromAlt,allowAlt && !build.Custom,manual,marked,false);
+        return new Comparison(l,r,side,keys,cards,checklist,fromAlt,allowAlt && !build.Custom,manual,marked,false,problem);
     }
 
     internal static bool Restriction(Fragment line,Item item){
@@ -457,7 +469,7 @@ sealed class VerdictBanner {
             (Eligibility==null?0:1)+(Condition==null?0:1)+(Requirement==null?0:1);
         return 55+extra*Row;
     }}
-    public VerdictBanner(GearPick pick,int equipped,string slot,bool altEnabled,bool incomplete,Reference leftItem,Reference rightItem){
+    public VerdictBanner(GearPick pick,int equipped,string slot,bool altEnabled,bool incomplete,Reference leftItem,Reference rightItem,string altProblem=null){
         wornSide=equipped;
         Eligibility=pick==null?null:pick.Eligibility;
         Kind=pick==null?GearVerdict.CheckFirst:pick.Verdict;
@@ -471,9 +483,12 @@ sealed class VerdictBanner {
             if(slot=="rings"){
                 Detail="Match the ring name to the one you wear.";
                 Next="Check both ring slots before swapping.";
+            }else if(altProblem!=null){
+                Detail=altProblem;
+                Next="Keep yours. Check both names and rolls.";
             }else if(altEnabled){
-                Detail="1. Hold Alt on the "+name+" you wear, then release Alt.";
-                Next="2. Hold Shift on the spare "+name+" in your bag or stash.";
+                Detail="Hold Alt on worn "+name+", release at ‘Worn item found’.";
+                Next="Hold Shift on the spare "+name+" in your bag or stash.";
             }else{
                 Detail="Check the "+name+" names against what you wear.";
                 Next="The two tooltips can switch sides.";

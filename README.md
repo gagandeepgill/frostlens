@@ -38,7 +38,7 @@ A green bow recommendation can include a gold Dexterity warning. This requires b
 
 For bows, read the side first. **Equip the right bow** means the right tooltip is the recommendation. The gain and costs describe that bow compared with the other one. **Keep the left bow for now** in amber means stay with your current bow until the trade or missing information is clear. If FrostLens cannot identify the equipped side, it gives no direction.
 
-For Ice Shot, a bow can win despite up to 50% reduced projectile range and a loss of up to 50 points of accuracy rating. Shorter range means you may need to stand closer. The recommendation requires at least 10% more displayed bow DPS or a projectile skill level gain without lower DPS. Bow DPS here adds the displayed physical and elemental rates. A loss in either damage type, an extra arrow, a projectile level or another build priority still blocks the swap. These are FrostLens rules of thumb. Your hit chance and total character damage aren't available from the two cards.
+For Ice Shot, a bow can win despite up to 50% reduced projectile range and a loss of up to 50 points of accuracy rating. Shorter range means you may need to stand closer. The recommendation requires at least 10% more displayed bow DPS or a projectile skill level gain without lower DPS. Bow DPS here adds the displayed physical and elemental rates. A loss in either damage type, an extra arrow, a projectile level or another build priority still blocks the swap. When only the spare shows elemental DPS, KEEP can still appear if the worn bow’s physical DPS alone beats the spare’s combined damage by at least 10%, it has more arrows and projectile skill levels, and the other checks pass. This rule can’t recommend equipping a different bow. These are FrostLens rules of thumb. Your hit chance and total character damage aren't available from the two cards.
 
 A faster quiver can cost you Accuracy or projectile skill levels. The banner shows those losses even when both items meet the same number of targets. If a number is unreadable, check the original item. A missing line in the image can still look like a missing stat.
 
@@ -56,6 +56,10 @@ A trade-off means you gain one priority and lose another. More targets can still
 
 1. Release Shift. In the equipment slots above your backpack, hover the item you wear and hold **Alt**. Look for **Worn item found** in the checklist.
 2. Release Alt. Move to the spare in your backpack or stash and hold **Shift**. **Worn · Alt match** identifies the equipped column. Repeat after a swap.
+
+If Shift has already seen an Alt inspection but cannot match the item, it explains the problem. Check the two names and rolls before swapping. An unchanged Equipped caption preserves an earlier Alt match. A changed item needs a new inspection.
+
+For named bows, advanced Alt can show two separate flat Accuracy bonuses where Shift shows one total. FrostLens matches +74 and +57 to +131 when both rows are distinct, aligned and on an exact bow base. Equal repeats, overlapping lines, percentages mixed with flat rolls and partial matches cannot confirm the item. Check.BowIdentityChecks covers both column orders and both comparison modes.
 
 This needs both Alt and equipped tracking. A saved match is session-only. When a quiver covers the Inventory title, Alt can check the dim title and retry unclear advanced rolls from the same image. A repeated physical damage roll on the spare can leave the total uncertain even after the worn quiver matches. **KEEP FOR NOW** means the swap is unproven. **CHECK REQUIREMENTS** means the spare may need a higher level or more attributes. On a trade-off, green **Gain** and red **Lose** show what would change if you swapped. A gain line shows up to two increases in readable shared stats. It is not a total damage estimate.
 

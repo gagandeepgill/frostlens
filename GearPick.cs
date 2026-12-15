@@ -243,6 +243,23 @@ sealed class GearPick {
             Change(a.Get("Projectile levels"),b.Get("Projectile levels"))<0))
             return new GearPick("Check quiver losses",cost);
         var active=Compare(worn,next,a,b);
+        if(a.Slot=="bows" && active.Unknown=="Elemental damage/sec" &&
+            !BadDamage(worn,a) && !BadDamage(next,b)){
+            // A lower bound can justify keeping a bow, never recommending
+            // a swap. Compare worn physical alone to BOTH spare damage lines.
+            if(active.Better==null &&
+                !UnclearBow(worn,a) && !UnclearBow(next,b) &&
+                a.Get("Elemental damage/sec")==null && b.Get("Elemental damage/sec")!=null &&
+                b.Get("Physical damage/sec")!=null && Roll(a,"Physical damage/sec")>=1.10m*BowDps(b) &&
+                Arrows(worn)>Arrows(next) && Roll(a,"Projectile levels")>Roll(b,"Projectile levels")){
+                var check=BowCost(worn,next,a,b,false);
+                if(check==null || check.Verdict==GearVerdict.Keep)
+                    return new GearPick("Keep equipped","Higher bow DPS and an extra arrow",GearVerdict.Keep,
+                        drawback:check==null?null:check.Drawback);
+                return check;
+            }
+            return new GearPick("No clear pick","Only one bow shows elemental damage");
+        }
         if(active.Unknown!=null)return new GearPick("No clear pick","Compare "+active.Unknown+" on both items");
         var penalties=next.Stats.Where(s=>Targets.Penalty(s.Text)).ToArray();
         bool penalty=penalties.Length>0;

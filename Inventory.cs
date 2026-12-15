@@ -21,6 +21,8 @@ sealed class Inventory {
     // baseline, never an unconfirmed sample from another gesture.
     readonly Dictionary<string,Icon> observed=new Dictionary<string,Icon>();
     public readonly HashSet<string> Pending=new HashSet<string>();
+    // Message state only. An unsuccessful Alt read cannot identify a side.
+    public readonly HashSet<string> FailedAlt=new HashSet<string>();
     public readonly HashSet<string> Inspected=new HashSet<string>();
     public static string Label(string key){
         return key=="rings2"?"Ring 2":key=="rings"?"Ring 1":Reference.Label(key);
@@ -35,15 +37,18 @@ sealed class Inventory {
         foreach(var pair in icons)next.icons.Add(pair.Key,pair.Value);
         next.Pending.UnionWith(Pending);
         next.Inspected.UnionWith(Inspected);
+        next.FailedAlt.UnionWith(FailedAlt);
         return next;
     }
     public void Reset(string key){
         Pending.Remove(key);
         Inspected.Remove(key);
+        FailedAlt.Remove(key);
         icons.Remove(key);
         observed.Remove(key);
     }
     public void Confirm(string key,bool replacement=false){
+        FailedAlt.Remove(key);
         bool pending=Pending.Remove(key);
         Icon current;
         if(observed.TryGetValue(key,out current))icons[key]=current;
