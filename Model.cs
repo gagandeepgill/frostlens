@@ -292,6 +292,8 @@ class Model {
     }
     static string Clean(string s){
         s=s.Trim(' ','|','—','_','•',':').Replace("％","%").Replace("’","'").Replace("°/o","%").Replace("°/O","%");
+        // Windows OCR can add a stray quote after a row's last word ("DEXTERITY'").
+        s=Regex.Replace(s,@"(?<=[A-Za-z])[""'`]+$","");
         s=Regex.Replace(s,@"(?i)^(a[h]|at)t?acks per second","attacks per second");
         s=Regex.Replace(s,@"(?<=\d)\s+(?=%)|(?<=\+)\s+(?=\d)","");
         s=Regex.Replace(s,@"(?i)\bma[xk][il1]mu[mn]\b","maximum");
@@ -300,6 +302,8 @@ class Model {
         s=Regex.Replace(s,@"(?i)\bres[i1l]stance","resistance");
         // Windows OCR reads a serif "TT" as "IT", sometimes with a stray quote ("AITACKS", "A\"ITACKS").
         s=Regex.Replace(s,@"(?i)\ba[""']?(?:[il1]t|t[il1])acks\b","attacks");
+        // ... and its "A" as "X" ("Damage to Xitacks").
+        s=Regex.Replace(s,@"(?i)\bdamage to x[""']?(?:[il1]t|t[il1])acks\b","damage to attacks");
         s=Regex.Replace(s,@"(?i)^(\d+)[,–-](\d+) (life regeneration|mana regeneration|attacks per second)", "$1.$2 $3");
         return Regex.Replace(s,@"\s+"," ");
     }

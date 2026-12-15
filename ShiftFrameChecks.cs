@@ -269,6 +269,14 @@ static class ShiftFrameChecks {
         var lost=read(new[]{"BRAMBLE TIP","BROADHEAD QUIVER","QUIVER","REQUIRES: LEVEL 12","ADDS 2 TO 3 PHYSICAL DAMAGE TO ATTACKS",
             "ADDS 8 TO 11 FIRE DAMAGE TO ATTACKS","INCREASED CRITICAL HIT CHANCE FOR ATTACKS"});
         expect(lost!=null && lost.State=="Check reading","a dropped leading percent asks for a re-read");
+        // Seen on CI's real OCR of drawn stash cards: a stray quote after the last
+        // word, and "Xitacks". Either one kept a saved item from matching its card.
+        var slips=read(new[]{"BRAMBLE TIP","BROADHEAD QUIVER","QUIVER","REQUIRES: LEVEL 58","ADDS 1 TO 3 PHYSICAL DAMAGE TO ATTACKS",
+            "ADDS 2 TO 5 PHYSICAL DAMAGE TO XITACKS","+38% TO FIRE RESISTANCE","+24 TO DEXTERITY'"});
+        expect(slips!=null && slips.Stats.Count(t=>t.Text.EndsWith("Physical Damage to attacks",StringComparison.OrdinalIgnoreCase))==2,
+            "OCR \"XITACKS\" reads as attacks");
+        expect(slips!=null && slips.Stats.Any(t=>t.Text=="+24 to Dexterity" || t.Text.Equals("+24 TO DEXTERITY",StringComparison.OrdinalIgnoreCase)),
+            "a stray quote after the last word is dropped");
     }
     public static void Run(Model model,Action<bool,string> expect){
         OcrSlips(model,expect);

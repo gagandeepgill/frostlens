@@ -248,7 +248,7 @@ static class ReplayChecks {
         // Say why an Alt read did not save: the card's own save line.
         if(a.Read=="yes" && lens.TestItem.SaveTitle!=null)a.Status="Alt "+lens.TestItem.Slot+": "+lens.TestItem.SaveTitle+", "+lens.TestItem.SaveDetail;
         // The rows an Alt save came from, so a later Shift mismatch can be compared.
-        if(s.Gesture=="Alt" && a.Read=="yes")a.Status+=" | "+lens.TestItem.Name+" ["+string.Join(", ",lens.TestItem.Stats.Select(t=>t.Text))+"]";
+        if(s.Gesture=="Alt" && a.Read=="yes")a.Status+=" | "+lens.TestItem.Name+" / "+lens.TestItem.Base+" {"+string.Join(", ",lens.TestItem.Properties)+"} ["+string.Join(", ",lens.TestItem.Stats.Select(t=>t.Text))+"]";
         if(s.Gesture=="Shift"||s.Gesture=="Detail"){
             // A slide counts only a comparison built after it; the panel is whatever is still on screen.
             a.Read=cmp!=null && !ReferenceEquals(cmp,shown)?"yes":"no";

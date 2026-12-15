@@ -319,7 +319,8 @@ static class ReplayCards {
         int gloves=Slot("gloves");
         var edges=new[]{
             new{Name="bag-col10",At=new Point(2520,930),Spare=1890,Worn=1270,Side="left"},
-            new{Name="stash-col1",At=new Point(40,760),Spare=60,Worn=680,Side="right"}};
+            // At 1080 the drawing is right-anchored: design x 140 is about 10 px from the left edge.
+            new{Name="stash-col1",At=new Point(140,760),Spare=160,Worn=780,Side="right"}};
         foreach(var e in edges){
             var at=P(e.At.X,e.At.Y);string frame=tag+"-edge-"+e.Name+".png";
             using(var s=new Scene(false)){
