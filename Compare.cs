@@ -741,8 +741,12 @@ static class ShiftHint {
             new Rectangle(near.Right+gap,near.Top,size.Width,size.Height),
             new Rectangle(near.Left+(near.Width-size.Width)/2,near.Top-gap-size.Height,size.Width,size.Height),
             new Rectangle(near.Left+(near.Width-size.Width)/2,near.Bottom+gap,size.Width,size.Height)};
-        foreach(var box in spots)
+        foreach(var spot in spots){
+            // Slide along the screen edge rather than give up in a corner.
+            var box=new Rectangle(Math.Max(game.Left,Math.Min(spot.X,game.Right-size.Width)),
+                Math.Max(game.Top,Math.Min(spot.Y,game.Bottom-size.Height)),size.Width,size.Height);
             if(game.Contains(box) && !Rectangle.Inflate(box,gap,gap).Contains(mouse) && !box.IntersectsWith(near))return box;
+        }
         return Rectangle.Empty;
     }
 }

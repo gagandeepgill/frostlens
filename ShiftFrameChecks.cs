@@ -130,6 +130,9 @@ static class ShiftFrameChecks {
                 expect(!spot.IsEmpty && !spot.IntersectsWith(l.Spare.Bounds) && !spot.Contains(l.Pointer),"one-card hint beside the card "+l.Name+" "+spot);
             }
         }
+        // Taller text, as Windows measures Cambria, must still fit the corner.
+        var tall=ShiftHint.Place(new Rectangle(0,0,W,H),Rectangle.Inflate(new Rectangle(2540,1350,1,1),27,27),new Point(2540,1350),new Size(470,60));
+        expect(!tall.IsEmpty && new Rectangle(0,0,W,H).Contains(tall) && !tall.Contains(2540,1350),"tall held hint fits the corner "+tall);
         var held=ShiftHint.Place(new Rectangle(0,0,W,H),Rectangle.Inflate(new Rectangle(2540,1350,1,1),27,27),new Point(2540,1350),ShiftHint.Measure(ShiftHint.Held,H));
         expect(!held.IsEmpty && new Rectangle(0,0,W,H).Contains(held) && !held.Contains(2540,1350),"held hint stays on screen in a corner "+held);
     }
