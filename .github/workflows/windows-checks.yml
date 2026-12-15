@@ -177,14 +177,27 @@ jobs:
           bash build.sh
           bash build.sh test
 
+      # The runner's Git Bash has no unzip. setup-pob.sh calls
+      # "unzip -q <zip> -d <folder>", so give it that one form through
+      # Windows tar, after its own SHA-256 check has passed.
+      - name: Provide unzip for setup-pob.sh
+        run: |
+          if ! command -v unzip >/dev/null; then
+            mkdir -p "$RUNNER_TEMP/shim"
+            printf '%s\n' '#!/usr/bin/env bash' 'set -eu' '[[ $# -eq 4 && $1 == -q && $3 == -d ]] || { echo "unzip shim: unsupported arguments" >&2; exit 2; }' '/c/Windows/System32/tar.exe -xf "$2" -C "$4"' > "$RUNNER_TEMP/shim/unzip"
+            chmod +x "$RUNNER_TEMP/shim/unzip"
+            cygpath -w "$RUNNER_TEMP/shim" >> "$GITHUB_PATH"
+          fi
+
       - name: Fetch the pinned engines
+        id: engines
         run: bash setup-pob.sh
 
       - name: Check.exe gear-lab integration
         run: ./bin/Check.exe gear-lab integration 2>&1 | tee integration.out
 
       - name: tests/greatbow.py
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.engines.outcome == 'success' }}
         run: python -I -B tests/greatbow.py 2>&1 | tee greatbow.out
 
       - name: Summary
