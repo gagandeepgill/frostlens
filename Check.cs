@@ -1746,6 +1746,8 @@ class Check {
         if(args.Length>0 && args[0]=="gear-store"){
             GearStoreChecks.Run(new Model(),Expect);
             PartialGearChecks.Run(new Model(),Expect);
+            SplitRollChecks.Run(new Model(),Expect);
+            WornRetryChecks.Run(new Model(),Expect);
             Console.WriteLine(checks+" gear storage checks passed");
             return;
         }
@@ -2090,6 +2092,9 @@ class Check {
         TrackingChecks(m);
         GearStoreChecks.Run(m,Expect);
         PartialGearChecks.Run(m,Expect);
+        SplitRollChecks.Run(m,Expect);
+        WornRetryChecks.Run(m,Expect);
+        CenteredSlotChecks.Run(Expect);
         InventoryChecks.Run(m,Expect);
         AltSlotChecks.Run(Expect);
         AdvancedChecks(m);

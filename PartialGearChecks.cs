@@ -41,6 +41,16 @@ static class PartialGearChecks {
         storage=new Profiles(path);build=storage.Selected;
         expect(!storage.GearError && build.SavedCount==5 && !build.Saved("boots").Partial &&
             build.Saved("helmets").Partial && !build.Saved("helmets").CanIdentify,"mixed encrypted file restores");
+        expect(build.CompleteCount==1 && build.PartialCount==4 && build.SaveProgress=="1/10 complete   ·   4 partial",
+            "a partial slot is never counted as fully saved");
+        expect(build.Saved("helmets").RecheckReason(helm).Contains("Life") &&
+            build.Saved("body armours").RecheckReason(chest).Contains("Lightning resist"),"name the specific roll that needs a recheck");
+        var waiting=build.Snapshot();
+        waiting.Inventory.Pending.Add("helmets");
+        expect(waiting.PartialCount==3 && waiting.CompleteCount==1,"pending partial counts once as pending");
+        string longStatus=new string('a',49)+char.ConvertFromUtf32(0x1F600)+new string('b',25);
+        expect(Lens.TrayText("Ready")=="FrostLens • Ready" && Lens.TrayText(longStatus).Length<=63 &&
+            !char.IsHighSurrogate(Lens.TrayText(longStatus).Reverse().Skip(1).First()),"tray text stays inside the WinForms limit");
         var clean=item(new[]{"Storm Crown","Leatherbound Hood","Evasion Rating: 456","+135 to maximum Life"});
         var spare=item(new[]{"Spare Crown","Leatherbound Hood","Evasion Rating: 476","+170 to maximum Life"});
         var unknown=Comparison.Match(clean,spare,false,false,build,Rectangle.Empty);

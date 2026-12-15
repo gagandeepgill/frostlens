@@ -15,7 +15,7 @@ sealed partial class Inventory {
         {"gloves",new Rectangle(137,318,88,87)},{"boots",new Rectangle(373,318,87,87)},
         {"rings",new Rectangle(185,258,40,40)},{"rings2",new Rectangle(373,258,40,40)}
     };
-    struct Icon { public ulong Shape,Dim; }
+    struct Icon { public ulong Shape,Dim; public double Mean; }
     readonly Dictionary<string,Icon> icons=new Dictionary<string,Icon>();
     // The last observation belongs to this scan only. Snapshots inherit the
     // baseline, never an unconfirmed sample from another gesture.
@@ -227,7 +227,7 @@ sealed partial class Inventory {
 
     // Coarse luminance only. A highlight can tint a slot without changing its
     // shape. A different shape can invalidate a reference, never supply stats.
-    static Icon Fingerprint(Bitmap frame,Rectangle rect){
+    static Icon Fingerprint(Bitmap frame,Rectangle rect,double? referenceMean=null){
         var light=new int[64];
         for(int i=0;i<64;i++){
             int x=rect.X+(2*(i%8)+1)*rect.Width/16,y=rect.Y+(2*(i/8)+1)*rect.Height/16;
@@ -236,8 +236,8 @@ sealed partial class Inventory {
                 light[i]+=c.R+c.G+c.B;
             }
         }
-        double mean=light.Average();
-        var result=new Icon();
+        double mean=referenceMean??light.Average();
+        var result=new Icon{Mean=mean};
         for(int i=0;i<64;i++){
             if(light[i]>mean+6*27)result.Shape|=1UL<<i;
             if(light[i]>mean+4*27)result.Dim|=1UL<<i;
@@ -269,6 +269,19 @@ sealed partial class Inventory {
         var current=Fingerprint(frame,Scale(frame,slots[key]));
         return current.Shape!=0 && Bits(old.Shape^current.Shape)<=6 && Bits(old.Dim^current.Dim)<=8;
     }
+    // Compare an uncovered portion against the original contrast threshold.
+    // Never use a single pixel from the tooltip to prove the inventory.
+    static bool VisibleMatch(Bitmap frame,Rectangle rect,Rectangle card,Icon prior){
+        var blocked=Rectangle.Inflate(card,2,2);
+        ulong visible=0;
+        for(int i=0;i<64;i++){
+            int x=rect.X+(2*(i%8)+1)*rect.Width/16,y=rect.Y+(2*(i/8)+1)*rect.Height/16;
+            if(!blocked.Contains(x,y))visible|=1UL<<i;
+        }
+        if(Bits(visible)<24 || Bits(prior.Shape&visible)<6 || Bits(~prior.Dim&visible)<6)return false;
+        var current=Fingerprint(frame,rect,prior.Mean);
+        return Bits((prior.Shape^current.Shape)&visible)<=2 && Bits((prior.Dim^current.Dim)&visible)<=3;
+    }
     public bool KnownPanel(Bitmap frame,Rectangle card,Point mouse){
         string key=AtSlot(frame.Size,mouse);
         if(key==null || card.IsEmpty || panel.Count<3)return false;
@@ -279,7 +292,17 @@ sealed partial class Inventory {
             if(MatchesIcon(frame,entry.Key))shapes.Add(entry.Value.Shape);
             if(shapes.Count>=3)return true;
         }
-        return false;
+        // A centered card can leave just the belt fully outside the OCR
+        // crop. Require a complete neighbor before checking visible pieces.
+        if(shapes.Count==0 || key!="boots" && key!="gloves" && key!="rings2")return false;
+        foreach(var entry in panel){
+            if(entry.Key==key || shapes.Contains(entry.Value.Shape))continue;
+            var rect=Scale(frame,slots[entry.Key]);
+            if(card.IntersectsWith(rect) && VisibleMatch(frame,rect,card,entry.Value))shapes.Add(entry.Value.Shape);
+            if(shapes.Count>=3)return true;
+        }
+        return shapes.Count==2 && PanelEdges(frame) && (key=="boots" || key=="gloves") &&
+            AboveArmour(frame,card,key,Scale(frame,slots[key]));
     }
     // Work only on a draft. Lens validates the gesture and the active build
     // before publishing any observations.
@@ -326,6 +349,27 @@ sealed partial class Inventory {
         var card=Detect.Find(frame,center,frame.Height);
         return Observe(frame,center,card,false,out unused,ClippedCard(frame));
     }
+    // A centered card above gloves or boots can cover almost every other
+    // slot. Require a verified inventory and strong prior icon agreement.
+    // The OCR crop is clipped at the right edge over boots.
+    bool AboveArmour(Bitmap frame,Rectangle card,string key,Rectangle rect){
+        int h=frame.Height;
+        int center=card.Left+(int)(h*.253);
+        bool clipped=key=="boots" && card.Right==frame.Width;
+        if(card.Top>rect.Top-h/8 || Math.Abs(card.Bottom-rect.Top)>h/17 ||
+            Math.Abs(center-rect.Left-rect.Width/2)>(clipped?rect.Width/2:h/38))return false;
+        return StableIcon(frame,key,rect);
+    }
+    bool StableIcon(Bitmap frame,string key,Rectangle rect){
+        Icon prior;
+        if(!panel.TryGetValue(key,out prior) || Bits(prior.Shape)<7 || Bits(prior.Shape)>56)return false;
+        var current=Fingerprint(frame,rect);
+        // Both outlines must retain three quarters of their bright samples.
+        // Dim pixels vary more with hover tint. Still reject a changed icon.
+        return !Changed(prior,current) &&
+            Bits(prior.Shape&current.Shape)*4>=3*Math.Max(Bits(prior.Shape),Bits(current.Shape)) &&
+            Bits(prior.Dim&current.Dim)*2>=Bits(prior.Dim|current.Dim);
+    }
     // A short slot can sit under the padded bottom of the advanced tooltip.
     // Resolve position from the previous visible slot and this frame's other
     // icons. The caller must still verify the item class before saving.
@@ -334,8 +378,26 @@ sealed partial class Inventory {
         int h=frame.Height;
         int center=card.Right==frame.Width?card.Left+(int)(h*.253):card.Left+card.Width/2;
         bool separated=card.Bottom+h/200<=rect.Top && card.Left<=rect.Left && card.Right>=rect.Right;
-        if((!separated && Math.Abs(center-rect.Left-rect.Width/2)>h/38) ||
-            card.Top>rect.Top-h/8 || Math.Abs(card.Bottom-rect.Top)>h/14)return false;
+        if(card.Top>rect.Top-h/8)return false;
+        int offset=rect.Left+rect.Width/2-center,depth=card.Bottom-rect.Top;
+        // A tall amulet tooltip can extend across the ring below it. The
+        // pointer and the item class still have to agree on the amulet.
+        if(key=="amulets" && card.Right==frame.Width && Math.Abs(offset)<=rect.Width/2 &&
+            depth>=0 && depth<=h/8 && KnownPanel(frame,card,mouse))return StableIcon(frame,key,rect);
+        // Some right ring tooltips shift left instead of clipping. An
+        // extended belt crop can include text below the whole belt. For
+        // either exceptional position require the unchanged icon as proof.
+        bool inset=key=="rings2" && frame.Width-card.Right<=h/30 &&
+            offset>h/38 && offset<=h/14 && Math.Abs(depth)<=h/8;
+        bool deep=key=="belts" && verifiedTitle && Math.Abs(offset)<=h/100 &&
+            depth>h/14 && depth<=h/8;
+        if(inset || deep){
+            Icon prior;
+            if(!panel.TryGetValue(key,out prior) || Bits(prior.Shape)<7 || Bits(prior.Shape)>56)return false;
+            var now=Fingerprint(frame,rect);
+            return now.Shape==prior.Shape && now.Dim==prior.Dim && (verifiedTitle || KnownPanel(frame,card,mouse));
+        }
+        if((!separated && Math.Abs(offset)>h/38) || Math.Abs(depth)>h/14)return false;
         // A centered belt tooltip can cover all nine neighbors. Only a
         // visible heading can substitute for the three independent matches.
         if(MatchesIcon(frame,key))return verifiedTitle || KnownPanel(frame,card,mouse);
@@ -348,7 +410,7 @@ sealed partial class Inventory {
         var current=Fingerprint(frame,rect);
         ulong shared=old.Shape & current.Shape;
         int common=Bits(shared);
-        if(common<7 || common*2<Math.Max(Bits(old.Shape),Bits(current.Shape))-2)return false;
+        if(common<7 || common*5<2*Math.Max(Bits(old.Shape),Bits(current.Shape)))return false;
         int rows=0;
         for(int i=0;i<8;i++){
             ulong row=(shared>>(i*8))&255;
@@ -371,7 +433,9 @@ sealed partial class Inventory {
             bool target=inspect && !card.IsEmpty && other.IsEmpty && rect.Contains(mouse);
             int gap=Math.Max(rect.Left-card.Right,card.Left-rect.Right);
             bool adjacent=target && (gap>=frame.Height/200 || WornBounds.Beside(frame,card,rect));
-            if(target && !adjacent && safe.IntersectsWith(card) && AboveSmallSlot(frame,mouse,card,slot.Key,rect,rememberPanel)){
+            if(target && !adjacent && safe.IntersectsWith(card) && (
+                (slot.Key=="gloves" || slot.Key=="boots") && AboveArmour(frame,card,slot.Key,rect) ||
+                AboveSmallSlot(frame,mouse,card,slot.Key,rect,rememberPanel))){
                 hovered=slot.Key;
                 continue;
             }
@@ -398,18 +462,23 @@ sealed partial class Inventory {
 // visible slot regions and the available references separately.
 sealed class InventorySummary {
     public readonly int Checked,Saved;
+    public readonly string Progress;
     public readonly string Detail;
     readonly bool warning;
     public InventorySummary(int count,Build build){
-        Checked=count;Saved=build.SavedCount;
+        Checked=count;Saved=build.SavedCount;Progress=build.SaveProgress;
         var pending=build.Inventory.Pending.OrderBy(k=>k).Select(Inventory.Label).ToArray();
-        warning=pending.Length>0 || count<10 || build.DifferentImport;
+        warning=pending.Length>0 || count<10 || build.DifferentImport || build.PartialCount>0;
         if(pending.Length>0){
             int shown=build.DifferentImport?1:3;
             Detail=(build.DifferentImport?"Different import  ·  Recheck ":"Recheck  ·  ")+string.Join(", ",pending.Take(shown));
             if(pending.Length>shown)Detail+=" +"+(pending.Length-shown);
         }else if(count==0)Detail="Equipment area obscured";
         else if(count<10)Detail="Some slots were hidden";
+        else if(build.PartialCount>0){
+            var slot=Inventory.Positions.First(k=>build.AtPosition(k)!=null && build.AtPosition(k).Partial);
+            Detail="Retry Alt on "+Inventory.Label(slot)+" for missing stats";
+        }
         else if(Saved==0)Detail="Hold Alt on worn gear to save its stats";
         else Detail=build.Source==null?"Using saved rolls for this build":build.LoadoutLabel;
     }
@@ -435,7 +504,7 @@ sealed class InventorySummary {
             g.DrawLine(edge,23,39,397,39);
             Marks.Diamond(g,210,39,4,gold.Color);
             g.DrawString("Equipment   ·   "+Checked+"/10 slots checked",heading,gold,new RectangleF(8,6,404,30),format);
-            g.DrawString(Saved==1?"1 item with saved stats":Saved+" items with saved stats",body,Brushes.Ivory,new RectangleF(8,44,404,24),format);
+            g.DrawString(Progress,body,Brushes.Ivory,new RectangleF(8,44,404,24),format);
             g.DrawString(Detail,body,accent,new RectangleF(8,68,404,24),format);
         }
         return image;

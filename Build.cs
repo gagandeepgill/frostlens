@@ -63,6 +63,9 @@ partial class Build {
     public int SavedCount {
         get{return references.Keys.Union(tracked.Keys).Count(key=>At(key)!=null);}
     }
+    public int PartialCount {get{return tracked.Count(pair=>pair.Value.Partial && At(pair.Key)!=null);}}
+    public int CompleteCount {get{return SavedCount-PartialCount;}}
+    public string SaveProgress {get{return CompleteCount+"/10 complete"+(PartialCount==0?"":"   ·   "+PartialCount+" partial");}}
     public Reference Saved(string slot){return At(Key(slot));}
     public Reference AtPosition(string key){return At(key);}
     Reference At(string key){
@@ -138,10 +141,14 @@ partial class Build {
             Inventory.FailedAlt.Add(position);
             return false;
         }
-        if(!read.Same(Stored(position)))ConfirmedStats=null;
+        var previous=Stored(position);
+        bool replacement=!read.Same(previous);
+        if(replacement)ConfirmedStats=null;
         CheckFallback(position,read);
-        tracked[position]=read.KeepSplit(Stored(position));
-        Inventory.Confirm(position);
+        tracked[position]=read.KeepSplit(previous);
+        // A centered card can hide the new icon. Do not carry the old
+        // item's baseline forward when the equipment changed.
+        Inventory.Confirm(position,previous!=null && replacement);
         if(read.Partial)Inventory.Inspected.Remove(position);
         else Inventory.Inspected.Add(position);
         item.ReadyToCompare=position!="rings" && position!="rings2" && read.CanIdentify;

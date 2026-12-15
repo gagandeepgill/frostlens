@@ -40,7 +40,7 @@ sealed partial class Reference {
     static readonly Dictionary<string,string> percentages=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){
         {"increased movement speed","Move speed"},{"increased attack speed","Attack speed"},
         {"increased attack and cast speed","Attack speed"},
-        {"increased projectile speed","Projectile speed"},{"increased critical hit chance","Crit increase"},
+        {"increased arrow speed","Arrow speed"},{"increased projectile speed","Projectile speed"},{"increased critical hit chance","Crit increase"},
         {"increased critical hit chance for attacks","Attack crit increase"},
         {"to critical hit chance","Added crit chance"},{"to critical damage bonus","Crit bonus"},
         {"increased critical damage bonus","Crit damage increase"},
@@ -98,6 +98,93 @@ sealed partial class Reference {
         ambiguous.Remove("Accuracy");
         Set("Accuracy",(first+second).ToString(CultureInfo.InvariantCulture));
     }
+    static string RingElement(string basis){
+        switch(basis){
+            case "Ruby Ring":return "Fire";
+            case "Sapphire Ring":return "Cold";
+            case "Topaz Ring":return "Lightning";
+            case "Amethyst Ring":return "Chaos";
+        }
+        return null;
+    }
+    static bool ArmourLife(string slot){
+        return slot=="helmets" || slot=="body armours" || slot=="boots" || slot=="gloves";
+    }
+    bool SeparateRows(Item item,Stat[] rows){
+        if(rows.Length!=2 || !item.ExactBase || Name==baseName || item.BaseBox.IsEmpty)return false;
+        var a=rows[0].Box;var b=rows[1].Box;
+        if(a.Bottom>b.Top || a.Top<item.BaseBox.Bottom || a.Left>=b.Right || b.Left>=a.Right)return false;
+        return rows.All(row=>row.Box.Height>0 && row.Box.Width>0 &&
+            Math.Abs(row.Box.Left+row.Box.Right-item.BaseBox.Left-item.BaseBox.Right)<=row.Box.Height*2);
+    }
+    // PoB 2 0.26.0, Data/Bases/ring.lua and Data/ModItem.lua AddedPhysicalDamage1..9.
+    // Validate each endpoint rather than matching just the sum of both rolls.
+    static readonly string[] physicalRanges={"1-2/3","2-3/4-6","2-4/5-8","4-6/8-11","5-7/9-13",
+        "6-10/12-17","7-11/14-20","10-15/18-26","12-19/22-32"};
+    static bool PhysicalRange(Stat row,out int low,out int high,out string range){
+        low=high=0;range="";
+        var m=Regex.Match((row.PhysicalRoll??"").Replace('–','-'),
+            @"^Adds ([1-9]\d?)(?:\s*\((\d{1,2}-\d{1,2})\))? to ([1-9]\d?)(?:\s*\((\d{1,2}-\d{1,2})\))? Physical Damage to Attacks$",Options);
+        if(!m.Success)return false;
+        low=int.Parse(m.Groups[1].Value);high=int.Parse(m.Groups[3].Value);
+        // StatText removes only ranges containing the displayed value.
+        if(!row.Text.Equals("Adds "+low+" to "+high+" Physical Damage to Attacks",StringComparison.OrdinalIgnoreCase))return false;
+        range=(m.Groups[2].Success?m.Groups[2].Value:low.ToString())+"/"+(m.Groups[4].Success?m.Groups[4].Value:high.ToString());
+        return true;
+    }
+    void PhysicalRing(Item item){
+        var rows=item.Stats.Where(s=>s.Text.EndsWith("Physical Damage to Attacks",StringComparison.OrdinalIgnoreCase)).ToArray();
+        if(rows.Length<2)return;
+        const string key="Physical to attacks";
+        numbers.Remove(key);
+        ambiguous.Add(key);
+        if(!SeparateRows(item,rows))return;
+        int low,high,min,max;
+        string implicitRange,prefix;
+        if(!PhysicalRange(rows[0],out low,out high,out implicitRange) ||
+            !PhysicalRange(rows[1],out min,out max,out prefix) ||
+            implicitRange!=(baseName=="Iron Ring"?"1/4":"6-9/11-15") || !physicalRanges.Contains(prefix))return;
+        ambiguous.Remove(key);
+        Set(key,(low+min)+"–"+(high+max));
+    }
+    // PoB 2 0.26.0 LocalIncreased*AndLife1..6 use these hybrid rolls.
+    static readonly string[] hybridLife={"7-10","11-19","20-25","26-32","33-41","42-49"};
+    string[] helmetLifeParts;
+    bool wornSplit;
+    // The advanced view can show a flat life prefix and a hybrid prefix
+    // separately. A resistance ring can also show its implicit and suffix.
+    // Require two physically distinct rows, their units and both ranges.
+    void SplitRoll(Item item,string key,string label,string element=null){
+        var rows=item.Stats.Where(s=>s.Text.EndsWith(label,StringComparison.OrdinalIgnoreCase)).ToArray();
+        if(rows.Length<2)return;
+        numbers.Remove(key);
+        ambiguous.Add(key);
+        if(!SeparateRows(item,rows))return;
+        var a=rows[0];var b=rows[1];
+        var unit=element==null?"":"%";
+        int total=0,first=0;
+        foreach(var row in rows){
+            if(row.RollMin==0)return;
+            var m=Regex.Match(row.Text,@"^\+([1-9][0-9]{0,2})"+unit+" "+label+"$",Options);
+            if(!m.Success)return;
+            int value=int.Parse(m.Groups[1].Value,CultureInfo.InvariantCulture);
+            if(value<row.RollMin || value>row.RollMax)return;
+            if(row==a)first=value;
+            total+=value;
+        }
+        if(element==null){
+            var high=a.RollMin>b.RollMin?a:b;
+            var low=high==a?b:a;
+            if(!high.ExactRange || high.RollMin<=low.RollMax || !hybridLife.Contains(low.RollMin+"-"+low.RollMax))return;
+            if(Slot=="helmets")helmetLifeParts=new[]{first.ToString(CultureInfo.InvariantCulture),
+                (total-first).ToString(CultureInfo.InvariantCulture)};
+        }else{
+            bool chaos=element=="Chaos";
+            if(a.RollMin!=(chaos?7:20) || a.RollMax!=(chaos?13:30) || !b.ExactRange)return;
+        }
+        ambiguous.Remove(key);
+        Set(key,total.ToString(CultureInfo.InvariantCulture)+unit);
+    }
     static string QuiverBonus(Stat stat){
         if(Regex.IsMatch(stat.Text,@"\baccuracy\b",Options))return "Accuracy";
         return Regex.IsMatch(stat.Text,"level.*projectile",Options)?"Projectile levels":null;
@@ -137,6 +224,10 @@ sealed partial class Reference {
                 r.ambiguous.Add(key);
             }
         }
+        if(item.Slot=="rings" && (item.Base=="Iron Ring" || item.Base=="Kinetic Ring"))r.PhysicalRing(item);
+        if(ArmourLife(item.Slot))r.SplitRoll(item,"Life","to maximum Life");
+        string element=item.Slot=="rings"?RingElement(item.Base):null;
+        if(element!=null)r.SplitRoll(item,element+" resist","to "+element+" Resistance",element);
         if(item.Slot=="boots" && item.Stats.Any(s=>Regex.IsMatch(s.Text,"movement speed",Options)) &&
             (r.Get("Move speed")==null || item.Stats.Count(s=>Regex.IsMatch(s.Text,"movement speed",Options))!=1))return null;
         if(item.Slot=="bows"){
@@ -156,13 +247,16 @@ sealed partial class Reference {
     // number or repeated label must never become a zero, a sum or an identity.
     public static Reference ReadWorn(Item item){
         var full=Read(item,true);
-        if(full!=null && !full.Ambiguous)return full;
+        if(full!=null && !full.Ambiguous){
+            full.wornSplit=full.helmetLifeParts!=null;
+            return full;
+        }
         if(item==null || (!item.ExactBase && (!item.RecognizedBase || item.Slot=="bows")) || Utility.Supports(item.Slot))return null;
         var missing=item.Stats.Where(s=>s.Detail=="value unclear").ToArray();
         if(item.Slot=="bows" && missing.Length==0)return null;
         if(item.Slot=="quivers" && missing.Any(s=>QuiverBonus(s)!=null))return null;
         var clean=new Item{Name=item.Name,Base=item.Base,Slot=item.Slot,ExactBase=item.ExactBase,
-            Needs=item.Needs,Properties=item.Properties};
+            BaseBox=item.BaseBox,Needs=item.Needs,Properties=item.Properties};
         // If a second copy of the same label lost its value, omit both.
         foreach(var row in item.Stats){
             if(row.Detail=="value unclear" || missing.Any(s=>row.Text.EndsWith(" "+s.Text,StringComparison.OrdinalIgnoreCase)))continue;
@@ -198,7 +292,47 @@ sealed partial class Reference {
     }
     IEnumerable<string> Keys(Build b){return Priority(b).Where(numbers.ContainsKey).Distinct();}
     public string Summary {get{var key=Keys(null).First();return key+"  "+numbers[key];}}
+    // A narrower read can omit a whole line. It must never contradict a
+    // known number or substitute a different named item.
+    public bool MissingFrom(Item item){
+        if(item==null || Partial || item.Slot!=Slot || item.State=="Off build")return false;
+        if(item.RecognizedBase && (item.Base!=baseName || item.Name!=Name))return false;
+        var current=ReadWorn(item);
+        if(current==null || current.numbers.Count==0 ||
+            !current.numbers.All(pair=>Get(pair.Key)==pair.Value))return false;
+        // A damaged split range can trigger a new read, never a guessed sum.
+        if(current.Ambiguous && (!item.ExactBase || item.Name==item.Base ||
+            !current.ambiguous.All(numbers.ContainsKey)))return false;
+        return !item.RecognizedBase || current.numbers.Count<numbers.Count;
+    }
+    public bool RecoveredBy(Item item){
+        if(item==null || !item.RecognizedBase || item.Base!=baseName || item.Slot!=Slot)return false;
+        var read=ReadWorn(item);
+        return read!=null && !read.Partial && !read.Ambiguous && Same(read);
+    }
+    public string RecheckReason(Item item){
+        string key=ambiguous.OrderBy(k=>k,StringComparer.Ordinal).FirstOrDefault();
+        if(key!=null)return key+" rolls overlap. Retry Alt.";
+        foreach(var row in item.Stats.Where(s=>s.Detail=="value unclear")){
+            if(metrics.TryGetValue(row.Text,out key) || percentages.TryGetValue(row.Text,out key))
+                return key+" unclear. Retry Alt.";
+        }
+        return "Missing number. Retry Alt.";
+    }
     public bool CanTrackOver(Reference previous){
+        // After restart only the total survives. A later one-line fragment
+        // cannot replace that total for the same named item.
+        if(previous!=null && Name!=baseName && Name==previous.Name && baseName==previous.baseName){
+            string element=Slot=="rings"?RingElement(baseName):null;
+            string key=ArmourLife(Slot)?"Life":element!=null?element+" resist":
+                baseName=="Iron Ring" || baseName=="Kinetic Ring"?"Physical to attacks":null;
+            if(key!=null && previous.Get(key)!=null && previous.Get(key)!=Get(key)){
+                // A pre-fix helmet can contain just one of the two life rolls.
+                // Recover only from verified worn rows with unchanged other stats.
+                if(!wornSplit || previous.helmetLifeParts!=null || !helmetLifeParts.Contains(previous.Get(key)) ||
+                    previous.numbers.Count<2 || !previous.numbers.All(p=>p.Key==key || Get(p.Key)==p.Value))return false;
+            }
+        }
         // A checklist can match without a usable number. Also reject an
         // incomplete reread of an item we already know in more detail.
         if(Partial){
