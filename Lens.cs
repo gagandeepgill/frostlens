@@ -28,6 +28,7 @@ class Lens : ApplicationContext {
     readonly EventWaitHandle request=new EventWaitHandle(false, EventResetMode.AutoReset,@"Local\FrostLensPicker");
     long previewUntil,expires;
     Point anchor;
+    Rectangle altArea;
     int version;
     bool verify;
     void TraceHover(string state){
@@ -294,7 +295,7 @@ class Lens : ApplicationContext {
 #endif
         marks.Hide();panel.Hide();
     }
-    void Reset(){version++;if(simulation!=null)simulation.Cancel();captureAt=0;armed=false;current=Hold.None;previewUntil=0;HideAll();expires=0;}
+    void Reset(){altArea=Rectangle.Empty;version++;if(simulation!=null)simulation.Cancel();captureAt=0;armed=false;current=Hold.None;previewUntil=0;HideAll();expires=0;}
     void Preview(){
         Reset();
         previewUntil=time.ElapsedMilliseconds+12000;
@@ -309,13 +310,14 @@ class Lens : ApplicationContext {
     }
     // Sample taps more frequently while the game is active. Keep the usual
     // foreground checks at their prior cadence unless the gesture changes.
-    bool FastPoll {get{return (inventoryKey && trackEquipped) || (altEnabled && shiftEnabled);}}
+    bool FastPoll {get{return (inventoryKey && trackEquipped) || altEnabled || shiftEnabled;}}
     long nextTick;
     Hold lastGesture;
     void Pulse(object sender,EventArgs e){
         bool watch=!lastGame.IsEmpty && !paused && !choosing && FastPoll;
         var gesture=watch?Game.Inspection:Hold.None;
-        if(time.ElapsedMilliseconds<nextTick && gesture==lastGesture)return;
+        bool due=captureAt!=0 && !busy && time.ElapsedMilliseconds>=captureAt;
+        if(!due && time.ElapsedMilliseconds<nextTick && gesture==lastGesture)return;
         lastGesture=gesture;
         Tick(sender,e);
         nextTick=time.ElapsedMilliseconds+60;
@@ -379,6 +381,10 @@ class Lens : ApplicationContext {
             if(down==Hold.Inventory && (!trackEquipped || !inventoryKey || profiles.Selected.Custom))return;
             current=down;
             anchor=Game.Mouse;
+            if(down==Hold.Alt){
+                altArea=Inventory.AltArea(game.Size,new Point(anchor.X-game.X,anchor.Y-game.Y));
+                if(!altArea.IsEmpty)altArea.Offset(game.Location);
+            }
             captureAt=time.ElapsedMilliseconds+(down==Hold.Inventory?InventoryDelayMs:down==Hold.Alt?AltDelayMs:down==Hold.Detail?DetailDelayMs:ShiftDelayMs);
             expires=captureAt+(down==Hold.Inventory?3000:8000);
         }
@@ -396,6 +402,7 @@ class Lens : ApplicationContext {
         if(game!=lastGame || time.ElapsedMilliseconds>=expires)return false;
         if(current==Hold.Inventory)return true;
         var mouse=Game.Mouse;
+        if(current==Hold.Alt && !altArea.IsEmpty)return altArea.Contains(mouse);
         return Math.Abs(mouse.X-anchor.X)<=6 && Math.Abs(mouse.Y-anchor.Y)<=6;
     }
     bool Valid(int revision,Hold requested){
@@ -410,6 +417,11 @@ class Lens : ApplicationContext {
         int revision=version;
         try{
             var game=lastGame;
+            if(requested==Hold.Alt && !altArea.IsEmpty){
+                var point=Game.Mouse;
+                if(!altArea.Contains(point)){Reset();return;}
+                anchor=point;
+            }
             var crop=requested==Hold.Inventory?Inventory.Crop(game):Detect.Crop(game,anchor);
             if(!Valid(revision,requested)){Reset();return;}
             busy=true;
@@ -436,10 +448,28 @@ class Lens : ApplicationContext {
                 }
                 bool detailed=requested==Hold.Detail;
                 bool shift=requested==Hold.Shift || detailed;
-                var rc=shift?Rectangle.Empty:Detect.Find(b,pos,game.Height);
-                bool inventory=trackEquipped && !active.Custom && crop.Right==game.Right;
+                var rc=shift?Rectangle.Empty:Detect.Single(b,pos,game.Height);
+                bool hasPanel=!shift && crop.Right==game.Right && Inventory.PanelEdges(b);
+                bool inventory=trackEquipped && !active.Custom && crop.Right==game.Right && (shift || hasPanel);
+                if(!shift){
+                    altArea=hasPanel?Inventory.AltArea(b.Size,pos,b):Rectangle.Empty;
+                    if(!altArea.IsEmpty)altArea.Offset(crop.Location);
+                }
                 string hovered=null;
-                if(inventory){
+                Fragment[] rows=null;
+                if(inventory && !shift && !rc.IsEmpty){
+                    // Work on independent bitmaps. Filter changed references
+                    // before comparing the recognized rows with saved stats.
+                    using(var roi=b.Clone(rc,PixelFormat.Format32bppArgb)){
+                        var icons=Task.Run(()=>build.Inventory.Read(b,pos,rc,false));
+                        var text=Task.Run(()=>Reader.Scan(roi));
+                        await Task.WhenAll(icons,text);
+                        if(!Valid(revision,requested) || active!=profiles.Selected)return;
+                        hovered=icons.Result;
+                        rows=text.Result;
+                    }
+                    build.FilterChanges();
+                }else if(inventory){
                     hovered=await Task.Run(()=>build.Inventory.Read(b,pos,rc,shift));
                     if(!Valid(revision,requested) || active!=profiles.Selected)return;
                     build.FilterChanges();
@@ -464,7 +494,16 @@ class Lens : ApplicationContext {
                     Status(detailed?"Release Shift or Alt to clear":"Release Shift to clear");
                     return;
                 }
-                Item item=rc.IsEmpty?null:await Task.Run(()=>Read(b,rc,model,build));
+                Item item=null;
+                if(!rc.IsEmpty){
+                    if(rows==null)item=await Task.Run(()=>Read(b,rc,model,build));
+                    else item=await Task.Run(()=>model.Read(rows,build));
+                }
+                if(revision!=version)return;
+                if(hasPanel && item!=null){
+                    altArea=Inventory.AltArea(b.Size,pos,b,item.Slot);
+                    if(!altArea.IsEmpty)altArea.Offset(crop.Location);
+                }
                 if(!Valid(revision,requested) || active!=profiles.Selected)return;
                 if(inventory)active.Inventory=build.Inventory;
                 if(item==null){Status("No readable gear");return;}

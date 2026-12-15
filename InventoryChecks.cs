@@ -23,6 +23,35 @@ static class InventoryChecks {
         }
         return frame;
     }
+    static void HoldAreas(Action<bool,string> expect){
+        foreach(int height in new[]{720,973,1369,2160}){
+            int width=height*16/9;
+            var size=new Size(width,height);
+            double unit=height/973.0;
+            var anchor=new Point(width-(int)(320*unit),(int)(601*unit));
+            var far=new Point(width-(int)(278*unit),(int)(743*unit));
+            var ring=new Point(width-(int)(207*unit),(int)(275*unit));
+            using(var frame=new Bitmap(width,height)){
+                using(var g=Graphics.FromImage(frame)){
+                    g.FillRectangle(Brushes.DarkGreen,width-(int)(347*unit),(int)(578*unit),
+                        (int)(94*unit),(int)(189*unit));
+                    g.FillRectangle(Brushes.Aquamarine,width-(int)(347*unit),(int)(531*unit),
+                        (int)(94*unit),(int)(45*unit));
+                }
+                var bow=Inventory.AltArea(size,anchor,frame,"bows");
+                expect(bow.Contains(far) && !bow.Contains(bow.Right,far.Y) &&
+                    Inventory.AltArea(size,far,frame,"bows")==bow,"fixed bow area "+height);
+                expect(!Inventory.AltArea(size,anchor,frame,"boots").Contains(far) &&
+                    !Inventory.AltArea(size,anchor,frame,"rings").Contains(far),"wrong size stays in one cell "+height);
+                expect(Inventory.AltArea(size,ring,frame,"rings").Contains(ring) &&
+                    Inventory.AltArea(size,ring,frame,"bows").IsEmpty,"right ring has its own area "+height);
+                using(var g=Graphics.FromImage(frame))
+                    g.FillRectangle(Brushes.DarkGreen,width-(int)(250*unit),(int)(676*unit),
+                        (int)(44*unit),(int)(44*unit));
+                expect(!Inventory.AltArea(size,anchor,frame,"bows").Contains(far),"ignore ambiguous tint "+height);
+            }
+        }
+    }
     static void NearbyTooltip(Action<bool,string> expect){
         using(var scene=Scene()){
             // At 2560 x 1369 the bow starts at x=1811. The observed Alt card ended at x=1801.
@@ -239,6 +268,17 @@ static class InventoryChecks {
         }
     }
     public static void Run(Model model,Action<bool,string> expect){
+        // Start the header while the item operation is still in flight.
+        // A shared Windows OCR engine used to abort one of these calls.
+        using(var scene=Scene())
+        using(var title=scene.Clone(new Rectangle(1980,67,315,44),scene.PixelFormat))
+        using(var card=scene.Clone(new Rectangle(975,352,685,411),scene.PixelFormat)){
+            var item=Reader.Scan(card);
+            var heading=Reader.Heading(title);
+            System.Threading.Tasks.Task.WaitAll(item,heading);
+            expect(item.Result.Length>=6 && heading.Result.Length>0,"simultaneous item and inventory title OCR");
+        }
+        HoldAreas(expect);
         NearbyTooltip(expect);
         StableIcons(model,expect);
         InventoryKey(model,expect);
@@ -264,12 +304,25 @@ static class InventoryChecks {
             expect(build.SeenOnAlt(chest) && build.Saved(chest).Get("Evasion")=="279","Alt remembers the chest without a manual save");
             for(int i=0;i<25;i++)lens.TestTick();
             expect(Game.Shots==1,"held Alt never polls inventory");
+            Game.Pointer=new Point(2082,310);lens.TestTick();
+            Game.Pointer=new Point(2190,480);lens.TestTick();
+            expect(lens.Showing && Game.Shots==1,"keep Alt across the equipped chest without another read");
+            Game.Pointer=new Point(2210,480);lens.TestTick();
+            Game.Pointer=new Point(2138,394);lens.TestTick();
+            expect(!lens.Showing && Game.Shots==1,"leaving the worn slot ends this hold even on return");
             var original=build.Saved(chest);
             build.StageConfirmed=true;
             var before=build.Snapshot();
             // A bag hover on the same slot type must never adopt the bag item.
+            using(var g=Graphics.FromImage(scene))g.FillRectangle(Brushes.DarkGreen,2072,815,132,199);
             Game.Pointer=new Point(2138,910);
-            begin();finish();
+            begin();
+            Game.Pointer=new Point(2090,837);lens.TestTick();finish();
+            Game.Pointer=new Point(2197,1000);lens.TestTick();
+            expect(lens.Showing && Game.Shots==2,"one Alt read follows a two by three bag item during and after OCR");
+            Game.Pointer=new Point(2210,1000);lens.TestTick();
+            expect(!lens.Showing && Game.Shots==2,"abort at a neighboring bag cell");
+            Game.Pointer=new Point(2138,910);
             expect(Game.Shots==2 && original==build.Saved(chest) && !build.NeedsCheck(chest),"stable icons and bag tooltip");
             using(var g=Graphics.FromImage(scene)){
                 g.FillRectangle(Brushes.Black,2065,290,141,206);
@@ -299,6 +352,10 @@ static class InventoryChecks {
             lens.TestTracking(false);
             begin();finish();
             expect(Game.Shots==6 && lens.Showing && build.Saved(chest)==null,"disabled tracking still inspects with Alt");
+            Game.Pointer=new Point(2082,310);lens.TestTick();
+            expect(lens.Showing,"movement works without tracking equipped gear");
+            Game.ClickDown=true;lens.TestTick();Game.ClickDown=false;lens.TestTick();
+            expect(!lens.Showing && Game.Shots==6,"an Alt click cancels and cannot rearm the same hold");
             Game.AltDown=false;lens.TestTick();
             Game.Fixture=null;Game.Mock=false;
         }
