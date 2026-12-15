@@ -9,6 +9,7 @@ using System.Drawing;
 static class GearLabChecks {
     public static void Run(Model model,Action<bool,string> expect){
         NewCandidate(model,expect);
+        PobLinkChecks.Run(expect);
         expect(Lens.BuildLine("326a600","15 Dec 2026",false)=="Build 326a600   /   15 Dec 2026","tray build line names a clean commit and its date");
         expect(Lens.BuildLine("326a600","15 Dec 13:40",true)=="Build 326a600 + local changes   /   built 15 Dec 13:40","tray build line flags edited files and the build time");
         expect(Lens.BuildLine("unknown","15 Dec 13:40",false)=="Build unknown   /   built 15 Dec 13:40","tray build line says unknown without git");
