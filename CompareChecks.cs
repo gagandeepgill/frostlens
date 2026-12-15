@@ -130,9 +130,9 @@ partial class Check {
         build.Remember(Reference.Read(worn));
         neutral(worn,faster,"a manual reference cannot establish the equipped side");
         using(var scene=Pair(false)){
-            var manual=Comparison.Read(scene,new Point(1550,636),model,build,true,false,true).Result;
+            var manual=Comparison.Read(scene,new Point(1550,636),model,build,true,false,Comparison.UsualSide(scene.Size,new Point(1550,636))).Result;
             Expect(manual.SideGuessed && manual.Delta("Life")=="+42" && !manual.TrackEquipped(build),"opted in backpack layout");
-            var unknown=Comparison.Read(scene,new Point(1430,500),model,build,true,false,true).Result;
+            var unknown=Comparison.Read(scene,new Point(1430,500),model,build,true,false,Comparison.UsualSide(scene.Size,new Point(1430,500))).Result;
             Expect(unknown!=null && !unknown.SideGuessed && unknown.Checklist.Pick==null,"outside backpack stays neutral");
         }
         Expect(build.Inspect("boots",worn),"confirm the worn boots with Alt");
@@ -242,7 +242,7 @@ partial class Check {
         }
         if(output!=null)return;
         using(var misplaced=Boots(true,20,false,false,441)){
-            var bad=Comparison.Read(misplaced,pointer,model,build,true,false,true).Result;
+            var bad=Comparison.Read(misplaced,pointer,model,build,true,false,Comparison.UsualSide(misplaced.Size,pointer)).Result;
             Expect(bad!=null && !bad.TrackEquipped(build) && bad.Checklist.Pick==null,"ignore an equipped word in the tooltip body");
         }
         foreach(bool lowerLeft in new[]{true,false}){
