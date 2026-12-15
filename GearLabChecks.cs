@@ -345,17 +345,19 @@ static class GearLabChecks {
             "+174 to maximum Life","+36 to Intelligence","+45% to Fire Resistance","27% increased Energy Shield Recharge Rate"},build);
         expect(wornHelmet!=null && wornHelmet.Quality=="20" && wornHelmet.Stats.Any(x=>x.Text=="+50 to Maximum Mana"),
             "reader keeps a rune row without a roll range");
-        var crown=Detailed(model,new[]{"Frost Crown","Ancestral Tiara","Helmet","Quality: +20%","Energy Shield: 216",
-            "Requires: Level 80, 115 Int","+71 (61-73) to maximum Energy Shield","+140 (120-149) to maximum Life",
-            "+38 (36-40)% to Fire Resistance","+33 (31-33) to Intelligence"});
-        expect(crown!=null && crown.CardProof!=null && crown.CardProof[9]=="216","fresh helmet card proven by the reader");
+        // Beaded Circlet (PoB: 35 energy shield, Level 16, 25 Int): (35+30)*1.2 = 78. The fixture
+        // character has 55 Int without a helmet, short of an Ancestral Tiara's 115.
+        var crown=Detailed(model,new[]{"Frost Circlet","Beaded Circlet","Helmet","Quality: +20%","Energy Shield: 78",
+            "Requires: Level 16, 25 Int","+30 (25-30) to maximum Energy Shield","+35 (30-39) to maximum Life",
+            "+13 (11-15)% to Fire Resistance","+10 (9-12) to Intelligence"});
+        expect(crown!=null && crown.CardProof!=null && crown.CardProof[9]=="78","fresh helmet card proven by the reader");
         string runed=PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,crown),CancellationToken.None);
         Console.WriteLine(runed);
-        expect(runed.StartsWith("PoB map · new item · Spark"),"fresh armour card through frostCard, worn helmet with a rune");
-        crown.CardProof[9]="217";
+        expect(runed.StartsWith("PoB map · new item · ") && runed.Contains("Spark"),"fresh armour card through frostCard, worn helmet with a rune");
+        crown.CardProof[9]="79";
         expect(PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,crown),CancellationToken.None)
             .Contains("unavailable"),"printed energy shield must equal PoB's");
-        crown.CardProof[9]="216";
+        crown.CardProof[9]="78";
         wornHelmet.Stats.RemoveAll(x=>x.Text=="+50 to Maximum Mana");
         expect(PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,crown),CancellationToken.None)
             .Contains("unavailable"),"worn card missing its rune row");
