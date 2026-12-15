@@ -52,12 +52,14 @@ partial class Check {
         }
         if(args.Length>0 && args[0]=="slots"){
             SlotHoverChecks.Run(Expect);
-            Console.WriteLine(checks+" slot hover checks passed");
+            SavedReadsChecks.Run(Expect);
+            Console.WriteLine(checks+" slot hover and saved read checks passed");
             return;
         }
         if(args.Length>0 && args[0]=="trace"){
             TraceChecks.Run(Expect);
-            Console.WriteLine(checks+" trace checks passed");
+            KeyGuardChecks.Run(Expect);
+            Console.WriteLine(checks+" trace and key guard checks passed");
             return;
         }
         if(args.Length>0 && args[0]=="gear-lab"){
@@ -116,11 +118,11 @@ partial class Check {
             }
             return;
         }
-        if(args.Length>0&&args[0]=="shift-checklist"){ChecklistChecks(new Model(),args[1]);return;}
+        if(args.Length==2&&args[0]=="shift-checklist"){ChecklistChecks(new Model(),args[1]);return;}
         if(args.Length==2&&args[0]=="shift-bows"){BowVerdicts(new Model(),args[1]);return;}
         if(args.Length==2&&args[0]=="shift-verdicts"){VerdictChecks(new Model(),args[1]);FlippedQuivers(new Model());return;}
-        if(args.Length>0&&args[0]=="shift-pick"){PickChecks(new Model(),args[1]);return;}
-        if(args.Length>0&&args[0]=="shift-preview"){CompareChecks(new Model(),args[1]);return;}
+        if(args.Length==2&&args[0]=="shift-pick"){PickChecks(new Model(),args[1]);return;}
+        if(args.Length==2&&args[0]=="shift-preview"){CompareChecks(new Model(),args[1]);return;}
         bool background=args.Length>0 && args[0]=="background";
         if(!background && args.Length>0&&args[0]!="bow-preview"){
             if(!args[0].EndsWith(".png",StringComparison.OrdinalIgnoreCase))UnknownMode(args[0]);
@@ -131,6 +133,7 @@ partial class Check {
         var def=Build.Defaults();
         SlotHoverChecks.Run(Expect);
         SlotHoverChecks.Covered(Expect);
+        SavedReadsChecks.Run(Expect);
         UtilityChecks(m);
         BowIdentityChecks(m);
         PartialEquippedChecks(m);
@@ -416,6 +419,7 @@ partial class Check {
         AdvancedChecks(m);
         MotionChecks();
         TraceChecks.Run(Expect);
+        KeyGuardChecks.Run(Expect);
         Console.WriteLine(checks+" checks passed");
     }
 }

@@ -74,7 +74,8 @@ partial class Lens : ApplicationContext {
         using(var mutex=new Mutex(true,@"Local\FrostLensIceShot",out first)){
             if(!first){
                 if(tracing)HoverTrace.Append(HoverTrace.DefaultPath,"Second start with --check-hover ignored: FrostLens is already running. Exit it from the tray first.");
-                if(tracing)return;
+                // The running copy says it is already running. It opens no window,
+                // which a borderless game would hide while keys stayed paused.
                 EventWaitHandle other;
                 if(EventWaitHandle.TryOpenExisting(@"Local\FrostLensPicker",out other))using(other){other.Set();}
                 return;
@@ -82,6 +83,7 @@ partial class Lens : ApplicationContext {
             try{
                 if(!Reader.Ready){MessageBox.Show("English text recognition is unavailable. Install English OCR under Windows language options, then reopen FrostLens.","FrostLens");return;}
                 var app=new Lens(args.Contains("--preview"));
+                Application.ThreadException+=(s,e)=>app.Recover(e.Exception);
                 if(tracing){
                     try{app.StartTrace(HoverTrace.Open(HoverTrace.DefaultPath),dpi);}
                     catch(IOException){}
@@ -98,7 +100,6 @@ partial class Lens : ApplicationContext {
     }
     public InventorySummary TestSummary {get;private set;}
     public Comparison TestComparison;
-    public string TestStatus {get{return status.Text;}}
     public void TestInventoryKey(bool value){inventoryKey=value;Reset();}
     public Build TestBuild {get{return profiles.Selected;}}
     public bool Reading {get{return busy;}}
@@ -115,6 +116,14 @@ partial class Lens : ApplicationContext {
     public void TestTick(){Tick(null,EventArgs.Empty);}
     public void TestTrace(System.IO.TextWriter sink){StartTrace(new HoverTrace(sink),true);}
     public void TestDialog(bool open){choosing=open;}
+    public bool DialogOpen {get{return choosing;}}
+    public string TestStatus {get{return status.Text;}}
+    public string TestNotice {get;private set;}
+    public void TestSecondStart(){askedAgain=true;}
+    public Func<Build> TestPick;
+    public void TestChoose(){Choose();}
+    public bool TestThrowOnce;
+    public void TestRecover(Exception ex){Recover(ex);}
 #endif
     public Lens(bool preview){
         profiles=new Profiles(config);
@@ -216,6 +225,28 @@ partial class Lens : ApplicationContext {
             marks.ShowLayer(layer,box.Location);
         }
     }
+    // A second start of the exe. Keys keep working and no window opens.
+    bool askedAgain;
+    void AlreadyRunning(){
+        const string title="FrostLens is already running",text="Keys still work. Click the snowflake in the tray for the gear guide.";
+#if TEST
+        TestNotice=title;
+#endif
+        if(Tracing)TraceHover("Second start: already running, no window opened");
+        if(tray.Visible)tray.ShowBalloonTip(5000,title,text,ToolTipIcon.Info);
+    }
+    // Any error that escapes a tick or a tray item. No .NET error box, which
+    // could sit behind the game: drop the hold, say so and keep reading keys.
+    // An open dialog keeps its own flag; each one clears it in finally.
+    void Recover(Exception ex){
+        if(closing)return;
+        try{
+            Reset();
+            if(Tracing)TraceChange("error","Check failed: "+ex.GetType().Name);
+            failedUntil=0;Status("Check failed, press again");
+            failedUntil=time.ElapsedMilliseconds+5000;
+        }catch(Exception){}
+    }
     void Reset(){hintUntil=0;holdArea=Rectangle.Empty;version++;if(simulation!=null)simulation.Cancel();captureAt=0;armed=false;current=Hold.None;previewUntil=0;HideAll();expires=0;}
     void Preview(){
         Reset();
@@ -241,12 +272,16 @@ partial class Lens : ApplicationContext {
     void Tick(object sender,EventArgs e){
         if(closing)return;
         if(Tracing)TraceChange("dialog",choosing?"Dialog open (build picker or a tray dialog), keys ignored":"Dialog closed");
-        if(choosing)return;
+        if(choosing){Status("Dialog open, checks paused");return;}
         if(pob!=null && simulation==null && time.ElapsedMilliseconds>=retirePob)ClosePob();
 #if TEST
         if(!Game.Mock)
 #endif
-        if(request.WaitOne(0)){Choose();return;}
+        if(request.WaitOne(0))askedAgain=true;
+        if(askedAgain){askedAgain=false;AlreadyRunning();}
+#if TEST
+        if(TestThrowOnce){TestThrowOnce=false;throw new InvalidOperationException("test");}
+#endif
         if(previewUntil>time.ElapsedMilliseconds)return;
         if(previewUntil!=0)Reset();
         Rectangle game=Rectangle.Empty;
@@ -367,8 +402,8 @@ partial class Lens : ApplicationContext {
         }
         if(!holdArea.IsEmpty)holdArea.Offset(crop.Location);
     }
-    void CheckWorn(Build build,string slot,string hovered,Item item){
-        if(slot==null || !trackEquipped || build.Custom)return;
+    string CheckWorn(Build build,string slot,string hovered,Item item){
+        if(slot==null || !trackEquipped || build.Custom)return null;
         string label=Inventory.Label(slot);
         string title="Not saved",detail;
         if(item==null)detail="Hold Alt until the tooltip appears.";
@@ -397,10 +432,12 @@ partial class Lens : ApplicationContext {
         lastAlt.Text="Last Alt: "+label+" "+outcome+"   /   "+detail;
         lastAlt.Visible=true;
         TraceHover("Alt "+slot+" "+title+" "+detail);
+        return title;
     }
     async void Scan(Hold requested){
         if(closing||choosing||busy||paused||previewUntil!=0)return;
         int revision=version;
+        Bitmap shot=null;
         try{
             var game=lastGame;
             if(!holdArea.IsEmpty){
@@ -411,7 +448,9 @@ partial class Lens : ApplicationContext {
             var crop=requested==Hold.Inventory?Inventory.Crop(game):Detect.Crop(game,anchor,requested==Hold.Shift || requested==Hold.Detail);
             if(!Valid(revision,requested)){Reset();return;}
             busy=true;
-            using(var b=Game.Take(crop)){
+            var b=shot=Game.Take(crop);
+            KeepRead(requested,game,crop);
+            {
                 var pos=new Point(anchor.X-crop.X,anchor.Y-crop.Y);
                 var active=profiles.Selected;
                 var build=active.Snapshot();
@@ -419,13 +458,13 @@ partial class Lens : ApplicationContext {
                 if(requested==Hold.Inventory){
                     int count=await Task.Run(()=>build.Inventory.ScanPanel(b));
                     if(!Valid(revision,requested) || active!=profiles.Selected)return;
-                    if(count<0){TraceHover("Inventory not visible");Status("Inventory not visible");return;}
+                    if(count<0){TraceHover("Inventory not visible");Say("Inventory not visible");return;}
                     build.FilterChanges();
                     active.Inventory=build.Inventory;
                     var summary=new InventorySummary(count,active);
                     var bounds=summary.Place(game);
                     TraceHover("Inventory slots="+count+" saved="+summary.Saved+" pending="+active.Inventory.Pending.Count);
-                    Status(count+"/10 slots checked");
+                    Say(count+"/10 slots checked");
 #if TEST
                     if(Game.Mock){TestSummary=summary;Showing=!bounds.IsEmpty;return;}
 #endif
@@ -451,11 +490,13 @@ partial class Lens : ApplicationContext {
                         await Task.WhenAll(icons,text);
                         if(!Valid(revision,requested) || active!=profiles.Selected)return;
                         hovered=icons.Result;
+                        Observe("slot",SavedReads.Slot(hovered));
                         rows=text.Result;
                     }
                     build.FilterChanges();
                 }else if(inventory){
                     hovered=await Task.Run(()=>build.Inventory.Read(b,pos,rc,shift));
+                    Observe("slot",SavedReads.Slot(hovered));
                     if(!Valid(revision,requested) || active!=profiles.Selected)return;
                     build.FilterChanges();
                 }
@@ -469,7 +510,7 @@ partial class Lens : ApplicationContext {
                     // A Shift crop without inventory must not reuse an observation from a prior gesture.
                     if(trackEquipped)active.Inventory=build.Inventory;
                     if(comparison==null){
-                        Status("Need two readable items of the same type");
+                        Say("Need two readable items of the same type");
                         var lone=await Task.Run(()=>Comparison.Lone(b,pos));
                         if(lone.IsEmpty || !Valid(revision,requested))return;
                         lone.Offset(crop.Location);
@@ -477,8 +518,11 @@ partial class Lens : ApplicationContext {
                         return;
                     }
                     if(trackEquipped)comparison.TrackEquipped(active);
+                    Observe("item",SavedReads.Item(comparison.Slot));
+                    Observe("verdict",comparison.Verdict==null?"none":comparison.Verdict.Kind==GearVerdict.Replace?"replace":comparison.Verdict.Kind==GearVerdict.Keep?"keep":"check");
+                    Observe("worn",comparison.Side<0?"left":comparison.Side>0?"right":"unknown");
                     var box=comparison.Place(b,pos);
-                    if(box.IsEmpty){Status("No space for comparison");return;}
+                    if(box.IsEmpty){Say("No space for comparison");return;}
                     if(detailed)expires=SwapDeadline(expires,time.ElapsedMilliseconds,comparison.Checklist);
 #if TEST
                     if(Game.Mock){Showing=true;TestComparison=comparison;return;}
@@ -487,7 +531,7 @@ partial class Lens : ApplicationContext {
                     if(detailed && comparison.Checklist.SwapRequest!=null && active.PobRevision!=null)
                         Simulate(comparison,active,box,revision);
                     else DrawPair(comparison,box);
-                    Status(detailed?"Release Shift or Alt to clear":"Release Shift to clear");
+                    Say(detailed?"Release Shift or Alt to clear":"Release Shift to clear");
                     return;
                 }
                 Item item=null;
@@ -501,8 +545,9 @@ partial class Lens : ApplicationContext {
                 if(hasPanel && item!=null)SetHoldArea(b,pos,crop,false,true,item.Slot);
                 if(!Valid(revision,requested) || active!=profiles.Selected)return;
                 if(inventory)active.Inventory=build.Inventory;
-                if(crop.Right==game.Right)CheckWorn(active,Inventory.AtSlot(b.Size,pos),hovered,item);
-                if(item==null){Status("No readable gear");return;}
+                if(item!=null)Observe("item",SavedReads.Item(item.Slot));
+                if(crop.Right==game.Right)Observe("outcome",CheckWorn(active,Inventory.AtSlot(b.Size,pos),hovered,item));
+                if(item==null){Say("No readable gear");return;}
                 latest=item;
 #if TEST
                 if(Game.Mock){Showing=true;return;}
@@ -518,14 +563,14 @@ partial class Lens : ApplicationContext {
                     }
                 }
                 TraceHover("Read "+item.Slot+" rows="+item.Stats.Count+" shared="+item.Changes.Length);
-                Status(item.State+" • "+item.Matched+" matches");
+                Say(item.State+" • "+item.Matched+" matches");
             }
         }catch(Exception ex){
-            if(!closing && revision==version){Reset();TraceHover(ex.GetType().Name);Status("Check failed");}
-        }finally{if(!closing)SaveGear();busy=false;}
+            if(!closing && revision==version){Reset();TraceHover(ex.GetType().Name);Say("Check failed");}
+        }finally{if(!closing)SaveGear();busy=false;HandRead(shot);}
     }
     protected override void ExitThreadCore(){
-        closing=true;profiles.SaveGear();version++;if(simulation!=null)simulation.Cancel();ClosePob();timer.Stop();timer.Dispose();marks.Dispose();panel.Dispose();request.Dispose();
+        closing=true;profiles.SaveGear();reads.Flush(2000);version++;if(simulation!=null)simulation.Cancel();ClosePob();timer.Stop();timer.Dispose();marks.Dispose();panel.Dispose();request.Dispose();
         tray.Visible=false;tray.Icon.Dispose();tray.ContextMenuStrip.Dispose();tray.Dispose();
         base.ExitThreadCore();
     }

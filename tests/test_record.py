@@ -1,10 +1,12 @@
-"""tools/record.sh with a stand-in ffmpeg that records its arguments and waits. Captures nothing.
-Runs in the cloud and in Git Bash on Windows: python -I -B tests/test_record.py"""
+"""tools/record.sh with a stand-in ffmpeg that records its arguments and waits for its quit key, and,
+where a real ffmpeg is installed, with ffmpeg's own test pattern in place of the screen. Captures
+nothing. Runs in the cloud and in Git Bash on Windows: python -I -B tests/test_record.py"""
 from pathlib import Path
 import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,7 +17,14 @@ if [[ ${1:-} == -hide_banner && ${2:-} == -filters ]]; then
   exit 0
 fi
 printf '%s\\n' "$@" > "$FAKE_ARGS"
-sleep 60
+# Like ffmpeg: 'q' on stdin finishes the clip. FAKE_DEAF ignores it, to test the forced stop.
+while IFS= read -r -n 1 -t 60 key; do
+  if [[ $key == q && -z ${FAKE_DEAF:-} ]]; then
+    echo finished > "$FAKE_ARGS.quit"
+    exit 0
+  fi
+done
+[[ -n ${FAKE_DEAF:-} ]] && sleep 60
 '''
 
 
@@ -52,8 +61,9 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(args[args.index('-t') + 1], '600')        # 10 minutes by default
         self.assertIn('gdigrab', args)
         self.assertEqual(args[args.index('-framerate') + 1], '10')
-        for fixed in ('-nostdin', '-an', 'libx264'):
+        for fixed in ('-an', 'libx264'):
             self.assertIn(fixed, args)
+        self.assertNotIn('-nostdin', args)     # stdin is the script's own pipe for the quit key
         clip = Path(args[-2])
         self.assertEqual(clip.parent.as_posix(), self.out.as_posix())
         self.assertEqual(clip.suffix, '.mkv')
@@ -65,9 +75,42 @@ class RecordTest(unittest.TestCase):
         self.assertIn('already running', text)
         code, text = self.record('stop')
         self.assertEqual(code, 0, text)
-        self.assertIn('Stopped', text)
+        self.assertIn('Stopped. Clip:', text)
+        self.assertEqual(Path(str(self.args) + '.quit').read_text().strip(), 'finished')
         self.assertIn('No recording is running', self.record('status')[1])
         self.assertIn('No recording is running', self.record('stop')[1])
+
+    def test_stop_forces_only_after_the_wait(self):
+        self.started(env=dict(self.env, FAKE_DEAF='1'))
+        code, text = self.record('stop', env=dict(self.env, FROSTLENS_RECORD_STOP_WAIT='2'))
+        self.assertEqual(code, 0, text)
+        self.assertIn('Stopped by force after 2 s', text)
+        self.assertFalse(Path(str(self.args) + '.quit').exists())
+        self.assertIn('No recording is running', self.record('status')[1])
+
+    @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'no ffmpeg/ffprobe installed')
+    def test_real_ffmpeg_stop_keeps_every_frame(self):
+        env = dict(self.env, FROSTLENS_FFMPEG='ffmpeg', FROSTLENS_RECORD_GRAB='testsrc')
+        code, text = self.record('start', '1', env=env)
+        self.assertEqual(code, 0, text)
+        clip = text.strip().rsplit(': ', 1)[1]
+        time.sleep(5)
+        code, text = self.record('stop', env=env)
+        self.assertEqual(code, 0, text)
+        self.assertIn('Stopped. Clip:', text)
+        if os.name == 'nt' and clip.startswith('/'):
+            clip = subprocess.run([shutil.which('bash') or 'bash', '-c', 'cygpath -w "$1"', '_', clip],
+                                  capture_output=True, text=True).stdout.strip()
+        probe = subprocess.run(['ffprobe', '-v', 'warning', '-count_frames', '-select_streams', 'v',
+                                '-show_entries', 'stream=nb_read_frames:format=duration', '-of', 'default=nw=1',
+                                clip], capture_output=True, text=True, timeout=60)
+        self.assertEqual(probe.stderr.strip(), '', 'ffprobe warned: ' + probe.stderr)   # e.g. "ended prematurely"
+        values = dict(line.split('=', 1) for line in probe.stdout.split())
+        frames, seconds = int(values['nb_read_frames']), float(values['duration'])
+        # About 6 s ran (1 s start-up, 5 s wait, up to 1 s for the quit key): 10 frames a second,
+        # and the clip's length is what was recorded, not the 60 s limit.
+        self.assertTrue(45 <= frames <= 90, frames)
+        self.assertAlmostEqual(seconds, frames / 10, delta=0.2)
 
     def test_minutes_limits(self):
         args = self.started('30')
