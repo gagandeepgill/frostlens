@@ -195,6 +195,67 @@ static class InventoryChecks {
         }
     }
 
+    // The game draws its pointer and a key hint box ("Alt Inspect", "Shift
+    // Alt Price Check") just right of the hovered item, outside the card.
+    // From the live check of 15 Dec 2026: Alt on the body armour put that box
+    // over Ring 2, and the right column (amulet, Ring 2, boots) kept asking
+    // for a recheck with nothing swapped.
+    public static void KeyHint(Bitmap frame,Point pointer,int rows=2){
+        double u=frame.Height/1372.0;
+        Func<double,int> s=v=>(int)Math.Round(v*u);
+        using(var g=Graphics.FromImage(frame))
+        using(var shade=new SolidBrush(Color.FromArgb(215,12,10,8)))
+        using(var cap=new SolidBrush(Color.FromArgb(205,196,170)))
+        using(var text=new SolidBrush(Color.FromArgb(214,210,200)))
+        using(var magenta=new SolidBrush(Color.FromArgb(214,24,200))){
+            var box=new Rectangle(pointer.X+s(18),pointer.Y-s(6),s(192),s(27*rows+2));
+            g.FillRectangle(shade,box);
+            for(int i=0;i<rows;i++){
+                int y=box.Y+s(4+27*i);
+                g.FillRectangle(cap,box.X+s(6),y,s(34),s(19));
+                g.FillRectangle(text,box.X+s(62),y+s(4),s(i==rows-1?120:70),s(12));
+            }
+            g.FillPolygon(magenta,new[]{pointer,new Point(pointer.X+s(44),pointer.Y+s(30)),
+                new Point(pointer.X+s(40),pointer.Y+s(62)),new Point(pointer.X+s(8),pointer.Y+s(44))});
+        }
+    }
+    static void HintBox(Action<bool,string> expect){
+        // Pointer on helmet, body armour and belt: the hint lands on the
+        // amulet, Ring 2 and boots in turn.
+        var cases=new[]{
+            new{Slot="helmets",Pointer=new Point(2150,250),Card=new Rectangle(1369,0,694,300)},
+            new{Slot="body armours",Pointer=new Point(2150,380),Card=new Rectangle(1369,0,694,452)},
+            new{Slot="body armours",Pointer=new Point(2150,430),Card=new Rectangle(1369,0,694,452)},
+            new{Slot="belts",Pointer=new Point(2150,530),Card=new Rectangle(1369,120,694,452)}};
+        Func<Bitmap> panel=()=>{
+            var scene=Scene();
+            using(var g=Graphics.FromImage(scene)){
+                // Helmet, amulet, belt and boots, each with some inner shape.
+                foreach(var r in new[]{new Rectangle(2080,150,112,112),new Rectangle(2245,284,48,48),
+                    new Rectangle(2080,520,114,44),new Rectangle(2246,452,112,112)}){
+                    g.FillRectangle(Brushes.Black,r);
+                    g.FillEllipse(Brushes.Goldenrod,r.X+r.Width/6,r.Y+r.Height/6,r.Width*2/3,r.Height*2/3);
+                    g.FillRectangle(Brushes.SaddleBrown,r.X+r.Width/3,r.Y,r.Width/6,r.Height);
+                }
+            }
+            return scene;
+        };
+        foreach(var c in cases){
+            using(var scene=panel())
+            using(var frame=scene.Clone(Inventory.Crop(new Rectangle(Point.Empty,scene.Size)),scene.PixelFormat)){
+                var inv=new Inventory();
+                expect(inv.ScanPanel(frame).Result==10 && inv.Pending.Count==0,"I sees a clean panel before the hint");
+                KeyHint(scene,c.Pointer);
+                string label=c.Slot+" at "+c.Pointer.Y;
+                expect(inv.Read(scene,c.Pointer,c.Card,false).Result==c.Slot,"Alt on "+label+" beside its card");
+                expect(inv.Pending.Count==0,"["+string.Join(",",inv.Pending)+"] the game's key hint and pointer flag no other slot (Alt on "+label+")");
+                inv.Confirm(c.Slot);
+                using(var clean=panel())
+                using(var again=clean.Clone(Inventory.Crop(new Rectangle(Point.Empty,clean.Size)),clean.PixelFormat))
+                    expect(inv.ScanPanel(again).Result==10 && inv.Pending.Count==0,"the next I finds nothing to recheck (Alt on "+label+")");
+            }
+        }
+    }
     static void StableIcons(Model model,Action<bool,string> expect){
         using(var scene=Scene())
         using(var frame=scene.Clone(Inventory.Crop(new Rectangle(Point.Empty,scene.Size)),scene.PixelFormat)){
@@ -451,6 +512,7 @@ static class InventoryChecks {
         HoldAreas(expect);
         CompareMotion(expect);
         NearbyTooltip(expect);
+        HintBox(expect);
         StableIcons(model,expect);
         InventoryKey(model,expect);
         string path=Path.Combine("bin",Guid.NewGuid().ToString("N")+".tsv");
