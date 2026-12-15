@@ -291,7 +291,15 @@ For optional PoB calculations use 64-bit Python 3.13 on PATH. Run `bash build.sh
 
 Choose **Link saved PoB build for Shift + Alt** in the tray once per session and preset. Select a trusted saved XML for your current build. Relink after changing the file or importing equipment. Hold Shift + Alt on the pair. No paste, sample fallback or extra screen read is involved. The same overlay can show the main skill’s map DPS change and effective hit pool change against the saved active loadout. The saved build may differ from your character.
 
-The saved Ice Shot example took 10.21 to 10.32 seconds in three local worker runs, longer than the ordinary eight-second hold. Keep both keys pressed and the pointer still while the saved pair is checked. The overlay shows the comparison first and gives the calculation up to 20 seconds total. Releasing either key cancels the worker. A result stays visible for at most eight seconds within that limit.
+### Faster checks
+
+Linking a saved build starts one local Python worker in the background. The first load can take about ten seconds. While it loads, Shift + Alt can still show the regular comparison. Keep both keys down for the PoB result. A fast repeat skips the pending label. The 20-second total limit and eight-second result limit still apply. Releasing a key cancels an active swap. A canceled request waiting for startup leaves the background load alone.
+
+The worker remembers up to 16 successful results in memory. It checks the linked XML content and exact evidence for both items, including ring verification, before using a result again. A changed file requires relinking. Unlinking, importing, changing the preset, pausing or exiting retires the worker. It also closes after five minutes without a simulation request. The next eligible comparison can start it again. Use the matching pob_swap.py beside FrostLens.exe.
+
+Each inspection still takes at most one screenshot. The two Shift cards use separate Windows OCR engines with a fallback if the second is unavailable. The last four successful text reads are reusable only when the original crop pixels, dimensions and recognition settings match. The cache keeps text and coordinates in memory. It never stores a screenshot on disk. Each check rebuilds the verdict for the current preset and references.
+
+In the December 14 offscreen timer test, seven repeated reads of identical images had median times of 142 ms for Alt, 138 ms for Shift and 187 ms for Shift + Alt. The earlier medians were 325, 437 and 468 ms. A saved Dire Bane frame and generated boots were used. The timer included the initial hold delay and ended at the mock display step. A different tooltip or a moving background can need fresh OCR. The test excludes live game capture and desktop drawing.
 
 The named equipped rare and its slot must match the linked XML. The candidate can match another saved item or qualify as a new ring. A character equipment JSON alone has no skill tree or calculation settings. A changed file, unverified swap or expired hold gets no PoB numbers. The ordinary comparison still works.
 

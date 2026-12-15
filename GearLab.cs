@@ -67,41 +67,126 @@ static class PobSwap {
         }
     }
     public static string Run(string input,CancellationToken cancel){
+        string path=input.Split('\n')[0].TrimEnd('\r');
+        using(var session=new PobSession(path,Fingerprint(path)))return session.Run(input,cancel);
+    }
+}
+
+// One linked revision, one engine, one request in flight. A canceled waiter
+// cannot stop another request. Only an active exchange owns the worker.
+sealed class PobSession : IDisposable {
+    public readonly string Path,Revision;
+    readonly SemaphoreSlim gate=new SemaphoreSlim(1,1);
+    readonly CancellationTokenSource closed=new CancellationTokenSource();
+    Process worker;
+    // ExileLens writes a temporary XML during loading. Keep it separate so
+    // canceling a load cannot leave that snapshot in the shared temp folder.
+    string scratch;
+#if TEST
+    public string TestScratch {get{return scratch;}}
+#endif
+    const string Changed="PoB build changed · Relink XML";
+    const string Missing="PoB unavailable · Local engine missing";
+    public PobSession(string path,string revision){Path=path;Revision=revision;}
+
+    static void Stop(Process p){
+        try{if(p!=null && !p.HasExited)p.Kill();}
+        catch(InvalidOperationException){}
+        catch(System.ComponentModel.Win32Exception){}
+    }
+    void Retire(){
+        if(worker==null)return;
+        Stop(worker);
+        try{
+            if(worker.WaitForExit(1000))CleanScratch();
+        }finally{worker.Dispose();worker=null;}
+    }
+    void CleanScratch(){
+        string dir=scratch;
+        scratch=null;
+        if(dir==null)return;
+        try{
+            if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)return;
+            foreach(string file in Directory.GetFiles(dir,"exilelens-build-*.xml"))File.Delete(file);
+            Directory.Delete(dir,false);
+        }catch(IOException){}
+        catch(UnauthorizedAccessException){}
+    }
+    public void Dispose(){
+        closed.Cancel();
+        TryRetire();
+    }
+    void TryRetire(){
+        if(gate.Wait(0)){
+            try{Retire();}finally{gate.Release();}
+        }
+    }
+    Process Start(){
         string root=AppDomain.CurrentDomain.BaseDirectory;
-        var start=new ProcessStartInfo("python.exe","-I -B pob_swap.py"){
+        if(!Directory.Exists(System.IO.Path.Combine(root,PobSwap.Release,"src")) ||
+           !Directory.Exists(System.IO.Path.Combine(root,"PathOfBuilding-PoE2-0.26.0")) ||
+           !File.Exists(System.IO.Path.Combine(root,"pob_swap.py")))return null;
+        var start=new ProcessStartInfo("python.exe","-I -B -u pob_swap.py --session"){
             WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,
-            RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true
+            RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
+            StandardOutputEncoding=Encoding.UTF8
         };
-        using(var worker=new Process{StartInfo=start}){
-            string answer=null;
-            worker.OutputDataReceived+=(s,e)=>{
-                if(e.Data!=null && e.Data.StartsWith("FROST_RESULT ",StringComparison.Ordinal))
-                    answer=e.Data.Substring(13);
-            };
-            cancel.ThrowIfCancellationRequested();
-            worker.Start();
+        scratch=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"FrostLens-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(scratch);
+        start.EnvironmentVariables["TMPDIR"]=scratch;
+        start.EnvironmentVariables["TEMP"]=scratch;
+        start.EnvironmentVariables["TMP"]=scratch;
+        var p=new Process{StartInfo=start};
+        try{
+            p.Start();
+            p.BeginErrorReadLine();
+            return p;
+        }catch{Stop(p);p.Dispose();CleanScratch();throw;}
+    }
+    public string Warm(){return Exchange(Path,CancellationToken.None);}
+    public string Run(string input,CancellationToken cancel){
+        if(!input.StartsWith(Path+Environment.NewLine,StringComparison.Ordinal))return Changed;
+        return Exchange(input,cancel);
+    }
+    string Exchange(string input,CancellationToken cancel){
+        using(var limit=CancellationTokenSource.CreateLinkedTokenSource(cancel,closed.Token)){
+            limit.CancelAfter(60000);
+            gate.Wait(limit.Token);
             try{
-                worker.BeginOutputReadLine();
-                worker.BeginErrorReadLine();
-                using(var limit=CancellationTokenSource.CreateLinkedTokenSource(cancel)){
-                    limit.CancelAfter(60000);
-                    using(limit.Token.Register(()=>{
-                        try{if(!worker.HasExited)worker.Kill();}
-                        catch(InvalidOperationException){}
-                        catch(System.ComponentModel.Win32Exception){}
-                    })){
-                        var data=Encoding.UTF8.GetBytes(input);
-                        using(var pipe=worker.StandardInput.BaseStream)pipe.Write(data,0,data.Length);
-                        worker.WaitForExit();
-                        cancel.ThrowIfCancellationRequested();
-                        if(limit.IsCancellationRequested)return "PoB timed out. Try a smaller build.";
+                limit.Token.ThrowIfCancellationRequested();
+                if(PobSwap.Fingerprint(Path)!=Revision){Retire();return Changed;}
+                if(worker!=null && worker.HasExited)Retire();
+                if(worker==null)worker=Start();
+                var current=worker;
+                if(current==null)return Missing;
+                string nonce=Guid.NewGuid().ToString("N");
+                string prefix="FROST_REPLY "+nonce+" ";
+                string reply=null;
+                using(limit.Token.Register(()=>Stop(current))){
+                    var bytes=Encoding.ASCII.GetBytes(nonce+" "+Revision+" "+
+                        Convert.ToBase64String(Encoding.UTF8.GetBytes(input))+"\n");
+                    var pipe=current.StandardInput.BaseStream;
+                    pipe.Write(bytes,0,bytes.Length);
+                    pipe.Flush();
+                    string line;
+                    while((line=current.StandardOutput.ReadLine())!=null){
+                        if(!line.StartsWith(prefix,StringComparison.Ordinal))continue;
+                        using(var memory=new MemoryStream(Encoding.UTF8.GetBytes(line.Substring(prefix.Length))))
+                            reply=(string)new DataContractJsonSerializer(typeof(string)).ReadObject(memory);
+                        break;
                     }
                 }
-                if(worker.ExitCode!=0 || string.IsNullOrEmpty(answer))return "PoB failed. Check Python and run bash setup-pob.sh.";
-                using(var stream=new MemoryStream(Encoding.UTF8.GetBytes(answer)))
-                    return (string)new DataContractJsonSerializer(typeof(string)).ReadObject(stream);
+                limit.Token.ThrowIfCancellationRequested();
+                if(reply==null)throw new IOException("PoB closed without a result.");
+                if(reply==Changed || PobSwap.Fingerprint(Path)!=Revision){Retire();return Changed;}
+                return reply;
+            }catch{
+                Retire();
+                limit.Token.ThrowIfCancellationRequested();
+                throw;
             }finally{
-                if(!worker.HasExited)worker.Kill();
+                gate.Release();
+                if(closed.IsCancellationRequested)TryRetire();
             }
         }
     }

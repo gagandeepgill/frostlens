@@ -51,6 +51,7 @@ class Lens : ApplicationContext {
     }
     void SelectBuild(Build b){
         Reset();profiles.Selected.ConfirmedStats=null;profiles.Selected=b;
+        RefreshPob();
         try{profiles.Save();}catch(Exception){MessageBox.Show("The profile is active for this session. Windows could not save it.","FrostLens");}
         MenuBuilds();
     }
@@ -127,7 +128,7 @@ class Lens : ApplicationContext {
         menu.Items.Add(import);
         menu.Items.Add("Link saved PoB build for Shift + Alt…",null,(s,e)=>LinkPob());
         menu.Items.Add("Unlink PoB build",null,(s,e)=>{
-            Reset();profiles.Selected.PobPath=profiles.Selected.PobRevision=null;
+            Reset();profiles.Selected.PobPath=profiles.Selected.PobRevision=null;ClosePob();
         });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Show sample for 12 seconds",null,(s,e)=>Preview());
@@ -158,7 +159,7 @@ class Lens : ApplicationContext {
         track.Click+=(s,e)=>{scan.Enabled=track.Checked;SetTracking(track.Checked);};
         menu.Items.Add(track);
         var pause=new ToolStripMenuItem("Pause all item checks"){CheckOnClick=true};
-        pause.Click+=(s,e)=>{paused=pause.Checked; Reset();Status(paused?"Paused":"Waiting for Path of Exile 2");};
+        pause.Click+=(s,e)=>{paused=pause.Checked; Reset();RefreshPob();Status(paused?"Paused":"Waiting for Path of Exile 2");};
         menu.Items.Add(pause);
         var highlight=new ToolStripMenuItem("Highlight priorities inside tooltip"){Checked=true,CheckOnClick=true};
         highlight.Click+=(s,e)=>{inline=highlight.Checked;Reset();};
@@ -208,6 +209,22 @@ class Lens : ApplicationContext {
         if(!enabled)foreach(var build in profiles.All)build.ClearTracked();
     }
     CancellationTokenSource simulation;
+    PobSession pob;
+    long retirePob;
+    void ClosePob(){
+        if(pob!=null){pob.Dispose();pob=null;}
+    }
+    void RefreshPob(){
+        ClosePob();
+        var build=profiles.Selected;
+        if(paused || build.PobPath==null || build.PobRevision==null)return;
+        var session=pob=new PobSession(build.PobPath,build.PobRevision);
+        retirePob=time.ElapsedMilliseconds+300000;
+        Task.Run(()=>{
+            try{session.Warm();}
+            catch(Exception){/* A later manual comparison can retry. */}
+        });
+    }
     void LinkPob(){
         if(choosing || closing)return;
         choosing=true;Reset();
@@ -218,37 +235,56 @@ class Lens : ApplicationContext {
                 string hash=PobSwap.Fingerprint(dialog.FileName);
                 profiles.Selected.PobPath=dialog.FileName;
                 profiles.Selected.PobRevision=hash;
+                RefreshPob();
                 Status("PoB linked for "+profiles.Selected.Name);
             }
         }catch(Exception){Status("Could not link build");}
         finally{choosing=false;}
     }
-    // The initial comparison is already visible. Only a linked swap needs
+    // Only a linked swap needs
     // more time, and a late result must never revive an expired hold.
     internal static long SwapDeadline(long expires,long now,ShiftChecklist check){
         return check.SwapRequest!=null && now<expires?expires+12000:expires;
+    }
+    void DrawPair(Comparison pair,Rectangle box){
+        using(var layer=pair.Render(box.Size))marks.ShowLayer(layer,box.Location);
+    }
+    // Give an exact repeat one frame to return before painting a pending label.
+    // A slower calculation must not block the ordinary verdict.
+    internal static async Task<string> FirstFrame(Task<string> answer,Action pending,CancellationToken token){
+        if(!answer.IsCompleted)await Task.WhenAny(answer,Task.Delay(16));
+        if(!token.IsCancellationRequested && !answer.IsCompleted)pending();
+        return await answer;
     }
     async void Simulate(Comparison pair,Build active,Rectangle box,int revision){
         var request=pair.Checklist.SwapRequest;
         if(request==null)return;
         var path=active.PobPath;
         var hash=active.PobRevision;
+        if(path==null || hash==null)return;
+        if(pob==null || pob.Path!=path || pob.Revision!=hash){
+            ClosePob();
+            pob=new PobSession(path,hash);
+        }
+        retirePob=time.ElapsedMilliseconds+300000;
+        var session=pob;
         using(var source=new CancellationTokenSource()){
             simulation=source;
             string result="PoB unavailable · Check saved build";
             try{
-                result=await Task.Run(()=>{
-                    if(PobSwap.Fingerprint(path)!=hash)return "PoB build changed · Relink XML";
-                    string answer=PobSwap.Run(request,source.Token);
-                    return PobSwap.Fingerprint(path)==hash?answer:"PoB build changed · Relink XML";
-                });
+                var answer=Task.Run(()=>session.Run(request,source.Token));
+                result=await FirstFrame(answer,()=>{
+                    if(session!=pob || !Valid(revision,Hold.Detail) || active!=profiles.Selected ||
+                        path!=active.PobPath || hash!=active.PobRevision)return;
+                    try{DrawPair(pair,box);}catch(Exception){Reset();}
+                },source.Token);
             }catch(Exception){/* Keep the visible gear comparison on engine failure. */}
             finally{if(simulation==source)simulation=null;}
-            if(source.IsCancellationRequested || !Valid(revision,Hold.Detail) ||
+            if(source.IsCancellationRequested || session!=pob || !Valid(revision,Hold.Detail) ||
                 active!=profiles.Selected || path!=active.PobPath || hash!=active.PobRevision)return;
             expires=Math.Min(expires,time.ElapsedMilliseconds+8000);
             pair.Checklist.Simulation=result;
-            try{using(var layer=pair.Render(box.Size))marks.ShowLayer(layer,box.Location);}
+            try{DrawPair(pair,box);}
             catch(Exception){Reset();}
         }
     }
@@ -270,6 +306,7 @@ class Lens : ApplicationContext {
                 if(MessageBox.Show(gear.Preview(build),"FrostLens   /   Check your gear",MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
                 gear.Apply(build);
+                ClosePob();
                 latest=null;
                 MenuBuilds();
                 Status(gear.Count+" positions loaded");
@@ -331,6 +368,7 @@ class Lens : ApplicationContext {
     }
     void Tick(object sender,EventArgs e){
         if(closing||choosing)return;
+        if(pob!=null && simulation==null && time.ElapsedMilliseconds>=retirePob)ClosePob();
 #if TEST
         if(!Game.Mock)
 #endif
@@ -496,8 +534,9 @@ class Lens : ApplicationContext {
                     if(Game.Mock){Showing=true;return;}
 #endif
                     box.Offset(crop.Location);
-                    using(var layer=comparison.Render(box.Size))marks.ShowLayer(layer,box.Location);
-                    if(detailed)Simulate(comparison,active,box,revision);
+                    if(detailed && comparison.Checklist.SwapRequest!=null && active.PobRevision!=null)
+                        Simulate(comparison,active,box,revision);
+                    else DrawPair(comparison,box);
                     Status(detailed?"Release Shift or Alt to clear":"Release Shift to clear");
                     return;
                 }
@@ -537,7 +576,7 @@ class Lens : ApplicationContext {
         }finally{busy=false;}
     }
     protected override void ExitThreadCore(){
-        closing=true;version++;if(simulation!=null)simulation.Cancel();timer.Stop();timer.Dispose();marks.Dispose();panel.Dispose();request.Dispose();
+        closing=true;version++;if(simulation!=null)simulation.Cancel();ClosePob();timer.Stop();timer.Dispose();marks.Dispose();panel.Dispose();request.Dispose();
         tray.Visible=false;tray.Icon.Dispose();tray.ContextMenuStrip.Dispose();tray.Dispose();
         base.ExitThreadCore();
     }

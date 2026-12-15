@@ -11,6 +11,8 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading.Tasks;
+using System.Threading;
+using System.Security.Cryptography;
 
 enum Hold { None, Alt, Shift, Detail, Inventory, Blocked }
 static class Game {
@@ -94,19 +96,96 @@ static class Game {
 }
 class Fragment { public string Text; public Rectangle Box; }
 static class Reader {
-    static OcrEngine English(){return OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("en-US"));}
-    static readonly OcrEngine engine=English();
-    // Each Windows engine accepts only one operation at a time. The panel
-    // title can run alongside a single tooltip, even on a cold first press.
-    static readonly Lazy<OcrEngine> heading=new Lazy<OcrEngine>(English);
-    public static bool Ready{get{return engine!=null;}}
-    public static async Task<Fragment[]> Scan(Bitmap input){
-        double scale=Math.Min(2.4,1000.0/input.Width);
-        using(var b=new Bitmap(input,(int)(input.Width*scale),(int)(input.Height*scale))){return await Recognize(b,scale,engine,135,4).ConfigureAwait(false);}
+    // A Windows OCR engine accepts one operation at a time, including
+    // the optional percent retry. A second card can use its own engine.
+    sealed class Lane {
+        readonly SemaphoreSlim gate=new SemaphoreSlim(1,1);
+        readonly Lazy<OcrEngine> english=new Lazy<OcrEngine>(English);
+        static OcrEngine English(){
+            try{return OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("en-US"));}
+            catch(COMException){return null;}
+            catch(ArgumentException){return null;}
+            catch(InvalidOperationException){return null;}
+        }
+        public bool Ready{get{return english.Value!=null;}}
+        public async Task<Fragment[]> Run(Bitmap b,double scale,int threshold,int factor){
+            if(!Ready)return null;
+            await gate.WaitAsync().ConfigureAwait(false);
+            try{
+#if TEST
+                if(this==right){
+                    Interlocked.Increment(ref TestRight);
+                    if(TestFailure)throw new InvalidOperationException("Secondary OCR unavailable");
+                }
+#endif
+                return await Recognize(b,scale,english.Value,threshold,factor).ConfigureAwait(false);
+            }catch(COMException){return null;}
+            catch(ArgumentException){return null;}
+            catch(InvalidOperationException){return null;}
+            finally{gate.Release();}
+        }
     }
-    public static Task<Fragment[]> Heading(Bitmap b){
-        var reader=heading.Value;
-        return reader==null?Task.FromResult(new Fragment[0]):Recognize(b,1,reader,175,5);
+    static readonly Lane main=new Lane(),right=new Lane(),heading=new Lane();
+    public static bool Ready{get{return main.Ready;}}
+
+    // Retain only a few local OCR results. Hash the original crop before
+    // resizing or applying a threshold. No bitmap, item or verdict is kept.
+    const int Limit=4;
+    static readonly Dictionary<string,Fragment[]> recent=new Dictionary<string,Fragment[]>();
+    static readonly Queue<string> order=new Queue<string>();
+    static Fragment[] Copy(Fragment[] lines){
+        return lines.Select(row=>new Fragment{Text=row.Text,Box=row.Box}).ToArray();
+    }
+    static unsafe string Key(Bitmap image,double scale,int threshold,int factor){
+        var bounds=new Rectangle(Point.Empty,image.Size);
+        var bits=image.LockBits(bounds,ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
+        try{
+            if(bits.Stride!=4*bounds.Width)return null;
+            using(var bytes=new System.IO.UnmanagedMemoryStream((byte*)bits.Scan0,(long)bits.Stride*bounds.Height))
+            using(var hash=new SHA256Cng()){
+                return bounds.Width+"x"+bounds.Height+":"+BitConverter.DoubleToInt64Bits(scale)+":"+
+                    threshold+":"+factor+":"+Convert.ToBase64String(hash.ComputeHash(bytes));
+            }
+        }catch(CryptographicException){return null;}
+        finally{image.UnlockBits(bits);}
+    }
+#if TEST
+    public static int TestHits,TestRight;
+    public static bool TestFailure;
+    public static void TestReset(){
+        lock(recent){recent.Clear();order.Clear();TestHits=TestRight=0;TestFailure=false;}
+    }
+    public static int TestCount{get{lock(recent)return recent.Count;}}
+#endif
+    public static Task<Fragment[]> Scan(Bitmap input,bool second=false){
+        return Read(input,Math.Min(2.4,1000.0/input.Width),second?right:main,135,4);
+    }
+    public static Task<Fragment[]> Heading(Bitmap b){return Read(b,1,heading,175,5);}
+    static async Task<Fragment[]> Read(Bitmap input,double scale,Lane lane,int threshold,int factor){
+        string key=Key(input,scale,threshold,factor);
+        Fragment[] lines;
+        if(key!=null)lock(recent){
+            if(recent.TryGetValue(key,out lines)){
+#if TEST
+                TestHits++;
+#endif
+                return Copy(lines);
+            }
+        }
+        using(var resized=lane==heading?null:new Bitmap(input,(int)(input.Width*scale),(int)(input.Height*scale))){
+            var bitmap=resized??input;
+            lines=await lane.Run(bitmap,scale,threshold,factor).ConfigureAwait(false);
+            if(lines==null && lane==right)lines=await main.Run(bitmap,scale,threshold,factor).ConfigureAwait(false);
+        }
+        if(lines==null)return new Fragment[0];
+        if(key!=null && lines.Length>0 && lines.Length<=64)lock(recent){
+            if(!recent.ContainsKey(key)){
+                if(order.Count>=Limit)recent.Remove(order.Dequeue());
+                recent.Add(key,Copy(lines));
+                order.Enqueue(key);
+            }
+        }
+        return lines;
     }
     static async Task<Fragment[]> Recognize(Bitmap b,double scale,OcrEngine reader,int threshold,int factor){
         int w=b.Width,h=b.Height;

@@ -1,5 +1,9 @@
 """Offscreen rejection checks. Real PoB runs in Check.exe gear-lab integration."""
 from pathlib import Path
+import base64
+import hashlib
+import json
+import os
 import sys
 import tempfile
 import unittest
@@ -46,6 +50,53 @@ class RingTest(unittest.TestCase):
 
     def evaluate(self):
         return swap.evaluate(self.engine, self.path, self.worn, self.candidate, self.proof)
+
+    def test_repeat_is_exact_and_revision_bound(self):
+        live = swap.Session(self.engine)
+        data = self.path.read_bytes()
+        revision = base64.b64encode(hashlib.sha256(data).digest()).decode()
+        payload = str(self.path) + "\n"
+
+        def run():
+            return live.check(payload + json.dumps([self.worn, self.candidate, self.proof]), revision)
+
+        self.assertEqual(live.check(str(self.path), revision), "ready")
+        first = run()
+        self.assertIn("DPS +10.0%", first)
+        self.assertEqual(first, run())
+        self.assertEqual(self.engine.evaluate_candidate.call_count, 1)
+        self.proof[0] = "missing"
+        self.assertEqual(run(), swap.UNVERIFIED)
+        self.proof[0] = "ring-v1"
+        self.candidate[3] = "+111 to maximum Life"
+        self.assertEqual(run(), first)
+        self.assertEqual(self.engine.evaluate_candidate.call_count, 2)
+        self.worn[0] = "Wrong Loop"
+        self.assertEqual(run(), swap.UNVERIFIED)
+        self.worn[0] = "Old Loop"
+        stat = self.path.stat()
+        self.path.write_bytes(data.replace(b"Old Loop", b"New Loop"))
+        os.utime(self.path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        self.assertEqual(run(), swap.CHANGED)
+        self.assertEqual(self.engine.evaluate_candidate.call_count, 2)
+
+    def test_session_never_remembers_failures_or_other_builds(self):
+        live = swap.Session(self.engine)
+        revision = base64.b64encode(hashlib.sha256(self.path.read_bytes()).digest()).decode()
+        request = str(self.path) + "\n" + json.dumps([self.worn, self.candidate, self.proof])
+        self.result["restore"]["pass"] = False
+        self.assertEqual(live.check(request, revision), swap.UNVERIFIED)
+        self.engine.invalidate_build.assert_called_once()
+        self.assertFalse(live.results)
+        self.result["restore"]["pass"] = True
+        self.assertIn("DPS +10.0%", live.check(request, revision))
+        self.assertEqual(self.engine.evaluate_candidate.call_count, 2)
+        other = self.path.with_name("other.xml")
+        other.write_bytes(self.path.read_bytes())
+        self.assertEqual(live.check(str(other), revision), swap.CHANGED)
+        for value in range(100, 120):
+            live.check(request.replace("+110 to", "+" + str(value) + " to"), revision)
+        self.assertEqual(len(live.results), 16)
 
     def test_exact_slot_and_text(self):
         self.assertIn("DPS +10.0% · EHP -20.0%", self.evaluate())

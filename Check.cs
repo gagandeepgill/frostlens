@@ -1792,6 +1792,7 @@ class Check {
         SlotChecks(m);
         EquipmentChecks(m);
         if(background)BackgroundPickerChecks(m);
+        if(background)ReaderSpeedChecks.Run(m,Pair(),Expect);
         else GuidePickerChecks(m);
         AltMatchChecks(m);
         CompareChecks(m,null);
