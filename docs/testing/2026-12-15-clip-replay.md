@@ -45,7 +45,7 @@ expect pending none
 
 - `source <text>`: where the frame came from (clip and time). Optional, printed with failures.
 - `stamp <commit>`: the FrostLens build that made the frame or the saved read. Optional, printed.
-- `build <n>`: which default build the throwaway profile selects, 1 to 4 (1 Ice Shot Early, 2 midgame, 3 hybrid, 4 crit). Optional, default 1.
+- `build <n>`: which default build the throwaway profile selects, 1 to 4 (1 Ice Shot Early, 2 midgame, 3 hybrid, 4 crit). Optional, default 1. After the first step, `build <n>` switches preset the way the build picker does (v2).
 - `step <gesture> <frame> <x> <y> [game <w> <h> at <left> <top>]`
   - gesture: `I`, `Alt`, `Shift` or `Detail` (Shift + Alt).
   - `x y`: the pointer hot spot in frame pixels (the tip of the game's magenta crystal: its top-left point). `auto auto` lets the runner take the top-left magenta pixel in the right half of the frame, but magenta item icons (runes, gems) fool it: give real numbers.
@@ -53,6 +53,10 @@ expect pending none
   - Each step is one fresh press: a neutral sample, the key down, the usual delay, one capture, wait for the read (5 s cap), check the expect lines, then release.
   - Steps share one FrostLens and one profile, in order. Each case starts from an empty throwaway profile, so give an earlier `step I` (and `step Alt` saves) when the answer depends on them.
 - `seed <slot>[,<slot>...]` or `seed all`: no key press. Saves a sample item in each slot as if Alt had saved it (`Build.Inspect`), and takes the slot's icon from the last I or Alt as its baseline. Use it after a clean I, so that later steps can flag those slots. Works the same in the cloud and on the PC. The sample items are not the real gear, so don't use `seed` in a Shift case whose verdict depends on the saved item.
+- `slide <frame> <x> <y> [game <w> <h> at <left> <top>]` (v2): right after an `Alt`, `Shift` or `Detail` step (or another slide). That step's key stays down; the game shows the new frame and the pointer moves there, then FrostLens gets about 400 ms (the Shift "held" hint waits for 150 ms of rest) and the read to finish. Its expect lines judge only what happened after the move: `read yes` means a new read, `panel` is what is on screen now. The key is released after the last slide.
+- `import <json> set <1|2> [old]` (v2): the tray import after Yes (`Equipment.Read`, `Apply`, reset, save), without the dialogs, on the selected preset. `old` = the file is over an hour old (slots wait for the next I). The json path is relative to the case. A file the importer refuses makes the case broken. The real `poe_api_response.json` is private: PC only, never in the repo.
+- `restart` (v2): closes FrostLens (which saves gear, like a real exit) and starts a new one on the same throwaway profile, so later steps see only what was saved to disk.
+- After `import`, `restart` or a mid-case `build`, only the state fields `pending`, `stored` and `savedcount` can be checked.
 - `expect <field> <value>`: checked after the step above it. A step with no expect lines only sets up state.
 - `observed <field> <value...>`: what FrostLens said when the read was made live (the saved reads tick writes these: `slot`, `item`, `outcome`, `pending`, `status`, `verdict`, `worn`). The runner never checks them and never treats them as truth; it prints them beside the replay's own answer so a person can label the case.
 - A case with no `expect` line at all is **unlabelled**: it runs, its answers are printed, and it is counted as `unlabelled`, never as a pass. To label a saved read, copy its folder and add `expect` lines.
@@ -86,6 +90,8 @@ Slot names: `quiver helmet body gloves boots belt amulet ring1 ring2 bow` (`ring
 | `verdict` | `replace`, `keep`, `check`, `none` | the panel's banner (`check` = "check first") |
 | `worn` | `left`, `right`, `unknown` | which Shift card FrostLens took as the worn one |
 | `hint` | `one-card`, `held`, `none` | the Shift hint shown instead of a panel |
+| `stored` (v2) | `<slot> import`, `<slot> alt`, `<slot> both`, `<slot> none` | where the slot's saved item comes from, pending or not: an import (or a manual pick), an Alt or Shift reading, both (an Alt over an import keeps the import as fallback), or nothing |
+| `savedcount` (v2) | `<preset 1-4> <n>` or `<preset> <n> partial <m>` | that preset's tray count "n of 10 saved" (complete saves, not pending); with `partial`, the partial count too |
 
 ## Results
 
@@ -93,11 +99,16 @@ Each expect line gets one result; the case gets the worst of its lines.
 
 - **pass**: FrostLens gave the expected answer.
 - **retry**: FrostLens declined honestly where the case expects an answer: nothing saved ("Not saved", no card read), no panel, a one-card hint, verdict `check` or worn `unknown` where a side was expected, fewer slots checked than expected, "Inventory not visible". The owner would press again. Tracked as the retry rate.
+- `stored` and `savedcount` are never retry: a difference is WRONG (they are saved state, not a read).
 - **WRONG**: FrostLens claimed something false: saved a different slot, saved where `none` was expected, a `pending` set with an extra slot (false recheck) or a missing one (missed change), more slots checked than expected, opposite verdict, the worn side swapped, a panel where `none` was expected.
 - **broken**: the case could not run (bad line, missing frame). Counts like WRONG for the exit code.
 
 Output: one line per case (`pass`, `retry`, `WRONG`, `broken`, `unlabelled`, `skipped` + case name and source), then under it each differing field with expected and actual, and each step's answers when the case did not pass; then totals: `cases N  pass P  retry R  WRONG W  broken B  unlabelled U  retry rate R/(P+R+W)`. Exit code 0 only with zero WRONG and zero broken.
 
-## Not in v1
+## v2 step kinds (slide, import, restart)
 
-Key timing (holds shorter than the delay, slides while held, Alt-Tab), start-up and PoB import are not frame cases. Write those as findings with the steps to reproduce; if one needs a new step kind, tell the replay thread and it will add one.
+Added for the start-up audit (B2, Alt held while gliding to the next item) and the import and saving audit (import, then restart, then check what is stored). The focused run's self-check runs a generated v2 case (Alt, slide, restart, synthetic import, restart, preset switch), a WRONG one and a broken one; no play and no real json. Private v2 cases (two slides on clip frames, and an import-then-Alt template for the PC) are in project files under `frostlens-replay-v2/cases/`.
+
+Cloud: `stored` and `savedcount` are judged until the stubbed run stands in for an Alt save in that case; after that they are skipped, since the stand-in is not the real item.
+
+Still not frame cases: key timing (holds shorter than the delay, Alt-Tab), first tap after focus, dialogs behind the game. Write those as findings with the steps to reproduce, or as mock checks in `HoldChecks.cs`.
