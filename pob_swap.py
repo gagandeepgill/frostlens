@@ -530,7 +530,24 @@ def refusal(proof):
     return UNVERIFIED
 
 
-def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
+def plain_rows(seen, proof):
+    """A card-plain item's rows without the printed quality row, which must equal the proof's."""
+    if len(seen) > 2:
+        printed = re.fullmatch(r"quality: \+([1-9]|[1-3][0-9]|40)%", key(seen[2]))
+        if printed:
+            return [*seen[:2], *seen[3:]] if printed[1] == str(proof[6]) else None
+    return seen
+
+
+def plain_proof(seen, proof, root):
+    """The parsed card-plain proof of a card, or None."""
+    if not (isinstance(proof, list) and len(proof) > 6 and proof[0] == "card-plain"):
+        return None, None
+    rows = plain_rows(seen, proof)
+    return (rows, card_proof(rows, proof, root)) if rows else (None, None)
+
+
+def evaluate(engine, path, worn, candidate, proof=None, worn_proof=None, *, expected=None):
     if path.suffix.lower() != ".xml" or path.stat().st_size > 16_777_216:
         return UNVERIFIED
     # Check the exact same bytes before and after loading the engine.
@@ -542,13 +559,19 @@ def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
     # Plain Shift names why the character could not judge; Shift + Alt keeps its line.
     plain = isinstance(proof, list) and proof[:1] in (["card-plain"], ["card-plain-none"])
     spare = PLAIN_SPARE if plain else UNVERIFIED
-    # A card-plain proof carries the printed quality; a saved copy of the spare is matched with it.
-    shown = candidate
-    if (plain and proof[0] == "card-plain" and len(proof) > 6 and re.fullmatch(r"[1-9]\d?", str(proof[6]))
-            and len(candidate) >= 2 and proof[1] not in WEAPON_SLOTS):
-        shown = [*candidate[:2], f"Quality: +{proof[6]}%", *candidate[2:]]
-    options = [raw for raw in items if matches(raw, shown)]
-    if sum(matches(raw, worn) for raw in items) != 1:
+    options = [raw for raw in items if matches(raw, candidate)]
+    found = sum(matches(raw, worn) for raw in items)
+    # Plain Shift after a gear change: the worn item isn't in the save. Gear
+    # comes from FrostLens's own read instead (owner's fallback B): the worn
+    # card of this same capture, proven like a new spare. PoB then wears it
+    # first and compares the spare against it. Never a misread of a saved item.
+    worn_rows, worn_card = None, None
+    if found == 0 and plain:
+        worn_rows, worn_card = plain_proof(worn, worn_proof, root)
+        if (not worn_card or worn_card["kind"] == "Ring"
+                or any(key(worn[0]) in map(key, text.splitlines()[:3]) for text in items)):
+            return PLAIN_WORN
+    elif found != 1:
         return PLAIN_WORN if plain else UNVERIFIED
     if len(options) > 1:
         return spare
@@ -558,7 +581,10 @@ def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
         # Do not reinterpret a partial read of an existing item as a new drop.
         if any(key(candidate[0]) in map(key, text.splitlines()[:3]) for text in items):
             return spare
-        card = card_proof(candidate, proof, root)
+        if plain:
+            rows, card = plain_proof(candidate, proof, root)
+        else:
+            rows, card = candidate, card_proof(candidate, proof, root)
         raw = card is None and new_ring(candidate, proof, root)
         if card is None and not raw:
             return refusal(proof)
@@ -568,13 +594,13 @@ def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
     if engine.loaded_source.data != data:
         return UNVERIFIED
     # Saved items with filled runes (the Greatbow keeps its own check in verify_bow).
-    saved = [text for text, seen in ((next(t for t in items if matches(t, worn)), worn),
+    saved = [text for text, seen in ((next((t for t in items if matches(t, worn)), None), worn),
                                      (None if fresh else raw, candidate))
              if text and key(seen[1]) != "greatbow" and has_runes(text)]
     if saved and (bonded_usable(engine) or not all(saved_runes_kept(engine, text) for text in saved)):
         return UNVERIFIED
     if fresh and card:
-        raw = plain_raw(engine, candidate, card) if card["plain"] else card_raw(engine, candidate, card)
+        raw = plain_raw(engine, rows, card) if card["plain"] else card_raw(engine, candidate, card)
         if not raw:
             return spare
     elif fresh:
@@ -587,19 +613,46 @@ def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
     item = parsed.get("item") or {}
     if not parsed.get("parse_ok") or not item.get("identified") or item.get("unparsed_mod_lines") != 0:
         return spare
-    if fresh and card and not card_matches(engine, raw, candidate, card, item):
+    if fresh and card and not card_matches(engine, raw, rows, card, item):
         return spare
+    worn_raw = None
+    if worn_card:
+        worn_raw = plain_raw(engine, worn_rows, worn_card)
+        worn_parsed = engine.parse_item(worn_raw) if worn_raw else {}
+        worn_item = worn_parsed.get("item") or {}
+        if (not worn_raw or not worn_parsed.get("parse_ok") or not worn_item.get("identified")
+                or worn_item.get("unparsed_mod_lines") != 0 or item.get("type") != worn_card["kind"]
+                or not card_matches(engine, worn_raw, worn_rows, worn_card, worn_item)):
+            return PLAIN_WORN
     if fresh and not card and (item.get("type") != "Ring" or item.get("rarity") != "RARE"
                   or key(item.get("base_name", "")) != key(candidate[1])
                   or item.get("level_req") != int(proof[1])
                   or any(item.get("req_" + stat) != 0 for stat in ("str", "dex", "int"))):
         return UNVERIFIED
-    slots = [x["slot"] for x in engine.get_equipment()["equipment"]
-             if x.get("equipped") and x["slot"] in parsed["compatible_slots"]
-             and matches(x.get("raw") or "", worn)]
+    if worn_card:
+        # The one slot of that kind (rings, with two slots, refused above).
+        slots = [WEAPON_ENGINE_SLOT.get(worn_card["kind"], worn_card["kind"])]
+        if slots[0] not in parsed["compatible_slots"]:
+            return PLAIN_WORN
+    else:
+        slots = [x["slot"] for x in engine.get_equipment()["equipment"]
+                 if x.get("equipped") and x["slot"] in parsed["compatible_slots"]
+                 and matches(x.get("raw") or "", worn)]
     if len(slots) != 1 or (card and WEAPON_ENGINE_SLOT.get(card["kind"], slots[0]) != slots[0]):
         return UNVERIFIED
     range_check = "greatbow" in (key(worn[1]), key(candidate[1]))
+    if range_check and worn_card:
+        # The Greatbow range check needs the worn bow as saved.
+        return PLAIN_WORN
+    base = None
+    if worn_card:
+        # The character wearing the worn card's item: the baseline for the spare.
+        base = engine.evaluate_candidate(slots[0], worn_raw, context="MAP")
+        kept = base["candidate"]
+        if (not base["restore"]["pass"] or base["slot"] != slots[0] or base["context"] != "MAP"
+                or not kept["item_present"] or kept["primary_skill_changed"]):
+            engine.invalidate_build()
+            return PLAIN_WORN
     if range_check:
         worn_raw = next(text for text in items if matches(text, worn))
         result = bow_swap(engine, slots[0], raw, worn_raw, worn, candidate, card if fresh else None)
@@ -624,12 +677,17 @@ def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
     a, b = dps["current"], dps["candidate"]
     ehp = delta["defense"]["ehp"]
     c, d = ehp["current"], ehp["candidate"]
+    if base:
+        # Against the worn card's item, not the save's.
+        a, c = base["delta"]["offense"]["primary_dps"]["candidate"], base["delta"]["defense"]["ehp"]["candidate"]
     if not all(isinstance(x, (int, float)) and math.isfinite(x) and x >= 0 for x in (a, b, c, d)) or not a or not c:
         return UNVERIFIED
     if range_check:
         label += " (in range)"
     if fresh:
         label = "new item · " + label
+    if worn_card:
+        label = "worn card · " + label
     return f"PoB map · {label} DPS {(b-a)/a:+.1%} · EHP {(d-c)/c:+.1%}"
 
 

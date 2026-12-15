@@ -119,10 +119,10 @@ static class PobJudge {
     public sealed class Answer {
         public string Skill;
         public double Dps,Ehp;
-        public bool NewItem;
+        public bool NewItem,WornCard;
     }
     static readonly Regex map=new Regex(
-        @"^PoB map · (?<new>new item · )?(?<skill>[a-zA-Z0-9 '-]{1,24})(?: \(in range\))? DPS (?<dps>[+-][0-9]+\.[0-9])% · EHP (?<ehp>[+-][0-9]+\.[0-9])%$");
+        @"^PoB map · (?<worn>worn card · )?(?<new>new item · )?(?<skill>[a-zA-Z0-9 '-]{1,24})(?: \(in range\))? DPS (?<dps>[+-][0-9]+\.[0-9])% · EHP (?<ehp>[+-][0-9]+\.[0-9])%$");
     // Only the worker's own result line; anything else is no answer.
     public static Answer Parse(string text){
         var m=text==null?null:map.Match(text);
@@ -132,7 +132,7 @@ static class PobJudge {
                 System.Globalization.CultureInfo.InvariantCulture,out dps) ||
             !double.TryParse(m.Groups["ehp"].Value,System.Globalization.NumberStyles.AllowLeadingSign|System.Globalization.NumberStyles.AllowDecimalPoint,
                 System.Globalization.CultureInfo.InvariantCulture,out ehp))return null;
-        return new Answer{Skill=m.Groups["skill"].Value.Trim(),Dps=dps,Ehp=ehp,NewItem=m.Groups["new"].Success};
+        return new Answer{Skill=m.Groups["skill"].Value.Trim(),Dps=dps,Ehp=ehp,NewItem=m.Groups["new"].Success,WornCard=m.Groups["worn"].Success};
     }
     public static bool Swap(double dps,double ehp){
         return dps>=Up && ehp>=-Flat || ehp>=Up && dps>=-Flat;
@@ -175,8 +175,11 @@ static class PobJudge {
         return decimal.TryParse(v.TrimEnd('%'),System.Globalization.NumberStyles.AllowDecimalPoint,
             System.Globalization.CultureInfo.InvariantCulture,out d)?d:-1;
     }
-    public static string By(string character){
-        return "Judged by Path of Building with your "+(string.IsNullOrEmpty(character)?"character":character);
+    // wornSlot: set when PoB wore the worn item from this card, because the
+    // save has other gear there (a gear change since the last import).
+    public static string By(string character,string wornSlot=null){
+        return "Judged by Path of Building with your "+(string.IsNullOrEmpty(character)?"character":character)+
+            (wornSlot==null?"":" · your "+Reference.Label(wornSlot)+" from this card");
     }
     // "Level 70 Deadeye, saved 2 days ago" from the linked save's header.
     public static string Character(PobLink.Info info,DateTime now){
@@ -191,7 +194,7 @@ static class PobJudge {
     public const string WornNotSaved="PoB plain · worn item not in saved character",SpareNotProven="PoB plain · spare not proven",
         Needs="PoB plain · attributes too low for the spare",Unlinked="PoB plain · save unusable";
     public static string Fallback(string answer,string slot){
-        return "Judged by priorities · "+(answer==WornNotSaved?"your saved character has other "+Reference.Label(slot):
+        return "Judged by priorities · "+(answer==WornNotSaved?"your worn "+Reference.Label(slot)+" isn't in your save and its card couldn't be checked":
             answer==SpareNotProven?"a row on the spare couldn't be checked":
             answer==Needs?"your saved character can't wear the spare yet":
             answer==Unlinked?"your saved character can't be read (see the tray)":"Path of Building unavailable");

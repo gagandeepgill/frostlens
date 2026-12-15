@@ -784,16 +784,32 @@ class PlainTest(CardSetup):
     def setUp(self):
         super().setUp()
         self.proof = ["card-plain", "boots", "65", "0", "17", "0", "20", "0", "310", "0", "p", "p", "p"]
+        # FrostLens sends the printed quality row of a plain card (PobSwap.Evidence).
+        self.candidate.insert(2, "Quality: +20%")
         self.tiers = {"+110 to maximum life": 1, "+38% to cold resistance": 1, "+150 to evasion rating": 2}
         lookup = unittest.mock.patch.object(swap, "rollable", lambda engine, base, line: self.tiers.get(line, 0))
         lookup.start()
         self.addCleanup(lookup.stop)
 
+    def call(self, method, params):
+        if method == "describe_item":
+            # PoB describes the item it was given: implicits, then explicits.
+            lines = params["item_raw"].splitlines()
+            start = next(i + 1 for i, x in enumerate(lines) if x.startswith("Implicits: "))
+            count = int(lines[start - 1].split(": ")[1])
+            return dict(self.described, implicit=[{"line": x} for x in lines[start:start + count]],
+                        explicit=[{"line": x} for x in lines[start + count:]])
+        return super().call(method, params)
+
     def test_complete_plain_card(self):
         self.assertEqual(self.evaluate(), "PoB map · new item · Ice Shot DPS +0.0% · EHP +10.0%")
         raw = self.engine.evaluate_candidate.call_args.args[1]
         self.assertEqual(raw.splitlines(), ["Rarity: RARE", "Gale Stride", "Laced Boots", "Quality: 20",
-                                            "LevelReq: 65", "Implicits: 0", *self.candidate[2:]])
+                                            "LevelReq: 65", "Implicits: 0", *self.candidate[3:]])
+
+    def test_printed_quality_must_equal_the_proof(self):
+        self.candidate[2] = "Quality: +19%"
+        self.assertEqual(self.evaluate(), swap.PLAIN_SPARE)
 
     def test_a_row_no_tier_holds_is_the_spare(self):
         self.tiers["+150 to evasion rating"] = 0
@@ -835,11 +851,52 @@ class PlainTest(CardSetup):
         self.assertEqual(self.evaluate(), swap.PLAIN_NEEDS)
 
     def test_saved_spare_with_quality_matches_its_copy(self):
-        saved = "\n".join(["Rarity: RARE", "Gale Stride", "Laced Boots", "Quality: 20", *self.candidate[2:]])
+        saved = "\n".join(["Rarity: RARE", "Gale Stride", "Laced Boots", "Quality: 20", *self.candidate[3:]])
         self.save("<Item>" + saved + "</Item>")
         self.tiers.clear()
         self.assertEqual(self.evaluate(), "PoB map · Ice Shot DPS +0.0% · EHP +10.0%")
         self.assertEqual(self.engine.evaluate_candidate.call_args.args[1], saved)
+
+    def worn_card(self):
+        """The worn boots changed since the save: their own plain card goes along."""
+        self.worn = ["New Stride", "Laced Boots", "Quality: +20%", "+100 to maximum Life", "+30% to Cold Resistance"]
+        self.worn_proof = ["card-plain", "boots", "65", "0", "17", "0", "20", "0", "310", "0", "p", "p"]
+        self.tiers.update({"+100 to maximum life": 1, "+30% to cold resistance": 1})
+        base = dict(self.result, delta=dict(offense={"primary_dps": dict(current=100, candidate=90)},
+                                            defense={"ehp": dict(current=50, candidate=50)}))
+        self.engine.evaluate_candidate.side_effect = [base, self.result]
+
+    def evaluate_worn(self):
+        return swap.evaluate(self.engine, self.path, self.worn, self.candidate, self.proof, self.worn_proof)
+
+    def test_worn_card_stands_in_for_the_save(self):
+        self.worn_card()
+        self.assertEqual(self.evaluate_worn(), "PoB map · worn card · new item · Ice Shot DPS +11.1% · EHP +10.0%")
+        first, second = self.engine.evaluate_candidate.call_args_list
+        self.assertEqual(first.args[0], "Boots")
+        self.assertEqual(first.args[1].splitlines(), ["Rarity: RARE", "New Stride", "Laced Boots", "Quality: 20",
+                                                      "LevelReq: 65", "Implicits: 0", *self.worn[3:]])
+        self.assertIn("Gale Stride", second.args[1])
+
+    def test_worn_card_refusals(self):
+        self.worn_card()
+        for change in ("no proof", "row", "saved name", "ring", "quality"):
+            self.engine.evaluate_candidate.side_effect = None
+            worn, proof = list(self.worn), list(self.worn_proof)
+            if change == "no proof":
+                self.worn_proof = ["card-plain-none", "card not fully read"]
+            elif change == "row":
+                self.tiers["+30% to cold resistance"] = 0
+            elif change == "saved name":
+                self.worn[0] = "Old Stride"
+            elif change == "ring":
+                self.worn_proof[1] = "rings"
+            elif change == "quality":
+                self.worn[2] = "Quality: +19%"
+            self.assertEqual(self.evaluate_worn(), swap.PLAIN_WORN, change)
+            self.engine.evaluate_candidate.assert_not_called()
+            self.worn, self.worn_proof = worn, proof
+            self.tiers["+30% to cold resistance"] = 1
 
     def test_shift_alt_keeps_its_own_line(self):
         self.proof = ["card-none", "card not fully read"]

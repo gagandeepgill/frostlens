@@ -241,7 +241,11 @@ static class GearLabChecks {
         expect(PobJudge.Detail(PobJudge.Parse("PoB map · Ice Shot DPS +1.5% · EHP +0.5%"),false,null)==
             "Too small a gain: Ice Shot damage +1.5% · toughness +0.5%.","small gain");
         expect(PobJudge.Priorities("Ice Shot · Early",false)=="Judged by your Ice Shot · Early priorities · no character linked","no character linked");
-        expect(PobJudge.Fallback(PobJudge.WornNotSaved,"body armours")=="Judged by priorities · your saved character has other body armour","worn not in the save");
+        expect(PobJudge.Fallback(PobJudge.WornNotSaved,"body armours")==
+            "Judged by priorities · your worn body armour isn't in your save and its card couldn't be checked","worn not in the save, card unproven");
+        var c=PobJudge.Parse("PoB map · worn card · new item · Ice Shot DPS +2.5% · EHP +0.1%");
+        expect(c!=null && c.WornCard && c.NewItem && PobJudge.By("Level 70 Deadeye, saved 3 h ago","boots")==
+            "Judged by Path of Building with your Level 70 Deadeye, saved 3 h ago · your boots from this card","worn item taken from its card");
         expect(PobJudge.Fallback("PoB unavailable · Local engine missing","boots")=="Judged by priorities · Path of Building unavailable","engine missing");
         expect(PobJudge.Character(new PobLink.Info{Level=70,Class="Deadeye",Saved=new DateTime(2026,12,13,12,0,0,DateTimeKind.Utc)},
             new DateTime(2026,12,15,13,0,0,DateTimeKind.Utc))=="Level 70 Deadeye, saved 2 days ago","character line");
@@ -273,7 +277,7 @@ static class GearLabChecks {
         var w=pair(spare);
         string title=w.Verdict.Title,detail=w.Verdict.Detail;
         w.Judge(PobJudge.WornNotSaved,null);
-        expect(w.Verdict.Title==title && w.Verdict.Detail==detail && w.Verdict.Basis.StartsWith("Judged by priorities · your saved character has other "),"no answer keeps the priority verdict and says why");
+        expect(w.Verdict.Title==title && w.Verdict.Detail==detail && w.Verdict.Basis.StartsWith("Judged by priorities · your worn "),"no answer keeps the priority verdict and says why");
         var n=pair(spare);
         n.Judge(PobJudge.Needs,null);
         expect(n.Verdict.Kind==GearVerdict.Keep && n.Verdict.Winner==-1 && n.Verdict.Detail=="Your character's attributes are too low for the spare.",
@@ -554,7 +558,15 @@ static class GearLabChecks {
             "a plain roll no tier can hold is refused");
         wornHelmet.Stats.RemoveAll(x=>x.Text=="+50 to Maximum Mana");
         expect(PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,plainCrown,true),CancellationToken.None)==PobJudge.WornNotSaved,
-            "plain Shift names a worn item that isn't the saved one");
+            "plain Shift names a worn item that isn't the saved one and has no proven card");
+        // A gear change since the save: the worn helmet comes from its own plain card instead.
+        var newWorn=Plain(model,new[]{"Glow Circlet","Beaded Circlet","Helmet","Quality: +20%","Energy Shield: 72",
+            "Requires: Level 16, 25 Int","+25 to maximum Energy Shield","+31 to maximum Life","+12% to Fire Resistance","+9 to Intelligence"});
+        expect(newWorn!=null && newWorn.CardProof!=null && newWorn.CardProof[0]=="card-plain","plain worn helmet card proven by the reader");
+        string fromCard=PobSwap.Run(PobSwap.Request(build.PobPath,newWorn,plainCrown,true),CancellationToken.None);
+        Console.WriteLine("worn card: "+fromCard);
+        var judged=PobJudge.Parse(fromCard);
+        expect(judged!=null && judged.WornCard && judged.NewItem,"worn item not in the save judged from its own card");
         expect(PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,crown),CancellationToken.None)
             .Contains("unavailable"),"worn card missing its rune row");
         expect(PobSwap.Fingerprint(build.PobPath)==hash,"saved file unchanged after the rune checks");

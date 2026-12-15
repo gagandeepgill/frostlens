@@ -52,7 +52,7 @@ A quiver has no printed property to round-trip, so its proof is the roll table p
 
 ## The request
 
-`PobSwap.Request` sends `[worn rows, candidate rows, proof]`. The card-v1 proof is:
+`PobSwap.Request` sends `[worn rows, candidate rows, proof]` (plain Shift adds the worn card's proof as a fourth row). The card-v1 proof is:
 
 ```
 ["card-v1", slot, level, str, dex, int, quality, armour, evasion, energy_shield, tag, ...]
@@ -73,7 +73,7 @@ The ordinary checklist roll match (`MatchRoll`) is unchanged. Limits: checked on
 
 ## Plain Shift cards (card-plain)
 
-Plain Shift is judged by the linked character too (owner, 15 Dec 2026, "A: my character judges every Shift"). A plain card prints no roll ranges and no item level, so it cannot pass card-v1. `Model.VerifyPlain` proves what it can from the same capture: the card-v1 fields (card-v2 for a bow or quiver: the printed weapon numbers), every modifier row a plain modifier (`+110 to maximum Life`, `Adds 6 to 10 ...`) tagged `p`, and the same coverage gate. Only the spare is checked; the worn item must match one saved XML item exactly, as before.
+Plain Shift is judged by the linked character too (owner, 15 Dec 2026, "A: my character judges every Shift"). A plain card prints no roll ranges and no item level, so it cannot pass card-v1. `Model.VerifyPlain` proves what it can from the same capture: the card-v1 fields (card-v2 for a bow or quiver: the printed weapon numbers), every modifier row a plain modifier (`+110 to maximum Life`, `Adds 6 to 10 ...`) tagged `p`, and the same coverage gate. The worn card is proven the same way. When the worn item matches one saved XML item, that saved item is used, as before. When it matches none (a gear change since the import; owner's fallback B: gear from FrostLens, not the save), PoB first wears the item built from the worn card in that kind's one slot and compares the spare against it (`worn card ·` in the result). Refused there: rings (two slots), a Greatbow on either side (its range check needs the saved bow), a worn name that is in the XML (a misread of a saved item), or a worn card that fails any card-plain check.
 
 ```
 ["card-plain", slot, level, str, dex, int, quality, armour, evasion, energy_shield, (6 weapon fields,) "p", ...]

@@ -25,6 +25,7 @@ sealed class ShiftChecklist {
     // Comparison.Read can prove the spare's card (Model.VerifyPlain) first.
     public bool Plain {get;private set;}
     public Item PlainSpare {get;private set;}
+    public Item PlainWorn {get{return plainWorn;}}
     Item plainWorn;
     string plainPath;
     public readonly List<KeyValuePair<string,string>> Rows=new List<KeyValuePair<string,string>>();
@@ -279,7 +280,7 @@ sealed class Comparison {
         string veto=PobJudge.Veto(worn,spare,priorityPick,found.NewItem);
         bool swap=veto==null && PobJudge.Swap(found.Dps,found.Ehp);
         Verdict.Judged(swap?GearVerdict.Replace:GearVerdict.Keep,equipped,PobJudge.Detail(found,swap,veto),
-            PobJudge.By(character));
+            PobJudge.By(character,found.WornCard?left.Slot:null));
         // The press log keeps no item numbers: the answer and its kind only.
         return swap?"swap":veto!=null?"keep, a loss it can't price":"keep";
     }
@@ -404,12 +405,13 @@ sealed class Comparison {
                 if(again!=null && (pair==null || again.Keys.Length>0))pair=again;
             }
         }
-        // Plain Shift with a linked character: prove the spare's card from this
-        // same capture before the request is built. Only the spare: the worn
-        // item must match the saved character exactly instead.
+        // Plain Shift with a linked character: prove both cards from this same
+        // capture before the request is built. The worn card is used only when
+        // the worn item isn't in the save (gear changed since the last import).
         if(pair!=null && pair.Checklist.Plain && pair.Checklist.PlainSpare!=null){
             bool spareRight=pair.Side<0;
             model.VerifyPlain(pair.Checklist.PlainSpare,(spareRight?second:first).Where(line=>!Equipped(line)).ToArray(),frame,spareRight?b:a);
+            model.VerifyPlain(pair.Checklist.PlainWorn,(spareRight?first:second).Where(line=>!Equipped(line)).ToArray(),frame,spareRight?a:b);
         }
         // Each card's own box for its tag: the title rule on top, its measured
         // sides and its read bottom. Same capture; no tag without a top.
