@@ -167,10 +167,6 @@ sealed class Comparison {
             basis.Top-box.Bottom<=8*basis.Height &&
             Math.Abs(box.Left+box.Width/2-basis.Left-basis.Width/2)<=4*basis.Height;
     }
-    static async Task<Fragment[]> Lines(Bitmap frame,Rectangle rect){
-        using(var roi=frame.Clone(rect,PixelFormat.Format32bppArgb))
-            return await Reader.Scan(roi).ConfigureAwait(false);
-    }
     public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true,bool detailed=false,bool confirmLeft=false){
         int h=frame.Height;
         var a=Detect.Find(frame,mouse,h);
@@ -186,8 +182,14 @@ sealed class Comparison {
         var bounds=new Rectangle(Point.Empty,frame.Size);
         a=Rectangle.Intersect(bounds,Rectangle.FromLTRB(a.Left,a.Top-h/18,Math.Min(split,a.Right),a.Bottom+h/23));
         b=Rectangle.Intersect(bounds,Rectangle.FromLTRB(Math.Max(split,b.Left),b.Top-h/18,b.Right,b.Bottom+h/23));
-        var first=await Lines(frame,a).ConfigureAwait(false);
-        var second=await Lines(frame,b).ConfigureAwait(false);
+        Fragment[][] cardsText;
+        // Clone both crops from the one capture before either reader starts.
+        // WhenAll preserves card order even if the right side finishes first.
+        using(var left=frame.Clone(a,PixelFormat.Format32bppArgb))
+        using(var right=frame.Clone(b,PixelFormat.Format32bppArgb))
+            cardsText=await Task.WhenAll(Reader.Scan(left),Reader.Scan(right,true)).ConfigureAwait(false);
+        var first=cardsText[0];
+        var second=cardsText[1];
         var l=model.Read(first.Where(line=>!Equipped(line)),build);
         var r=model.Read(second.Where(line=>!Equipped(line)),build);
         if(first.Any(Equipped) && second.Any(Equipped))return null;

@@ -2,12 +2,30 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Text;
 using System.Drawing;
 
 static class GearLabChecks {
     public static void Run(Model model,Action<bool,string> expect){
         NewCandidate(model,expect);
+        int pending=0;
+        var hit=Lens.FirstFrame(Task.FromResult("result"),()=>pending++,CancellationToken.None);
+        expect(hit.Result=="result" && pending==0,"instant result skips the pending label");
+        Task.Run(async ()=>{
+            var slow=new TaskCompletionSource<string>();
+            var answer=await Lens.FirstFrame(slow.Task,()=>{pending++;slow.SetResult("finished");},CancellationToken.None);
+            expect(answer=="finished" && pending==1,"ordinary comparison appears while waiting for PoB");
+            using(var cancel=new CancellationTokenSource()){
+                var delayed=new TaskCompletionSource<string>();
+                var task=Lens.FirstFrame(delayed.Task,()=>pending++,cancel.Token);
+                cancel.Cancel();
+                await Task.Delay(40);
+                delayed.SetResult("late");
+                await task;
+                expect(pending==1,"canceled hold skips pending label");
+            }
+        }).GetAwaiter().GetResult();
         var early=Build.Defaults()[0];
         string bow="Winter Branch|Snakewood Shortbow|150% increased Physical Damage|Adds 20 to 40 Physical Damage|15% increased Attack Speed";
         Func<string,GearScore> score=text=>GearScore.Rate(model.Read(text.Split('|'),early),early);
@@ -156,7 +174,29 @@ static class GearLabChecks {
         var detail=Captured(model,build);
         expect(detail!=null && detail.Checklist.SwapRequest!=null &&
             detail.Checklist.SwapRequest.Contains("ring-v1"),"verified new ring reaches worker");
-        string result=PobSwap.Run(detail.Checklist.SwapRequest,CancellationToken.None);
+        string result,scratch;
+        using(var session=new PobSession(build.PobPath,hash)){
+            var warm=Task.Run(()=>session.Warm());
+            using(var canceled=new CancellationTokenSource()){
+                canceled.Cancel();
+                try{session.Run(detail.Checklist.SwapRequest,canceled.Token);expect(false,"canceled waiter returned");}
+                catch(OperationCanceledException){expect(true,"canceled waiter left warmup alone");}
+            }
+            expect(warm.Result=="ready","linked PoB prepared");
+            scratch=session.TestScratch;
+            expect(Directory.Exists(scratch),"isolated XML temp folder");
+            File.WriteAllText(Path.Combine(scratch,"exilelens-build-interrupted.xml"),"<test/>");
+            var sw=System.Diagnostics.Stopwatch.StartNew();
+            result=session.Run(detail.Checklist.SwapRequest,CancellationToken.None);
+            long first=sw.ElapsedMilliseconds;
+            sw.Restart();
+            var repeat=session.Run(detail.Checklist.SwapRequest,CancellationToken.None);
+            Console.WriteLine("Prepared swap "+first+" ms, repeat "+sw.ElapsedMilliseconds+" ms");
+            expect(repeat==result,"identical evidence gives the verified result again");
+            var different=detail.Checklist.SwapRequest.Replace("ring-v1","unknown");
+            expect(session.Run(different,CancellationToken.None).Contains("unavailable"),"different proof cannot reuse the result");
+        }
+        expect(!Directory.Exists(scratch),"worker retirement removes interrupted XML snapshots");
         Console.WriteLine(result);
         expect(result.Contains("Spark") && result.Contains("EHP -2.1%"),"new ring absent from saved XML");
         expect(PobSwap.Fingerprint(build.PobPath)==hash,"saved file unchanged");

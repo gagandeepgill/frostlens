@@ -1,4 +1,6 @@
-"""One comparison against a user-linked XML. Never turn OCR into synthetic gear."""
+"""Evaluate verified item evidence against one linked XML revision."""
+import base64
+import hashlib
 import json
 import math
 import os
@@ -80,12 +82,12 @@ def new_ring(candidate, proof, root):
                       "Implicits: 1", *candidate[2:]])
 
 
-def evaluate(engine, path, worn, candidate, proof=None):
+def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
     if path.suffix.lower() != ".xml" or path.stat().st_size > 16_777_216:
         return UNVERIFIED
     # Check the exact same bytes before and after loading the engine.
     data = path.read_bytes()
-    if b"<!DOCTYPE" in data.upper():
+    if (expected is not None and data != expected) or b"<!DOCTYPE" in data.upper():
         return UNVERIFIED
     root = ET.fromstring(data)
     items = [x.text.strip() for x in root.findall("./Items/Item") if x.text]
@@ -126,8 +128,11 @@ def evaluate(engine, path, worn, candidate, proof=None):
     if len(slots) != 1:
         return UNVERIFIED
     result = engine.evaluate_candidate(slots[0], raw, context="MAP")
+    if not result["restore"]["pass"]:
+        engine.invalidate_build()
+        return UNVERIFIED
     after = result["candidate"]
-    if (result["slot"] != slots[0] or result["context"] != "MAP" or not result["restore"]["pass"]
+    if (result["slot"] != slots[0] or result["context"] != "MAP"
             or not after["item_present"] or after["primary_skill_changed"] or path.read_bytes() != data):
         return UNVERIFIED
     label = after["primary_skill"].get("display_label") or ""
@@ -143,20 +148,91 @@ def evaluate(engine, path, worn, candidate, proof=None):
     return f"PoB map · {label} DPS {(b-a)/a:+.1%} · EHP {(d-c)/c:+.1%}"
 
 
-def main():
-    if not (EXILE / "src").is_dir() or not POB.is_dir():
-        return "PoB unavailable · Local engine missing"
+def create_engine():
     sys.path.insert(0, str(EXILE / "src"))
     os.environ["POB2_PATH"] = str(POB)
     os.environ["GIT_CEILING_DIRECTORIES"] = str(ROOT)
     from exilelens.engine import Engine
+    return Engine()
+
+
+CHANGED = "PoB build changed · Relink XML"
+MISSING = "PoB unavailable · Local engine missing"
+
+
+class Session:
+    """One local engine for one explicitly linked XML revision."""
+    def __init__(self, engine):
+        self.engine = engine
+        self.identity = None
+        self.results = {}
+
+    def check(self, request, revision):
+        name, _, rows = request.partition("\n")
+        path = Path(name.rstrip("\r"))
+        if path.suffix.lower() != ".xml" or path.stat().st_size > 16_777_216:
+            return UNVERIFIED
+        data = path.read_bytes()
+        digest = base64.b64encode(hashlib.sha256(data).digest()).decode("ascii")
+        if digest != revision or (self.identity and self.identity != (path, revision)):
+            return CHANGED
+        if self.identity is None:
+            if b"<!DOCTYPE" in data.upper():
+                return UNVERIFIED
+            ET.fromstring(data)
+            self.identity = (path, revision)
+        if not rows:
+            self.engine.load_build(path, context="MAP")
+            return "ready" if self.engine.loaded_source.data == data and path.read_bytes() == data else CHANGED
+
+        # Include both items in order and all proof fields. Never cache
+        # incomplete reads, failed restores, or results from a changed file.
+        token = hashlib.sha256(rows.encode("utf-8")).digest()
+        if token in self.results:
+            return self.results[token]
+        answer = evaluate(self.engine, path, *json.loads(rows), expected=data)
+        if path.read_bytes() != data:
+            return CHANGED
+        if answer.startswith("PoB map · "):
+            if len(self.results) >= 16:
+                self.results.pop(next(iter(self.results)))
+            self.results[token] = answer
+        return answer
+
+
+def serve():
+    # stdout is also used by the embedded engine. Frame each reply with
+    # the caller's nonce, and keep the XML path out of process arguments.
+    with create_engine() as engine:
+        session = Session(engine)
+        for raw in sys.stdin.buffer:
+            tag, revision, payload = raw.decode("ascii").split()
+            if len(payload) > 87384 or not re.fullmatch("[0-9a-f]{32}", tag):
+                return
+            try:
+                answer = session.check(base64.b64decode(payload, validate=True).decode(), revision)
+            except Exception:
+                # A failed engine call may leave the previous swap active.
+                print("\nFROST_REPLY", tag, json.dumps(UNVERIFIED), flush=True)
+                return
+            print("\nFROST_REPLY", tag, json.dumps(answer), flush=True)
+            if answer == CHANGED:
+                return
+
+
+def main():
+    if not (EXILE / "src").is_dir() or not POB.is_dir():
+        return MISSING
     path, rows = sys.stdin.buffer.read(65536).decode("utf-8").split("\n", 1)
-    return evaluate(Engine(), Path(path.rstrip()), *json.loads(rows))
+    return evaluate(create_engine(), Path(path.rstrip()), *json.loads(rows))
 
 
 if __name__ == "__main__":
-    try:
-        message = main()
-    except Exception:
-        message = UNVERIFIED
-    print("FROST_RESULT " + json.dumps(message), flush=True)
+    if sys.argv[1:] == ["--session"]:
+        serve()
+    else:
+        try:
+            message = main()
+        except Exception:
+            message = UNVERIFIED
+        print("FROST_RESULT " + json.dumps(message), flush=True)
