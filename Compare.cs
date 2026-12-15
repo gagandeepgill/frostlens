@@ -745,8 +745,6 @@ sealed class VerdictBanner {
     }
 }
 
-// A short click-through note for a Shift press that ends without a panel.
-// It is drawn from what the press already saw and never takes a capture.
 // Why a Shift read built no comparison: the cards found, each card's item type
 // and a fixed reason, for the press log and the note by the pointer.
 sealed class ShiftMiss {
@@ -781,6 +779,8 @@ sealed class ShiftMiss {
         return Cards+(Left==null?"":", types "+Left+" "+Right)+", "+Reason;
     }}
 }
+// A short click-through note for a Shift press that ends without a panel.
+// It is drawn from what the press already saw and never takes a capture.
 static class ShiftHint {
     public const string Three="Three cards showed. FrostLens compares two.";
     public const string NoShared="These two share no stats to compare.";
