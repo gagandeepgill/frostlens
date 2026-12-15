@@ -22,6 +22,7 @@ partial class Check {
         "gear-lab [integration]     PoB helper checks",
         "slots                      which worn slot the pointer is on (no OCR)",
         "replay <folder>            whole-app replay of private game frames (.case files)",
+        "replay-cards <folder>      draw 1920x1080 test cards and cases into folder, then replay them",
         "trace                      --check-hover trace checks",
         "shift-preview <frame>      Shift comparison on a saved frame",
         "shift-checklist <frame>    Shift checklist on a saved frame",
@@ -60,6 +61,12 @@ partial class Check {
         if(args.Length>0 && args[0]=="replay"){
             if(args.Length!=2)UnknownMode("replay");
             Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
+            Environment.Exit(ReplayChecks.Run(args[1]));
+        }
+        if(args.Length>0 && args[0]=="replay-cards"){
+            if(args.Length!=2)UnknownMode("replay-cards");
+            Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
+            Console.WriteLine(ReplayCards.Write(args[1])+" generated 1920x1080 cases written to "+args[1]);
             Environment.Exit(ReplayChecks.Run(args[1]));
         }
         if(args.Length>0 && args[0]=="slots"){

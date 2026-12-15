@@ -10,6 +10,14 @@
 - Cloud (Linux): `apt-get install -y mono-devel xvfb`, then `bash tools/replay_cloud.sh <folder>`. It builds the app with mono and a stand-in for the Windows OCR half of `Reader.cs` (the inventory heading always reads "Inventory", every other read finds no text). Only `checked` and `pending` are judged; the OCR fields are reported as skipped, and a case with nothing left to judge says `skipped`. Where a case expects an Alt save, the cloud run stands in for it with a sample item of that slot, so the slot is saved and later steps can flag it.
 - `REPLAY_VERBOSE=1` prints every step's answers, not only for failures.
 
+## Generated 1920 x 1080 cards
+
+All live frames so far are at 2560 wide. `Check.exe replay-cards <folder>` (code: `ReplayCards.cs`) draws 26 frames at 1920 x 1080 and writes a case beside each, then replays them: I on the open panel, Alt on each of the ten slots, Alt 2 px inside the corners of the amulet, Ring 1 and Ring 2 hover squares, the game's key hint box over a neighbour (Alt, and I with the pointer on body armour), a spare in the backpack, the three Shift pairs and a one-card Shift, and a bow card about 970 px wide (at 2560) on Alt and Shift. Geometry is the measured 2560 layout scaled the way the game scales its UI: right edge anchored, by client height. Names and rolls are invented, so these frames hold no play and may be generated anywhere; they are still never committed (the folder is made at run time).
+
+- Cloud: `bash tools/replay_cloud.sh --cards <empty folder>`.
+- CI: the `ocr` job runs `Check.exe replay-cards` with real OCR, **report only** (`continue-on-error`) while the two wide bow cases are WRONG (amulet, Ring 2 and boots flagged: the card width fix). Drop `continue-on-error` once that fix and the I and Alt fix are merged.
+- The 43 clip cases also have private 1080 mirrors (resampled clip frames) in project files under `frostlens-reliability/replay-1080/`.
+
 ## Proof it catches a real fault
 
 Seed case `i-alt-clip1-body-flags-ring2` (clip 1: I, Alt on ring 2, Alt on body armour with the game's key hint box over ring 2, I): with `Inventory.cs` from 8f84e45 (before PR 74) the cloud run says `WRONG ... pending: expected none, got ring2` on both later steps; on main 5ad67cb it passes. Seed cases (10, from the live-check frames) are in project files under `frostlens-reliability/replay/seed/`.

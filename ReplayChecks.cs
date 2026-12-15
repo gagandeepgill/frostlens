@@ -180,6 +180,8 @@ static class ReplayChecks {
         a.Pending=new HashSet<string>(build.Inventory.Pending);
         var cmp=lens.TestComparison;
         if(s.Gesture=="Alt")a.Read=lens.TestItem!=null && !ReferenceEquals(lens.TestItem,item)?"yes":"no";
+        // Say why an Alt read did not save: the card's own save line.
+        if(a.Read=="yes" && lens.TestItem.SaveTitle!=null)a.Status="Alt "+lens.TestItem.Slot+": "+lens.TestItem.SaveTitle+", "+lens.TestItem.SaveDetail;
         if(s.Gesture=="Shift"||s.Gesture=="Detail"){
             a.Read=cmp!=null?"yes":"no";
             a.Panel=cmp!=null && lens.Showing?"shown":"none";
