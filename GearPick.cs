@@ -120,13 +120,14 @@ sealed class GearPick {
     static string Cost(Reference a,Reference b,out bool missing){
         missing=false;
         var costs=new List<string>();
-        foreach(string key in resources){
+        var protectedStats=a.Slot=="quivers"?resources.Concat(new[]{"Accuracy","Projectile levels"}):resources;
+        foreach(string key in protectedStats){
             string x=a.Get(key),y=b.Get(key);
             if(x==null || Change(x,y)>=0)continue;
             string name=key=="Dexterity"?"Dex":key=="Strength"?"Str":key=="Intelligence"?"Int":key;
             if(y==null)missing=true;
             string loss=y==null?x:(Number(x)-Number(y)).ToString("0.##",CultureInfo.InvariantCulture)+(x.EndsWith("%")?"%":"");
-            costs.Add(y==null?loss+" "+name+" on equipped":"−"+loss+" "+name);
+            costs.Add(y==null && a.Slot!="quivers"?loss+" "+name+" on equipped":"−"+loss+" "+name);
         }
         return string.Join("  ·  ",costs);
     }
@@ -214,6 +215,8 @@ sealed class GearPick {
 
     public static GearPick Choose(Item worn,Item next,Reference a,Reference b,Build build){
         if(build.Custom)return null;
+        if(a.UnclearBonus!=null || b.UnclearBonus!=null)
+            return new GearPick("Check both items","Recheck "+(a.UnclearBonus??b.UnclearBonus)+" on both quivers");
         if(a.Ambiguous || b.Ambiguous || worn.Stats.Concat(next.Stats).Any(s=>
             Regex.IsMatch(s.Text,@"\band (fire|lightning|cold) resistances?",RegexOptions.IgnoreCase)))
             return new GearPick("Check both items","Overlapping or combined rolls");
@@ -252,6 +255,25 @@ sealed class GearPick {
         if(staged && (active.Wins || active.Loses)){
             var early=Build.Defaults()[0];
             var before=Compare(Examples.Regrade(worn,early),Examples.Regrade(next,early),a,b);
+            // A shared improvement can hide a lost Early stat, for example
+            // faster boots with no Life. Check the current setup separately.
+            if(active.Wins && before.Better!=null && before.Worse!=null && !Resource(before.Worse)){
+                string key=before.Worse;
+                string value=a.Get(key);
+                string loss=(value==null?"":value+" ")+key;
+                string interim="Equipped  ·  "+loss;
+                string partner=Partner(build,b);
+                string need=build.Hybrid?"Ghost Dance":"optional crit swap";
+                if(partner==null)need=build.Hybrid?"ES helmet + evasion chest":"crit on other gear";
+                if(cost!="" || penalty)
+                    return new GearPick("Keep equipped  ·  Check "+loss,
+                        penalty || cost.Length>48?"Check penalties and requirements":cost,before:interim);
+                if(!build.StageConfirmed || partner==null)
+                    return new GearPick("Keep equipped  ·  Check "+need,
+                        "Save candidate  ·  Equipped has "+loss,before:interim);
+                return new GearPick("Check before swapping",
+                    (build.Hybrid?"Hybrid":"Critical")+" active  ·  Equipped has "+loss,before:interim);
+            }
             if(active.Wins && before.Loses || active.Loses && before.Wins){
                 string stage=build.Hybrid?"Hybrid":"Critical";
                 string partner=Partner(build,active.Wins?b:a);

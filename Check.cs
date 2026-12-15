@@ -1420,6 +1420,7 @@ class Check {
         var m=new Model();
         var def=Build.Defaults();
         PartialEquippedChecks(m);
+        LossChecks.Run(m,Expect);
         StatGuideChecks(m);
         string folder=background && args.Length==2?args[1]:null;
         using(var sample=Sample()){

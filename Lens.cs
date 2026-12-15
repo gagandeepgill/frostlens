@@ -156,6 +156,15 @@ class Lens : ApplicationContext {
         compact.Click+=(s,e)=>{panel.Compact=compact.Checked;Reset();};
         menu.Items.Add(compact);
         builds=new ToolStripMenuItem();MenuBuilds();menu.Items.Add(builds);
+        var stage=new ToolStripMenuItem{CheckOnClick=true};
+        menu.Opening+=(s,e)=>{
+            var b=profiles.Selected;
+            stage.Visible=!b.Custom && (b.Hybrid || b.Crit);
+            stage.Text=b.Hybrid?"I use Ghost Dance now":"I use critical hits now";
+            stage.Checked=b.StageConfirmed;
+        };
+        stage.Click+=(s,e)=>{Reset();profiles.Selected.StageConfirmed=stage.Checked;};
+        menu.Items.Add(stage);
         var market=new ToolStripMenuItem("Greatbow prices • Conquerors of Wraeclast");
         market.DropDownItems.Add("Compare +3 Greatbows on Trade",null,(s,e)=>OpenLink(Market.Greatbows));
         market.DropDownItems.Add("Compare +3 bows with an extra arrow",null,(s,e)=>OpenLink(Market.ArrowBows));

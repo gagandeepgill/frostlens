@@ -9,6 +9,8 @@ using System.Text.RegularExpressions;
 class Build {
     public string Name, Want="", Avoid="", Gear="";
     public bool Crit, Hybrid, Custom, Mid;
+    // Explicit confirmation for this session. Gear alone cannot prove a passive.
+    public bool StageConfirmed;
     Dictionary<string,Reference> references=new Dictionary<string,Reference>();
     // A fresh observation takes precedence while tracking is on. Keep the
     // user's original manual or PoB reference available when they turn it off.
@@ -48,7 +50,7 @@ class Build {
     public bool IsTracked(string slot){return !NeedsCheck(slot) && tracked.ContainsKey(Key(slot));}
     public bool NeedsCheck(string slot){return Inventory.Pending.Contains(Key(slot));}
     public bool SeenOnAlt(string slot){return !NeedsCheck(slot) && Inventory.Inspected.Contains(Key(slot));}
-    public void ClearTracked(){tracked.Clear();Inventory=new Inventory();}
+    public void ClearTracked(){StageConfirmed=false;tracked.Clear();Inventory=new Inventory();}
     // Check the snapshot without invalidating a live reference during OCR.
     public bool IncompleteCaption(Reference next){
         if(Custom)return false;

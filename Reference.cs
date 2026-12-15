@@ -10,6 +10,7 @@ sealed class Reference {
     readonly string baseName;
     readonly Dictionary<string,string> numbers=new Dictionary<string,string>();
     readonly HashSet<string> ambiguous=new HashSet<string>();
+    public string UnclearBonus {get;private set;}
     public bool Ambiguous {get{return ambiguous.Count!=0;}}
     const string Physical="Physical damage/sec", Elemental="Elemental damage/sec";
     const RegexOptions Options=RegexOptions.IgnoreCase|RegexOptions.CultureInvariant;
@@ -65,8 +66,14 @@ sealed class Reference {
             if(low>0 && high>=low)Set(CultureInfo.InvariantCulture.TextInfo.ToTitleCase(added.Groups[3].Value.ToLowerInvariant())+" to attacks",low+"–"+high);
         }
     }
+    static string QuiverBonus(Stat stat){
+        if(Regex.IsMatch(stat.Text,@"\baccuracy\b",Options))return "Accuracy";
+        return Regex.IsMatch(stat.Text,"level.*projectile",Options)?"Projectile levels":null;
+    }
     public static Reference Read(Item item,bool forChecklist=false){
-        if(item==null || !Targets.Supports(item.Slot) || item.Stats.Any(s=>s.Detail=="value unclear"))return null;
+        if(item==null || !Targets.Supports(item.Slot))return null;
+        bool quiver=item.Slot=="quivers";
+        if(item.Stats.Any(s=>s.Detail=="value unclear" && !(forChecklist && quiver && QuiverBonus(s)!=null)))return null;
         // A missing percent sign can turn 15% into 1596 and a false target gain.
         if(forChecklist && item.Stats.Any(s=>s.Matches && Regex.IsMatch(s.Text,
             @"^\+?\d+ (?:increased (?:attack|projectile) speed|to (?:fire|cold|lightning) resistance)$",Options)))return null;
@@ -81,7 +88,18 @@ sealed class Reference {
             string key=prop.Groups[1].Value.ToLowerInvariant();
             r.Set(key=="evasion rating"?"Evasion":key=="energy shield"?"Energy shield":key=="armour"?"Armour":"Spirit",prop.Groups[2].Value);
         }
-        foreach(var stat in item.Stats)r.ReadLine(stat.Text);
+        foreach(var stat in item.Stats){
+            string key=quiver?QuiverBonus(stat):null;
+            bool duplicate=key!=null && r.Get(key)!=null;
+            r.ReadLine(stat.Text);
+            // Allow a warning in the pair, never a saved or inferred identity.
+            if(key!=null && (duplicate || r.Get(key)==null)){
+                if(!forChecklist)return null;
+                r.UnclearBonus=key;
+                r.numbers.Remove(key);
+                r.ambiguous.Add(key);
+            }
+        }
         if(item.Slot=="boots" && item.Stats.Any(s=>Regex.IsMatch(s.Text,"movement speed",Options)) &&
             (r.Get("Move speed")==null || item.Stats.Count(s=>Regex.IsMatch(s.Text,"movement speed",Options))!=1))return null;
         if(item.Slot=="bows"){
