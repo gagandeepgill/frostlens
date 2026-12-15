@@ -12,7 +12,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading.Tasks;
 
-enum Hold { None, Alt, Shift, Blocked }
+enum Hold { None, Alt, Shift, Inventory, Blocked }
 static class Game {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr w,out Rectangle rc);
@@ -21,7 +21,7 @@ static class Game {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr w,StringBuilder text,int length);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr mode);
 #if TEST
-    public static bool Mock,ShiftDown,AltDown,OtherKey;
+    public static bool Mock,ShiftDown,AltDown,InventoryDown,OtherKey;
     public static int Shots;
     public static Bitmap Fixture;
     public static Point Pointer;
@@ -29,18 +29,25 @@ static class Game {
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     static bool Down(Keys key){return GetAsyncKeyState((int)key)<0;}
     // Observe the current down state only. Never claim a key or send input.
+    public static bool InventoryPressed {get{
+#if TEST
+        if(Mock)return InventoryDown;
+#endif
+        return Down(Keys.I);
+    }}
     public static Hold Inspection { get {
 #if TEST
-        if(Mock)return Classify(AltDown,ShiftDown,OtherKey);
+        if(Mock)return Classify(AltDown,ShiftDown,InventoryDown,OtherKey);
 #endif
-        bool alt=Down(Keys.Menu),shift=Down(Keys.ShiftKey);
-        if(!alt&&!shift)return Hold.None;
-        return Classify(alt,shift,Down(Keys.ControlKey)||Down(Keys.LWin)||Down(Keys.RWin)||
+        bool alt=Down(Keys.Menu),shift=Down(Keys.ShiftKey),inventory=InventoryPressed;
+        if(!alt&&!shift&&!inventory)return Hold.None;
+        return Classify(alt,shift,inventory,Down(Keys.ControlKey)||Down(Keys.LWin)||Down(Keys.RWin)||
             Down(Keys.Tab)||Down(Keys.F4)||Down(Keys.Escape)||Down(Keys.Space)||
             Down(Keys.Enter)||Down(Keys.PrintScreen));
     }}
-    static Hold Classify(bool alt,bool shift,bool blocked){
-        if(blocked || (alt && shift))return Hold.Blocked;
+    static Hold Classify(bool alt,bool shift,bool inventory,bool blocked){
+        if(blocked || (alt && shift) || (inventory && (alt || shift)))return Hold.Blocked;
+        if(inventory)return Hold.Inventory;
         return alt?Hold.Alt:shift?Hold.Shift:Hold.None;
     }
     public static Point Mouse { get {
