@@ -57,7 +57,7 @@ static class Targets {
         int v;
         return int.TryParse(match.Value,out v)&&v>=30&&v<200;
     }
-    static bool Eligible(Target t,string s,Build b){
+    public static bool Eligible(Target t,string s,Build b){
         if(!Amount(s)||Penalty(s))return false;
         if(!b.Custom && (Model.Grade(s,b.Crit)==Kind.Low || Regex.IsMatch(Key(s),"while|recently|against|percharge|ifyou|when|grantslevel")))return false;
         if(!b.Custom && t.Name=="30+ Spirit" && !EnoughSpirit(s))return false;
