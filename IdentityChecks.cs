@@ -59,7 +59,8 @@ static class IdentityChecks {
         expect(alternate.Preview(early).Contains("weapon set 2") && hybrid.Saved(chest)!=null,"set preview has no side effects");
         alternate.Apply(early);
         expect(early.Source.Contains("Set 2") && early.Saved("quivers").Get("Projectile speed")=="24%" &&
-            hybrid.DifferentImport && hybrid.Saved("quivers")==null && hybrid.SavedCount==0,"a different weapon set requires rechecking");
+            !hybrid.DifferentImport && hybrid.Saved("quivers").Get("Projectile speed")=="18%" && hybrid.SavedCount==4,
+            "a weapon set switch on the same character keeps other presets (owner, 15 Dec 2026)");
         expect(early.Saved("rings").Get("Life")=="30" && early.ForRing(2).Saved("rings").Get("Life")=="50",
             "shared positions use the selected import");
         var direct=early.Snapshot();

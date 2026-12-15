@@ -18,6 +18,7 @@ partial class Check {
         "(no mode)                  focused checks",
         "background [folder]        focused and background checks",
         "gear-store                 saved-gear checks",
+        "import                     PoB import and save checks (no OCR)",
         "gear-lab [integration]     PoB helper checks",
         "slots                      which worn slot the pointer is on (no OCR)",
         "replay <folder>            whole-app replay of private game frames (.case files)",
@@ -40,10 +41,21 @@ partial class Check {
     [STAThread] public static void Main(string[] args){
         if(args.Length>0 && args[0]=="gear-store"){
             GearStoreChecks.Run(new Model(),Expect);
+            ImportChecks.Run(new Model(),Expect);
             PartialGearChecks.Run(new Model(),Expect);
             SplitRollChecks.Run(new Model(),Expect);
             WornRetryChecks.Run(new Model(),Expect);
             Console.WriteLine(checks+" gear storage checks passed");
+            return;
+        }
+        if(args.Length>0 && args[0]=="import"){
+            var model=new Model();
+            ImportChecks.Run(model,Expect);
+            IdentityChecks.Run(model,Expect);
+            EquipmentChecks(model);
+            RequirementChecks.Run(model,Expect);
+            GearStoreChecks.Run(model,Expect);
+            Console.WriteLine(checks+" import checks passed");
             return;
         }
         if(args.Length>0 && args[0]=="replay"){
@@ -60,7 +72,8 @@ partial class Check {
         if(args.Length>0 && args[0]=="slots"){
             SlotHoverChecks.Run(Expect);
             SavedReadsChecks.Run(Expect);
-            Console.WriteLine(checks+" slot hover and saved read checks passed");
+            CardWidthChecks.Run(new Model(),Expect);
+            Console.WriteLine(checks+" slot hover, saved read and card width checks passed");
             return;
         }
         if(args.Length>0 && args[0]=="trace"){
@@ -146,6 +159,7 @@ partial class Check {
         PartialEquippedChecks(m);
         LossChecks.Run(m,Expect);
         IdentityChecks.Run(m,Expect);
+        ImportChecks.Run(m,Expect);
         RequirementChecks.Run(m,Expect);
         GreatbowChecks(m);
         GearLabChecks.Run(m,Expect);
@@ -420,6 +434,7 @@ partial class Check {
         WornRetryChecks.Run(m,Expect);
         CenteredSlotChecks.Run(Expect);
         InventoryChecks.Run(m,Expect);
+        CardWidthChecks.Run(m,Expect);
         AltSlotChecks.Run(Expect);
         ReplayChecks.SelfCheck(Expect);
         ShiftFrameChecks.Run(m,Expect);

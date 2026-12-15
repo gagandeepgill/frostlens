@@ -70,9 +70,48 @@ static class WornReader {
         return true;
     }
     public static async Task<Item> Read(Bitmap screen,Rectangle card,Model model,Build build){
-        using(var roi=screen.Clone(card,PixelFormat.Format32bppArgb)){
-            var lines=await Reader.Scan(roi).ConfigureAwait(false);
-            return model.Read(lines,build);
+        Fragment[] lines;
+        using(var roi=screen.Clone(card,PixelFormat.Format32bppArgb))
+            lines=await Reader.Scan(roi).ConfigureAwait(false);
+        return await Wide(screen,card,lines,model,build).ConfigureAwait(false);
+    }
+    // Read rows from a single card, re-reading lines cut by the crop from
+    // the card's measured width on the same capture.
+    public static async Task<Item> Wide(Bitmap screen,Rectangle card,Fragment[] lines,Model model,Build build){
+        var item=model.Read(lines,build);
+        var body=Detect.Body(screen,card);
+        return await Edges(screen,card,body,0,screen.Width,lines,item,model,build,f=>true).ConfigureAwait(false);
+    }
+    // The game sizes a card to its longest line, so a long line can run past
+    // a crop of Detect's fixed width. Re-scan once, from the same pixels,
+    // widened to the measured body (within lo..hi), only when a read row
+    // touches the crop edge.
+    // A patched row must contain the original text, and the item must keep
+    // its name, base and stat count. Boxes stay those of the original rows.
+    public static async Task<Item> Edges(Bitmap frame,Rectangle crop,Rectangle body,int lo,int hi,Fragment[] rows,Item item,Model model,Build build,Func<Fragment,bool> keep){
+        if(item==null || rows==null)return item;
+        var clipped=rows.Where(f=>f.Box.Width>crop.Width*.90 &&
+            (f.Box.Left<f.Box.Height/2 || f.Box.Right>crop.Width-f.Box.Height/2)).ToArray();
+        if(clipped.Length==0)return item;
+        int pad=Math.Max(10,frame.Height/90);
+        int left=Math.Max(Math.Max(0,lo),Math.Min(crop.Left,body.Left-pad));
+        int right=Math.Min(Math.Min(frame.Width,hi),Math.Max(crop.Right,body.Right+pad));
+        // Never narrower than the original crop.
+        left=Math.Min(left,crop.Left);right=Math.Max(right,crop.Right);
+        var wider=Rectangle.FromLTRB(left,crop.Top,right,crop.Bottom);
+        if(wider==crop)return item;
+        Fragment[] retry;
+        using(var image=frame.Clone(wider,PixelFormat.Format32bppArgb))
+            retry=await Reader.Scan(image).ConfigureAwait(false);
+        var patched=rows.ToArray();
+        foreach(var line in clipped){
+            var found=retry.Where(f=>Math.Abs(f.Box.Top-line.Box.Top)<line.Box.Height/3 &&
+                f.Box.Left>2 && f.Box.Right<wider.Width-2 && f.Text.Length>line.Text.Length &&
+                f.Text.IndexOf(line.Text,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
+            if(found.Length!=1)continue;
+            patched[Array.IndexOf(rows,line)]=new Fragment{Text=found[0].Text,Box=line.Box};
         }
+        var next=model.Read(patched.Where(keep),build);
+        return next!=null && next.Name==item.Name && next.Base==item.Base && next.Stats.Count==item.Stats.Count?next:item;
     }
 }

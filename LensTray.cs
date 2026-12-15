@@ -112,10 +112,10 @@ partial class Lens {
         var shift=new ToolStripMenuItem("Compare visible items on Shift"){Checked=true,CheckOnClick=true};
         shift.Click+=(s,e)=>{shiftEnabled=shift.Checked;Reset();};
         menu.Items.Add(shift);
-        var left=new ToolStripMenuItem("My equipped item is on the left in backpack comparisons"){
-            CheckOnClick=true,Checked=confirmLeft,
-            ToolTipText="Leave off if the tooltips switch sides. This session only. Manual comparisons never save gear."};
-        left.Click+=(s,e)=>{confirmLeft=left.Checked;Reset();};
+        var left=new ToolStripMenuItem("Guess the worn Shift card from where the item is"){
+            CheckOnClick=true,Checked=guessSide,
+            ToolTipText="Without an Alt save: left card in the backpack, right card in the stash or a shop. Untick if your tooltips switch sides. A guessed side never saves gear."};
+        left.Click+=(s,e)=>{guessSide=left.Checked;Reset();};
         menu.Items.Add(left);
         shift.ToolTipText="Hold Shift + Alt for detailed comparisons with both checks enabled. Clicking clears the details.";
         var scan=new ToolStripMenuItem("Check inventory on I"){Checked=true,CheckOnClick=true};
@@ -219,6 +219,7 @@ partial class Lens {
             return;
         }
         choosing=true;Reset();
+        bool applied=false;
         try{
             using(var dialog=new OpenFileDialog{
                 Title="Choose poe_api_response.json after importing your character in Path of Building 2",
@@ -226,12 +227,14 @@ partial class Lens {
                 using(var owner=Front())
                 if(dialog.ShowDialog(owner)!=DialogResult.OK)return;
                 Equipment gear;
+                var saved=File.GetLastWriteTimeUtc(dialog.FileName);
                 using(var file=File.OpenRead(dialog.FileName))gear=Equipment.Read(file,model,weaponSet);
                 var build=profiles.Selected;
+                var now=DateTime.UtcNow;
                 using(var owner=Front())
-                if(MessageBox.Show(owner,gear.Preview(build),"FrostLens   /   Check your gear",MessageBoxButtons.YesNo,
+                if(MessageBox.Show(owner,gear.Preview(build,saved,now),"FrostLens   /   Check your gear",MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-                gear.Apply(build);lastAlt.Visible=false;
+                gear.Apply(build,Equipment.Old(saved,now));applied=true;lastAlt.Visible=false;
                 SaveGear();
                 ClosePob();
                 latest=null;
@@ -239,7 +242,9 @@ partial class Lens {
                 Status(gear.Count+" positions loaded");
             }
         }catch(Exception){
-            using(var owner=Front())MessageBox.Show(owner,"No gear changed. In Path of Building 2, import your character’s items, then choose the new poe_api_response.json. A character list or build XML won’t work.","FrostLens");
+            using(var owner=Front())MessageBox.Show(owner,applied?
+                "Gear was imported, but the tray menu didn’t finish updating. Check the saved gear line in the tray menu.":
+                "No gear changed. In Path of Building 2, import your character’s items, then choose the new poe_api_response.json. A character list or build XML won’t work.","FrostLens");
         }finally{choosing=false;}
     }
     void OpenLink(string url){

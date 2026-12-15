@@ -128,6 +128,56 @@ static class Detect {
             return Rectangle.Intersect(new Rectangle(0,0,w,height),Rectangle.FromLTRB(center-half,yStart,center+half,end));
         }finally{bmp.UnlockBits(bits);}
     }
+    // The game sizes a card to its longest line, but Locate gives every card
+    // the same width about its center. Measure the real left and right edges
+    // of the card's dark background on the same capture: walk outward column
+    // by column until the card's border line, or until the share of dark
+    // pixels falls well below the share just inside the detected box. Only ever widens, never past 0.80 h, and
+    // keeps the input edge when the inside is not dark enough to compare.
+    // Two cards side by side are both dark: never cross into the other card.
+    public static unsafe Rectangle Body(Bitmap frame,Rectangle card,Rectangle other=default(Rectangle)){
+        int h=frame.Height,w=frame.Width;
+        if(card.IsEmpty || card.Width<h/10)return card;
+        int top=card.Top+h/22,bottom=card.Bottom-h/60;
+        if(bottom-top<h/20)return card;
+        var bits=frame.LockBits(new Rectangle(Point.Empty,frame.Size),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
+        try{
+            int rowStep=Math.Max(2,h/300),reach=Math.Max(0,(int)(h*.80)-card.Width);
+            byte* scan=(byte*)bits.Scan0;
+            int stride=bits.Stride;
+            Func<int,int> share=x=>{
+                int dark=0,n=0;
+                for(int y=top;y<bottom;y+=rowStep,n++){
+                    byte* p=scan+y*stride+4*x;
+                    if(p[1]<42 && p[0]<60 && p[2]<60)dark++;
+                }
+                return n==0?0:dark*100/n;
+            };
+            int left=card.Left,right=card.Right;
+            for(int dir=-1;dir<=1;dir+=2){
+                int edge=dir<0?card.Left:card.Right-1;
+                // The inside reference: a few columns just inside the edge.
+                int inside=0;
+                for(int i=1;i<=4;i++)inside+=share(edge-dir*i*h/120);
+                inside/=4;
+                if(inside<70)continue;
+                int limit=dir<0?Math.Max(0,card.Left-reach):Math.Min(w-1,card.Right-1+reach);
+                if(!other.IsEmpty && dir<0 && other.Right<=card.Left)limit=Math.Max(limit,other.Right);
+                if(!other.IsEmpty && dir>0 && other.Left>=card.Right)limit=Math.Min(limit,other.Left-1);
+                // A column that is almost never dark down the card is its
+                // border line; elsewhere two columns in a row must drop.
+                int last=edge,low=0;
+                for(int x=edge+dir;dir<0?x>=limit:x<=limit;x+=dir){
+                    int dark=share(x);
+                    if(dark>=inside-15){last=x;low=0;}
+                    else if(dark<=15 || ++low>=4)break;
+                }
+                if(dir<0)left=Math.Min(left,last);else right=Math.Max(right,last+1);
+            }
+            if(right-left>h*.80)return card;
+            return Rectangle.FromLTRB(left,card.Top,right,card.Bottom);
+        }finally{frame.UnlockBits(bits);}
+    }
     public static Rectangle Place(Rectangle game,Rectangle card,Size size,Point p){
         int gap=12;
         int left=card.Left-size.Width-gap,right=card.Right+gap;

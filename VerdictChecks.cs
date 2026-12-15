@@ -232,11 +232,11 @@ partial class Check {
             Expect(pair(bow(290,165,new[]{"+24 to Dexterity",extra}),big).Verdict.Kind!=GearVerdict.Replace,
                 "second resource cost blocks conditional upgrade "+extra);
         foreach(bool details in new[]{false,true}){
-            var manual=Comparison.Match(dexBow,big,false,false,early,area,true,details,true);
-            Expect(manual.LeftConfirmed && manual.Verdict.Kind==GearVerdict.Replace && !manual.TrackEquipped(early)
+            var manual=Comparison.Match(dexBow,big,false,false,early,area,true,details,-1);
+            Expect(manual.SideGuessed && manual.Verdict.Kind==GearVerdict.Replace && !manual.TrackEquipped(early)
                 && early.Saved("bows")==null,"session layout never saves a bow");
-            var explicitRight=Comparison.Match(dexBow,big,false,true,early,area,true,details,true);
-            Expect(!explicitRight.LeftConfirmed && explicitRight.Verdict.Kind==GearVerdict.Keep
+            var explicitRight=Comparison.Match(dexBow,big,false,true,early,area,true,details,-1);
+            Expect(!explicitRight.SideGuessed && explicitRight.Verdict.Kind==GearVerdict.Keep
                 && explicitRight.Verdict.Detail.Contains("right bow"),"caption overrides manual left");
             using(var scene=new Bitmap(1920,1080)){
                 var box=manual.Place(scene,Point.Empty);

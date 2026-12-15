@@ -31,13 +31,33 @@ partial class Build {
     public string LoadoutLabel {get{
         return Source==null?"":(DifferentImport?"Different import   /   ":"")+Source;
     }}
+    // An import key is "Set n", name, league and realm. The weapon set is
+    // not part of who the character is (owner, 15 Dec 2026).
+    public static string Character(string key){
+        if(key==null)return null;
+        var parts=key.Split('\t');
+        return parts.Length>1 && parts[0].StartsWith("Set ",StringComparison.Ordinal)?string.Join("\t",parts.Skip(1)):key;
+    }
+    // A preset that was never imported has no known character: it keeps its
+    // saves and takes the imported character as its own.
+    bool ClearedBy(string source){
+        return !Custom && LastImportKey!=null && Character(LastImportKey)!=Character(source);
+    }
+    // Other presets an import of source would clear, before anything changes.
+    public IEnumerable<Build> OthersClearedBy(string source){
+        return presets==null?Enumerable.Empty<Build>():presets.Where(other=>other!=this && other.ClearedBy(source));
+    }
+    public int AltOnlyCount {get{return tracked.Keys.Count(key=>!references.ContainsKey(key));}}
+    public int ImportedNotPendingCount {get{return references.Keys.Count(key=>!Inventory.Pending.Contains(key));}}
     public void SetImport(string source){
         PobPath=PobRevision=null;
         sourceKey=source;
         LastImportKey=source;
         if(presets==null)return;
         foreach(var other in presets){
-            if(other==this || other.Custom || other.LastImportKey==source)continue;
+            if(other==this || other.Custom)continue;
+            if(other.LastImportKey==null){other.LastImportKey=source;continue;}
+            if(!other.ClearedBy(source))continue;
             other.LastImportKey=source;
             other.Inventory.Pending.UnionWith(other.references.Keys);
             other.ClearTracked();
@@ -171,15 +191,27 @@ partial class Build {
         tracked.Remove(key);
         references[key]=r;
     }
-    public void ReplaceGear(IEnumerable<Reference> pieces,Reference first,Reference second){
+    public Reference StoredAt(string key){return Stored(key);}
+    public void ReplaceGear(IEnumerable<Reference> pieces,Reference first,Reference second,IEnumerable<string> keep=null){
         var next=pieces.ToDictionary(r=>r.Slot);
         if(first!=null)next["rings"]=first;
         if(second!=null)next["rings2"]=second;
+        // A position the import could not read keeps its saved item, but
+        // only as a pending identity until the next Alt confirms it.
+        var keptManual=new Dictionary<string,Reference>();
+        var keptTracked=new Dictionary<string,Reference>();
+        foreach(var key in (keep??Enumerable.Empty<string>()).Where(k=>!next.ContainsKey(k))){
+            Reference value;
+            if(tracked.TryGetValue(key,out value))keptTracked[key]=value;
+            else if(references.TryGetValue(key,out value))keptManual[key]=value;
+        }
         ClearTracked();
         stale.Clear();
         Inventory.AwaitingIcon.Clear();
         Inventory.Pending.Clear();
         references=next;
+        foreach(var pair in keptManual){references[pair.Key]=pair.Value;Inventory.Pending.Add(pair.Key);}
+        foreach(var pair in keptTracked){tracked[pair.Key]=pair.Value;Inventory.Pending.Add(pair.Key);}
         sourceKey=null;
         if(first==null && second!=null)Ring=2;
         else if(second==null)Ring=1;
