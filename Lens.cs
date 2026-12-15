@@ -17,7 +17,7 @@ class Lens : ApplicationContext {
     bool altEnabled=true,shiftEnabled=true,trackEquipped=true,inventoryKey=true,armed;
     Hold current;
     long captureAt;
-    const int AltDelayMs=125,ShiftDelayMs=110,InventoryDelayMs=200;
+    const int AltDelayMs=125,ShiftDelayMs=110,DetailDelayMs=165,InventoryDelayMs=200;
     readonly PanelView panel=new PanelView();
     readonly NotifyIcon tray=new NotifyIcon();
     readonly Model model=new Model();
@@ -128,6 +128,7 @@ class Lens : ApplicationContext {
         var shift=new ToolStripMenuItem("Compare visible items on Shift"){Checked=true,CheckOnClick=true};
         shift.Click+=(s,e)=>{shiftEnabled=shift.Checked;Reset();};
         menu.Items.Add(shift);
+        shift.ToolTipText="Hold Shift + Alt for detailed comparisons with both checks enabled. Clicking clears the details.";
         var scan=new ToolStripMenuItem("Check inventory on I"){Checked=true,CheckOnClick=true};
         scan.Click+=(s,e)=>{inventoryKey=scan.Checked;Reset();};
         menu.Items.Add(scan);
@@ -163,7 +164,7 @@ class Lens : ApplicationContext {
         tray.Icon=MakeIcon();tray.Text="FrostLens  •  Alt to check  /  Shift to compare";
         tray.ContextMenuStrip=menu;tray.Visible=true;
         tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)Choose();};
-        tray.ShowBalloonTip(5000,"FrostLens","I checks inventory icons. Alt reads one item. Shift compares two. Each press can capture one screen area, including while typing or closing inventory. Gear stays in memory until exit. Turn checks off in the tray.",ToolTipIcon.Info);
+        tray.ShowBalloonTip(5000,"FrostLens","I checks inventory icons. Alt reads one item. Shift compares two. Shift + Alt shows details. Each press can capture one screen area, including while typing or closing inventory. Gear stays in memory until exit. Turn checks off in the tray.",ToolTipIcon.Info);
         timer.Tick+=Pulse;
         timer.Start();
         if(preview)Preview();
@@ -206,7 +207,7 @@ class Lens : ApplicationContext {
         using(var stream=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("license"))){
             f.Controls.Add(new TextBox{Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
                 Font=new Font("Segoe UI",11),BackColor=Color.FromArgb(18,29,42),ForeColor=Color.AliceBlue,
-                Text="FrostLens is independent and has no affiliation with or endorsement from Grinding Gear Games.\r\n\r\nPress I once to open inventory. After a short delay FrostLens checks the ten supported slots on the right. It uses saved stats and flags icon changes. Hidden modifiers require a PoB import or a tooltip. Pressing I in chat or to close inventory can also trigger one local capture. Disable Check inventory on I in the tray to stop it.\r\n\r\nHold Shift over an item to compare two visible English tooltips. Release Shift to clear. Each new hold can read one local screen crop, even if no items are visible. Turn this off in the tray menu. Alt and Shift check visible equipment icons in that same crop. Changed icons flag old stats for review. Hold Alt over the equipped item to refresh it. The left ring is Ring 1 and the right is Ring 2. Shift can remember a marked equipped item outside the ring slots. Turn off Track equipped gear to restore manual and imported references.\r\n\r\nHover an identified item and hold Alt alone. Each hold reads at most one local screen crop, including outside inventory. Keep the pointer still. Release Alt to clear, then hold again for another item. Movement or an eight-second timeout also clears the highlights. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Import equipped gear from the tray using Path of Building 2, or check one equipped item by holding Alt. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to remember the item for this build until exit. Future checks compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Shift can refresh the reference on your next comparison.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nNo images are stored. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
+                Text="FrostLens is independent and has no affiliation with or endorsement from Grinding Gear Games.\r\n\r\nPress I once to open inventory. After a short delay FrostLens checks the ten supported slots on the right. It uses saved stats and flags icon changes. Hidden modifiers require a PoB import or a tooltip. Pressing I in chat or to close inventory can also trigger one local capture. Disable Check inventory on I in the tray to stop it.\r\n\r\nHold Shift over an item to compare two visible English tooltips. Hold Shift + Alt for a detailed comparison with both checks enabled. Adding the second key starts a new comparison if the first check already ran. Release either key or click to clear details. Release both before checking again. Each new hold can read one local screen crop, even if no items are visible. Turn this off in the tray menu. Alt and Shift check visible equipment icons in that same crop. Changed icons flag old stats for review. Hold Alt over the equipped item to refresh it. The left ring is Ring 1 and the right is Ring 2. Shift can remember a marked equipped item outside the ring slots. Turn off Track equipped gear to restore manual and imported references.\r\n\r\nHover an identified item and hold Alt alone. Each hold reads at most one local screen crop, including outside inventory. Keep the pointer still. Release Alt to clear, then hold again for another item. Movement or an eight-second timeout also clears the highlights. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Import equipped gear from the tray using Path of Building 2, or check one equipped item by holding Alt. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to remember the item for this build until exit. Future checks compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Shift can refresh the reference on your next comparison.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nNo images are stored. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
             f.ShowDialog();
         }
     }
@@ -235,16 +236,17 @@ class Lens : ApplicationContext {
     }
     // Sample taps more frequently while the game is active. Keep the usual
     // foreground checks at their prior cadence unless the gesture changes.
+    bool FastPoll {get{return (inventoryKey && trackEquipped) || (altEnabled && shiftEnabled);}}
     long nextTick;
     Hold lastGesture;
     void Pulse(object sender,EventArgs e){
-        bool watch=!lastGame.IsEmpty && !paused && !choosing && inventoryKey && trackEquipped;
+        bool watch=!lastGame.IsEmpty && !paused && !choosing && FastPoll;
         var gesture=watch?Game.Inspection:Hold.None;
         if(time.ElapsedMilliseconds<nextTick && gesture==lastGesture)return;
         lastGesture=gesture;
         Tick(sender,e);
         nextTick=time.ElapsedMilliseconds+60;
-        timer.Interval=!lastGame.IsEmpty && inventoryKey && trackEquipped?15:65;
+        timer.Interval=!lastGame.IsEmpty && FastPoll?15:65;
     }
     void Tick(object sender,EventArgs e){
         if(closing||choosing)return;
@@ -278,6 +280,12 @@ class Lens : ApplicationContext {
             Reset();
             armed=next;
         }
+        // Adding the second modifier is a fresh press. Cancel the pending
+        // single-key read or invalidate its result before starting the pair.
+        if(down==Hold.Detail && (current==Hold.Shift || current==Hold.Alt) && Still(game)){
+            Reset();
+            armed=true;
+        }
         if(current!=Hold.None && (down!=current || !Still(game)))Reset();
         // A neutral sample in the foreground is required after every hold,
         // cancelled read, focus change or chord. A held key never rearms.
@@ -294,10 +302,11 @@ class Lens : ApplicationContext {
         if(armed){
             armed=false;
             if(down==Hold.Blocked || (down==Hold.Alt && !altEnabled) || (down==Hold.Shift && !shiftEnabled))return;
+            if(down==Hold.Detail && (!altEnabled || !shiftEnabled))return;
             if(down==Hold.Inventory && (!trackEquipped || !inventoryKey || profiles.Selected.Custom))return;
             current=down;
             anchor=Game.Mouse;
-            captureAt=time.ElapsedMilliseconds+(down==Hold.Inventory?InventoryDelayMs:down==Hold.Alt?AltDelayMs:ShiftDelayMs);
+            captureAt=time.ElapsedMilliseconds+(down==Hold.Inventory?InventoryDelayMs:down==Hold.Alt?AltDelayMs:down==Hold.Detail?DetailDelayMs:ShiftDelayMs);
             expires=captureAt+(down==Hold.Inventory?3000:8000);
         }
         CaptureOnce();
@@ -351,7 +360,8 @@ class Lens : ApplicationContext {
                     if(!bounds.IsEmpty)using(var layer=summary.Render(bounds.Size))marks.ShowLayer(layer,bounds.Location);
                     return;
                 }
-                bool shift=requested==Hold.Shift;
+                bool detailed=requested==Hold.Detail;
+                bool shift=requested==Hold.Shift || detailed;
                 var rc=shift?Rectangle.Empty:Detect.Find(b,pos,game.Height);
                 bool inventory=trackEquipped && !active.Custom && crop.Right==game.Right;
                 string hovered=null;
@@ -362,7 +372,7 @@ class Lens : ApplicationContext {
                 }
                 if(shift){
                     var canInspect=altEnabled && trackEquipped;
-                    var comparison=await Task.Run(()=>Comparison.Read(b,pos,model,build,canInspect));
+                    var comparison=await Task.Run(()=>Comparison.Read(b,pos,model,build,canInspect,detailed));
                     if(!Valid(revision,requested) || active!=profiles.Selected)return;
                     // A Shift crop without inventory must not reuse an observation from a prior gesture.
                     if(trackEquipped)active.Inventory=build.Inventory;
@@ -375,7 +385,7 @@ class Lens : ApplicationContext {
 #endif
                     box.Offset(crop.Location);
                     using(var layer=comparison.Render(box.Size))marks.ShowLayer(layer,box.Location);
-                    Status("Release Shift to clear");
+                    Status(detailed?"Release Shift or Alt to clear":"Release Shift to clear");
                     return;
                 }
                 Item item=rc.IsEmpty?null:await Task.Run(()=>Read(b,rc,model,build));

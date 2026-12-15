@@ -15,7 +15,8 @@ sealed class ShiftChecklist {
     public readonly int Left,Right,Total;
     public readonly List<KeyValuePair<string,string>> Rows=new List<KeyValuePair<string,string>>();
 
-    public ShiftChecklist(Item a,Item b,Reference left,Reference right,int equipped,Build build){
+    public readonly Dictionary<int,string> Reasons=new Dictionary<int,string>();
+    public ShiftChecklist(Item a,Item b,Reference left,Reference right,int equipped,Build build,bool detailed=false){
         Profile=build.Name;
         if(build.Custom&&!build.Accepts(a.Slot))return;
         Left=a.Matched;Right=b.Matched;Total=a.Targets.Length;
@@ -23,31 +24,35 @@ sealed class ShiftChecklist {
         var loss=new List<string>();
         var missing=new List<string>();
         var both=new List<string>();
+        string gainLabel=equipped==0?"Left only":"Gain",lossLabel=equipped==0?"Right only":"Lose";
         // Each item was rated by Targets.Rate with the same build and slot.
         for(int i=0;i<Total;i++){
             var target=a.Targets[i];
             bool l=target.Hit,r=b.Targets[i].Hit;
-            if(l==r){
-                (l?both:missing).Add(target.Name);
-                continue;
-            }
             bool gained=equipped<0?r:l;
-            var label=build.Custom?target.Name:WithRoll(target.Name,l?left:right);
-            (gained?gain:loss).Add(label);
+            var label=build.Custom || l==r?target.Name:WithRoll(target.Name,l?left:right);
+            var group=l==r?(l?both:missing):(gained?gain:loss);
+            group.Add(label);
+            if(detailed){
+                string state=l==r?(l?"Both":"Still need"):(gained?gainLabel:lossLabel);
+                Reasons.Add(Rows.Count,target.Why);
+                Rows.Add(new KeyValuePair<string,string>(state,label));
+            }
         }
         if(equipped==0){
             Summary="Compare by side";
-            Add("Left only",gain);
-            Add("Right only",loss);
         }else{
             if(Total>0)Pick=equipped<0?GearPick.Choose(a,b,left,right,build):GearPick.Choose(b,a,right,left,build);
             Summary=Left+Right==0?"No targets matched":gain.Count>0 && loss.Count>0?"Trade-off":
                 gain.Count>0?"Candidate matches more":loss.Count>0?"Equipped matches more":"Same targets";
-            if(Pick!=null && Pick.Before!=null)
-                Rows.Add(new KeyValuePair<string,string>(build.Hybrid?"Before Hybrid":"Before Critical",Pick.Before));
-            Add("Gain",gain);
-            Add("Lose",loss);
+            if(Pick!=null && Pick.Before!=null){
+                var warning=new KeyValuePair<string,string>(build.Hybrid?"Before Hybrid":"Before Critical",Pick.Before);
+                Rows.Add(warning);
+            }
         }
+        if(detailed)return;
+        Add(gainLabel,gain);
+        Add(lossLabel,loss);
         Add("Still need",missing);
         Add("Both",both);
     }
@@ -101,7 +106,7 @@ sealed class Comparison {
         if(checklist.Pick!=null || (side==0 && checklist.Total>0))
             Verdict=new VerdictBanner(checklist.Pick,side,a.Slot,altEnabled);
     }
-    public static Comparison Match(Item a,Item b,bool wornLeft,bool wornRight,Build build,Rectangle cards,bool allowAlt=true){
+    public static Comparison Match(Item a,Item b,bool wornLeft,bool wornRight,Build build,Rectangle cards,bool allowAlt=true,bool detailed=false){
         if(a==null || b==null || a.Slot!=b.Slot || wornLeft&&wornRight)return null;
         var l=Reference.Read(a,forChecklist:true);
         var r=Reference.Read(b,forChecklist:true);
@@ -114,7 +119,7 @@ sealed class Comparison {
             if(saved!=null)side=saved.MatchesAlt(l)?-1:saved.MatchesAlt(r)?1:0;
         }
         var keys=l.Shared(r,build).ToArray();
-        var checklist=new ShiftChecklist(a,b,l,r,side,build);
+        var checklist=new ShiftChecklist(a,b,l,r,side,build,detailed);
         if(keys.Length==0 && checklist.Total==0)return null;
         return new Comparison(l,r,side,keys,cards,checklist,side!=0 && !wornLeft && !wornRight,allowAlt && !build.Custom);
     }
@@ -135,7 +140,7 @@ sealed class Comparison {
         using(var roi=frame.Clone(rect,PixelFormat.Format32bppArgb))
             return await Reader.Scan(roi).ConfigureAwait(false);
     }
-    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true){
+    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true,bool detailed=false){
         int h=frame.Height;
         var a=Detect.Find(frame,mouse,h);
         if(a.IsEmpty)return null;
@@ -156,7 +161,7 @@ sealed class Comparison {
         if(first.Any(Equipped) && second.Any(Equipped))return null;
         // A partial, misplaced or duplicated marker cannot be repaired with an older reference.
         bool noMarker=!first.Concat(second).Any(line=>line.Text.IndexOf("equip",StringComparison.OrdinalIgnoreCase)>=0);
-        return Match(l,r,Caption(first,l),Caption(second,r),build,Rectangle.Union(a,b),noMarker && altEnabled);
+        return Match(l,r,Caption(first,l),Caption(second,r),build,Rectangle.Union(a,b),noMarker && altEnabled,detailed);
     }
 
     // Cursor position and icon shape never determine the direction.
@@ -255,9 +260,18 @@ sealed class Comparison {
                 label(Checklist.Summary,small,Color.Wheat,250,46+offset,190);
                 bool numbers=Keys.Length>0 && size.Height>=Height(size.Width,1,true);
                 int rowY=(numbers?85:81)+offset;
-                foreach(var row in Checklist.Rows){
+                for(int i=0;i<Checklist.Rows.Count;i++){
+                    var row=Checklist.Rows[i];
                     Color shade=row.Key=="Gain"?Gain:row.Key=="Lose"?Loss:
                         row.Key=="Still need"?Color.Wheat:Violet;
+                    string reason;
+                    if(Checklist.Reasons.TryGetValue(i,out reason)){
+                        PanelView.Label(g,row.Key,16,rowY-10,84,16,shade,true,false,true);
+                        PanelView.Label(g,row.Value,106,rowY-10,177,17,Ivory,false,false,true);
+                        PanelView.Label(g,reason,290,rowY-10,196,16,PanelView.Muted,false,false,true);
+                        rowY+=numbers?25:20;
+                        continue;
+                    }
                     label(row.Key,small,shade,76,rowY,124);
                     var face=g.MeasureString(row.Value,font,1000,fmt).Width>343?small:font;
                     using(var brush=new SolidBrush(Ivory))

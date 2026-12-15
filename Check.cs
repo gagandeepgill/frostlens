@@ -85,7 +85,7 @@ class Check {
         return b;
     }
     static Bitmap Pair(bool marker=true,int gap=20){return Boots(marker,gap,false);}
-    static Bitmap Boots(bool marker,int gap,bool trade,bool wornRight=false,int captionY=264){
+    static Bitmap Boots(bool marker,int gap,bool trade,bool wornRight=false,int captionY=264,bool advanced=false){
         var scene=new Bitmap(1920,1080);
         using(var g=Graphics.FromImage(scene))
         using(var f=new Font("Georgia",18,GraphicsUnit.Pixel))
@@ -111,6 +111,7 @@ class Check {
                     left?"+63 TO MAXIMUM LIFE":"+105 TO MAXIMUM LIFE",
                     left?"+38% TO FIRE RESISTANCE":"+26% TO FIRE RESISTANCE",
                     left?"+24 TO DEXTERITY":"+21 TO DEXTERITY"};
+                if(advanced)lines[6]=left?"+63 (60-69) TO MAXIMUM LIFE":"+105 (100-109) TO MAXIMUM LIFE";
                 if(trade){
                     if(left)lines[3]="EVASION RATING: 285";
                     if(left)lines[5]="+25 TO MAXIMUM MANA";
@@ -678,6 +679,19 @@ class Check {
                     "advanced modifier text receives a visible tint on its own line");
             }
         }
+        using(var scene=Boots(true,20,true,advanced:true)){
+            var pointer=new Point(1550,636);
+            var regular=Comparison.Read(scene,pointer,model,build).Result;
+            var detail=Comparison.Read(scene,pointer,model,build,true,true).Result;
+            Expect(regular.Checklist.Reasons.Count==0 && detail.Checklist.Reasons.Count==3 &&
+                detail.Verdict.Title==regular.Verdict.Title && detail.Keys.SequenceEqual(regular.Keys),"same Shift decision and rolls");
+            Expect(detail.Checklist.Rows.Any(r=>r.Key=="Gain" && r.Value.Contains("Move speed") && r.Value.Contains("30%")) &&
+                detail.Checklist.Rows.Any(r=>r.Key=="Lose" && r.Value.Contains("Elemental resist") && r.Value.Contains("38%")),"explain each gain and loss");
+            Expect(detail.Delta("Life")=="+42","compare actual life on both advanced cards");
+            var panel=detail.Place(scene,pointer);
+            Expect(!panel.IsEmpty && !panel.IntersectsWith(detail.Cards) && !panel.Contains(pointer),"detail clears both cards and cursor");
+            using(var layer=detail.Render(panel.Size))Expect(layer.GetPixel(10,10).A>0,"detail panel paints");
+        }
         var box=new Rectangle(126,170,300,20);
         var advanced=model.Read(new[]{
             new Fragment{Text="Frost March"},new Fragment{Text="Bound Boots"},
@@ -797,6 +811,37 @@ class Check {
                     Expect(Game.Shots==14 && lens.Showing && lens.TestBuild.Saved("boots")==null,"comparison remains available without tracking");
                 }
                 shift(false);
+                Action detail=()=>{Thread.Sleep(215);lens.TestTick();finish();};
+                shift(true);alt(true);detail();detail();
+                Expect(lens.Showing && Game.Shots==15,"Shift then Alt reads one detailed comparison");
+                alt(false);detail();
+                Expect(!lens.Showing && Game.Shots==15,"releasing Alt never starts Shift");
+                shift(false);alt(true);shift(true);detail();
+                Expect(lens.Showing && Game.Shots==16,"Alt then Shift reads the pair");
+                shift(false);detail();alt(false);
+                Expect(!lens.Showing && Game.Shots==16,"releasing Shift never starts Alt");
+                Action<bool> click=down=>{Game.ClickDown=down;lens.TestTick();};
+                Action release=()=>{Game.AltDown=false;shift(false);};
+                Game.AltDown=true;shift(true);click(true);click(false);detail();
+                Expect(!lens.Showing && Game.Shots==16,"native click cancels pending pair");
+                release();Game.AltDown=true;Game.ShiftDown=true;Game.ClickDown=true;lens.TestPulse();
+                Game.ClickDown=false;lens.TestPulse();detail();
+                Expect(!lens.Showing && Game.Shots==16,"a sampled price click blocks capture even with tracking off");
+                release();Game.AltDown=true;shift(true);detail();
+                Expect(lens.Showing && Game.Shots==17,"simultaneous modifiers");
+                click(true);click(false);detail();
+                Expect(!lens.Showing && Game.Shots==17,"price check clears detail until both keys released");
+                release();Game.AltDown=true;shift(true);Thread.Sleep(215);lens.TestTick();
+                click(true);finish();click(false);detail();
+                Expect(!lens.Showing && Game.Shots==18,"click invalidates OCR result");
+                lens.TestShiftEnabled(false);release();alt(true);shift(true);detail();
+                lens.TestShiftEnabled(true);lens.TestAltEnabled(false);release();shift(true);alt(true);detail();
+                Expect(!lens.Showing && Game.Shots==18,"detail respects both opt outs");
+                lens.TestAltEnabled(true);release();shift(true);settle();finish();alt(true);
+                Expect(!lens.Showing && Game.Shots==19,"second press clears existing Shift immediately");
+                detail();
+                Expect(lens.Showing && Game.Shots==20,"one fresh comparison after the second press");
+                release();
             }
             Game.Mock=false;Game.Fixture=null;
         }

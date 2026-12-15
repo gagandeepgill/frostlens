@@ -12,7 +12,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading.Tasks;
 
-enum Hold { None, Alt, Shift, Inventory, Blocked }
+enum Hold { None, Alt, Shift, Detail, Inventory, Blocked }
 static class Game {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr w,out Rectangle rc);
@@ -21,7 +21,7 @@ static class Game {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr w,StringBuilder text,int length);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr mode);
 #if TEST
-    public static bool Mock,ShiftDown,AltDown,InventoryDown,OtherKey;
+    public static bool Mock,ShiftDown,AltDown,InventoryDown,OtherKey,ClickDown;
     public static int Shots;
     public static Bitmap Fixture;
     public static Point Pointer;
@@ -34,6 +34,7 @@ static class Game {
             if(key==Keys.Menu)return AltDown;
             if(key==Keys.ShiftKey)return ShiftDown;
             if(key==Keys.I)return InventoryDown;
+            if(key==Keys.LButton)return ClickDown;
             return key==Keys.Escape && OtherKey;
         }
 #endif
@@ -46,7 +47,8 @@ static class Game {
             Down(Keys.Enter)||Down(Keys.PrintScreen));
     }}
     static Hold Classify(bool alt,bool shift,bool inventory,bool blocked){
-        if(blocked || (alt && shift) || (inventory && (alt || shift)))return Hold.Blocked;
+        if(blocked || (inventory && (alt || shift)))return Hold.Blocked;
+        if(alt && shift)return Down(Keys.LButton)||Down(Keys.RButton)||Down(Keys.MButton)?Hold.Blocked:Hold.Detail;
         if(inventory)return Hold.Inventory;
         return alt?Hold.Alt:shift?Hold.Shift:Hold.None;
     }
