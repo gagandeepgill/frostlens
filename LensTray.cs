@@ -86,6 +86,7 @@ partial class Lens {
         menu.Items.Add(BuildLine(BuildInfo.Sha,BuildInfo.Date,BuildInfo.Dirty)).Enabled=false;
         menu.Items.Add(status);
         menu.Items.Add(gearStatus);
+        var setAside=menu.Items.Add("Set the unreadable gear file aside and save again…",null,(s,e)=>SetAsideGear());
         menu.Items.Add(lastAlt);
         var clear=menu.Items.Add("Clear saved gear for this build…",null,(s,e)=>ClearPreset());
         var import=new ToolStripMenuItem("Import equipped gear from PoB 2…");
@@ -151,6 +152,8 @@ partial class Lens {
         menu.Opening+=(s,e)=>{
             var b=profiles.Selected;
             gearStatus.Visible=profiles.GearError || !b.Custom;
+            // Only when the file was rejected at start, never after a failed write.
+            setAside.Visible=profiles.GearBlocked;
             gearStatus.Text=profiles.GearError?"Gear file unavailable  /  Changes are temporary":
                 b.TrayProgress;
             clear.Visible=!b.Custom;
@@ -196,6 +199,21 @@ partial class Lens {
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit FrostLens",null,(s,e)=>ExitThread());
         return menu;
+    }
+    void SetAsideGear(){
+        if(choosing || closing || !profiles.GearBlocked)return;
+        choosing=true;Reset();
+        try{
+            if(!YesNo("FrostLens could not read profiles.gear when it started, so gear saved since then is temporary.\r\n\r\n"+
+                "Rename that file to profiles.gear.unreadable-<date and time> in the same folder, and save this session’s gear to a new file? "+
+                "Nothing is deleted. Gear stored only in the old file stays in the renamed file.","Saved gear unavailable"))return;
+            var moved=profiles.SetAside();
+            using(var owner=Front())MessageBox.Show(owner,moved==null?
+                "Windows could not rename profiles.gear. Nothing changed, and gear changes stay temporary.":
+                "The unreadable file is kept as "+Path.GetFileName(moved)+". "+(profiles.GearError?
+                    "The new file could not be written yet. FrostLens tries again on the next save.":"Gear saves again."),"FrostLens");
+            MenuBuilds();
+        }finally{choosing=false;}
     }
     void LinkPob(){
         if(choosing || closing)return;

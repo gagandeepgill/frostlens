@@ -18,6 +18,7 @@ partial class Check {
         "(no mode)                  focused checks",
         "background [folder]        focused and background checks",
         "gear-store                 saved-gear checks",
+        "gear-load <copy>           read a COPY of profiles.gear, print what each preset holds (never writes)",
         "import                     PoB import and save checks (no OCR)",
         "gear-lab [integration]     PoB helper checks",
         "slots                      which worn slot the pointer is on (no OCR)",
@@ -65,6 +66,7 @@ partial class Check {
     [STAThread] public static void Main(string[] args){
         if(args.Length>0 && args[0]=="gear-store"){
             GearStoreChecks.Run(new Model(),Expect);
+            GearLoadChecks.Run(new Model(),Expect);
             ImportChecks.Run(new Model(),Expect);
             PartialGearChecks.Run(new Model(),Expect);
             SplitRollChecks.Run(new Model(),Expect);
@@ -79,8 +81,13 @@ partial class Check {
             EquipmentChecks(model);
             RequirementChecks.Run(model,Expect);
             GearStoreChecks.Run(model,Expect);
+            GearLoadChecks.Run(model,Expect);
             Console.WriteLine(checks+" import checks passed");
             return;
+        }
+        if(args.Length>0 && args[0]=="gear-load"){
+            if(args.Length!=2)UnknownMode("gear-load");
+            Environment.Exit(GearLoadChecks.Load(args[1]));
         }
         if(args.Length>0 && args[0]=="replay"){
             if(args.Length!=2)UnknownMode("replay");
