@@ -65,7 +65,13 @@ partial class Build {
     }
     public int PartialCount {get{return tracked.Count(pair=>pair.Value.Partial && At(pair.Key)!=null);}}
     public int CompleteCount {get{return SavedCount-PartialCount;}}
-    public string SaveProgress {get{return CompleteCount+"/10 complete"+(PartialCount==0?"":"   ·   "+PartialCount+" partial");}}
+    public string SaveProgress {get{return CompleteCount+" of 10 saved"+PartialNote;}}
+    string PartialNote {get{return PartialCount==0?"":"   ·   "+PartialCount+" partial";}}
+    // Tray line: what is saved, then which slots need Alt again by name.
+    public string TrayProgress {get{
+        var pending=Inventory.Pending.OrderBy(k=>k).Select(Inventory.Label).ToArray();
+        return "Gear saved: "+CompleteCount+" of 10"+PartialNote+(pending.Length==0?"":"   /   Hold Alt again: "+
+            string.Join(", ",pending.Take(3))+(pending.Length>3?" +"+(pending.Length-3):""));}}
     public Reference Saved(string slot){return At(Key(slot));}
     public Reference AtPosition(string key){return At(key);}
     Reference At(string key){

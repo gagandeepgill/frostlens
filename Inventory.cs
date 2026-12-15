@@ -72,7 +72,7 @@ sealed partial class Inventory {
     public static string AtSlot(Size size,Point mouse){
         if(size.Height<720 || size.Width<size.Height*.62)return null;
         foreach(var slot in slots)
-            if(Scale(size,slot.Value).Contains(mouse))return slot.Key;
+            if(Hover(size,slot.Key).Contains(mouse))return slot.Key;
         return null;
     }
     // A hold is fixed to its original slot. Never sample the screen again to
@@ -81,7 +81,7 @@ sealed partial class Inventory {
         if(size.Height<720 || size.Width<size.Height*.62)return Rectangle.Empty;
         double unit=size.Height/973.0;
         foreach(var pair in slots){
-            var box=Scale(size,pair.Value);
+            var box=Hover(size,pair.Key);
             if(box.Contains(p))return slot==null || slot==pair.Key || slot=="rings" && pair.Key=="rings2"
                 ?box:Rectangle.Empty;
         }
@@ -312,7 +312,7 @@ sealed partial class Inventory {
         if(!verified && (shift || !KnownPanel(frame,card,mouse)))return null;
         if(shift)card=Detect.Find(frame,mouse,frame.Height);
         string hovered;
-        Observe(frame,mouse,card,!shift,out hovered,rememberPanel:verified);
+        Observe(frame,mouse,card,!shift,out hovered,rememberPanel:verified,hint:Hint(frame,mouse));
         return hovered;
     }
     // An inventory tap doesn't depend on the pointer. A covered slot cannot
@@ -348,6 +348,29 @@ sealed partial class Inventory {
         string unused;
         var card=Detect.Find(frame,center,frame.Height);
         return Observe(frame,center,card,false,out unused,ClippedCard(frame));
+    }
+    // The game's pointer is a crystal below and right of its tip.
+    static Rectangle PointerBox(Bitmap frame,Point p){
+        int h=frame.Height;
+        return new Rectangle(p.X-h/150,p.Y-h/150,h*4/100,h*5/100);
+    }
+    static int Samples(Rectangle rect,Rectangle area){
+        int n=0;
+        for(int i=0;i<64;i++)
+            if(area.Contains(rect.X+(2*(i%8)+1)*rect.Width/16,rect.Y+(2*(i/8)+1)*rect.Height/16))n++;
+        return n;
+    }
+    // The game draws its pointer and a key hint box ("Alt Inspect", "Shift
+    // Alt Price Check") beside the hovered item, outside the item's card.
+    // The hint starts just right of the item and is about a seventh of the
+    // client height wide. Either one over a neighbouring icon reads as a swap.
+    static Rectangle Hint(Bitmap frame,Point p){
+        int h=frame.Height,right=p.X+h/4;
+        foreach(var slot in slots){
+            var hover=Hover(frame.Size,slot.Key);
+            if(hover.Contains(p))right=hover.Right+h/50+h*3/20;
+        }
+        return Rectangle.FromLTRB(p.X-h/60,p.Y-h/40,right,p.Y+h*7/100);
     }
     // A centered card above gloves or boots can cover almost every other
     // slot. Require a verified inventory and strong prior icon agreement.
@@ -418,7 +441,7 @@ sealed partial class Inventory {
         }
         return rows>=3;
     }
-    int Observe(Bitmap frame,Point mouse,Rectangle card,bool inspect,out string hovered,Rectangle clipped=default(Rectangle),bool rememberPanel=true){
+    int Observe(Bitmap frame,Point mouse,Rectangle card,bool inspect,out string hovered,Rectangle clipped=default(Rectangle),bool rememberPanel=true,Rectangle hint=default(Rectangle)){
         observed.Clear();
         hovered=null;
         var other=card.IsEmpty?Rectangle.Empty:Detect.Find(frame,mouse,frame.Height,card);
@@ -430,7 +453,7 @@ sealed partial class Inventory {
             if(!clipped.IsEmpty && safe.IntersectsWith(clipped))continue;
             // Alt can place the tooltip just beside the worn item. Keep the
             // larger guard for passive scans, stacked cards and vertical edges.
-            bool target=inspect && !card.IsEmpty && other.IsEmpty && rect.Contains(mouse);
+            bool target=inspect && !card.IsEmpty && other.IsEmpty && Hover(frame.Size,slot.Key).Contains(mouse);
             int gap=Math.Max(rect.Left-card.Right,card.Left-rect.Right);
             bool adjacent=target && (gap>=frame.Height/200 || WornBounds.Beside(frame,card,rect));
             if(target && !adjacent && safe.IntersectsWith(card) && (
@@ -440,8 +463,18 @@ sealed partial class Inventory {
                 continue;
             }
             if(!adjacent && (safe.IntersectsWith(card) || safe.IntersectsWith(other)))continue;
+            // Never sample or learn a neighbour under the pointer or its key hint.
+            if(!Hover(frame.Size,slot.Key).Contains(mouse) && rect.IntersectsWith(hint))continue;
             var key=slot.Key;
             Icon old,current=Fingerprint(frame,rect);
+            // The pointer can cover a small icon on its own Alt. Its samples
+            // could then flag the slot or become its baseline. Leave both to
+            // the read, and to the next I with the pointer elsewhere.
+            if(inspect && Hover(frame.Size,slot.Key).Contains(mouse) && Samples(rect,PointerBox(frame,mouse))>=14){
+                count++;
+                if(target && current.Shape!=0)hovered=key;
+                continue;
+            }
             if(rememberPanel)panel[key]=current;
             observed[key]=current;
             // Small changes must not move the baseline between confirmations.
@@ -471,7 +504,7 @@ sealed class InventorySummary {
         warning=pending.Length>0 || count<10 || build.DifferentImport || build.PartialCount>0;
         if(pending.Length>0){
             int shown=build.DifferentImport?1:3;
-            Detail=(build.DifferentImport?"Different import  ·  Recheck ":"Recheck  ·  ")+string.Join(", ",pending.Take(shown));
+            Detail=(build.DifferentImport?"Different import  ·  Hold Alt again on ":"Hold Alt again  ·  ")+string.Join(", ",pending.Take(shown));
             if(pending.Length>shown)Detail+=" +"+(pending.Length-shown);
         }else if(count==0)Detail="Equipment area obscured";
         else if(count<10)Detail="Some slots were hidden";

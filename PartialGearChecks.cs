@@ -41,13 +41,16 @@ static class PartialGearChecks {
         storage=new Profiles(path);build=storage.Selected;
         expect(!storage.GearError && build.SavedCount==5 && !build.Saved("boots").Partial &&
             build.Saved("helmets").Partial && !build.Saved("helmets").CanIdentify,"mixed encrypted file restores");
-        expect(build.CompleteCount==1 && build.PartialCount==4 && build.SaveProgress=="1/10 complete   ·   4 partial",
+        expect(build.CompleteCount==1 && build.PartialCount==4 && build.SaveProgress=="1 of 10 saved   ·   4 partial",
             "a partial slot is never counted as fully saved");
         expect(build.Saved("helmets").RecheckReason(helm).Contains("Life") &&
             build.Saved("body armours").RecheckReason(chest).Contains("Lightning resist"),"name the specific roll that needs a recheck");
         var waiting=build.Snapshot();
         waiting.Inventory.Pending.Add("helmets");
         expect(waiting.PartialCount==3 && waiting.CompleteCount==1,"pending partial counts once as pending");
+        expect(waiting.TrayProgress=="Gear saved: 1 of 10   ·   3 partial   /   Hold Alt again: helmet","tray names the slot that needs Alt again");
+        waiting.Inventory.Pending.UnionWith(new[]{"boots","quivers","bows"});
+        expect(waiting.TrayProgress.EndsWith("Hold Alt again: boots, bow, helmet +1"),"tray lists three pending slots, then a count");
         string longStatus=new string('a',49)+char.ConvertFromUtf32(0x1F600)+new string('b',25);
         expect(Lens.TrayText("Ready")=="FrostLens • Ready" && Lens.TrayText(longStatus).Length<=63 &&
             !char.IsHighSurrogate(Lens.TrayText(longStatus).Reverse().Skip(1).First()),"tray text stays inside the WinForms limit");

@@ -133,7 +133,7 @@ partial class Lens {
             var b=profiles.Selected;
             gearStatus.Visible=profiles.GearError || !b.Custom;
             gearStatus.Text=profiles.GearError?"Gear file unavailable  /  Changes are temporary":
-                b.SaveProgress+(b.Inventory.Pending.Count>0?"   /   "+b.Inventory.Pending.Count+" to recheck":"");
+                b.TrayProgress;
             clear.Visible=!b.Custom;
             stats.Enabled=!b.Custom && shiftEnabled;
             stats.Text=b.ConfirmedStats==null?"Confirm totals for next comparison…":"Update confirmed totals for next comparison…";
