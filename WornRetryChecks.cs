@@ -29,6 +29,11 @@ static class WornRetryChecks {
             using(var blue=new SolidBrush(Color.FromArgb(152,152,255)))
             using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}){
                 var fragments=new Fragment[rows.Length];
+                // Draw the card twice and read the second draw. On the GitHub
+                // runner the first DrawString of this card differed from
+                // identical later draws in 67 antialiased pixels, and OCR read
+                // MXXIMUM from it. Every later draw was the same and read right.
+                for(int pass=0;pass<2;pass++)
                 using(var g=Graphics.FromImage(screen)){
                     g.Clear(Color.Black);
                     g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
