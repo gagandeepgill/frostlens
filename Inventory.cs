@@ -15,7 +15,11 @@ sealed class Inventory {
         {"gloves",new Rectangle(137,318,88,87)},{"boots",new Rectangle(373,318,87,87)},
         {"rings",new Rectangle(185,258,40,40)},{"rings2",new Rectangle(373,258,40,40)}
     };
-    readonly Dictionary<string,ulong> icons=new Dictionary<string,ulong>();
+    struct Icon { public ulong Shape,Dim; }
+    readonly Dictionary<string,Icon> icons=new Dictionary<string,Icon>();
+    // The last observation belongs to this scan only. Snapshots inherit the
+    // baseline, never an unconfirmed sample from another gesture.
+    readonly Dictionary<string,Icon> observed=new Dictionary<string,Icon>();
     public readonly HashSet<string> Pending=new HashSet<string>();
     public readonly HashSet<string> Inspected=new HashSet<string>();
     public static string Label(string key){
@@ -37,6 +41,13 @@ sealed class Inventory {
         Pending.Remove(key);
         Inspected.Remove(key);
         icons.Remove(key);
+        observed.Remove(key);
+    }
+    public void Confirm(string key,bool replacement=false){
+        bool pending=Pending.Remove(key);
+        Icon current;
+        if(observed.TryGetValue(key,out current))icons[key]=current;
+        else if(pending || replacement)icons.Remove(key);
     }
     static Rectangle Scale(Bitmap frame,Rectangle r){
         double unit=frame.Height/973.0;
@@ -70,7 +81,7 @@ sealed class Inventory {
 
     // Coarse luminance only. A highlight can tint a slot without changing its
     // shape. A different shape can invalidate a reference, never supply stats.
-    static ulong Fingerprint(Bitmap frame,Rectangle rect){
+    static Icon Fingerprint(Bitmap frame,Rectangle rect){
         var light=new int[64];
         for(int i=0;i<64;i++){
             int x=rect.X+(2*(i%8)+1)*rect.Width/16,y=rect.Y+(2*(i/8)+1)*rect.Height/16;
@@ -79,14 +90,25 @@ sealed class Inventory {
                 light[i]+=c.R+c.G+c.B;
             }
         }
-        double threshold=light.Average()+6*27;
-        ulong result=0;
-        for(int i=0;i<64;i++)if(light[i]>threshold)result|=1UL<<i;
+        double mean=light.Average();
+        var result=new Icon();
+        for(int i=0;i<64;i++){
+            if(light[i]>mean+6*27)result.Shape|=1UL<<i;
+            if(light[i]>mean+4*27)result.Dim|=1UL<<i;
+        }
         return result;
     }
-    static bool Changed(ulong a,ulong b){
+    static bool Changed(Icon old,Icon current){
+        // A tint can push the entire shape below the normal contrast cutoff.
+        // Preserve an exact dim match across that transition. If both normal
+        // masks are empty, still detect removal of a previously dim icon.
+        ulong diff=old.Shape^current.Shape;
+        if(old.Shape==0 || current.Shape==0){
+            if(old.Dim==current.Dim)return false;
+            if(diff==0 && old.Dim!=0)diff=old.Dim^current.Dim;
+        }
         int bits=0;
-        for(ulong diff=a^b;diff!=0;diff&=diff-1)bits++;
+        for(;diff!=0;diff&=diff-1)bits++;
         return bits>=14;
     }
 
@@ -105,13 +127,36 @@ sealed class Inventory {
         int w=Math.Min(game.Width,(game.Height*5+7)/8);
         return new Rectangle(game.Right-w,game.Top,w,game.Height);
     }
+    // A card starting left of the crop can hide an icon while all of its
+    // modifier text is outside the image. Look for both edges of a title
+    // banner reaching into the equipment area. Its bottom is unknown.
+    static Rectangle ClippedCard(Bitmap frame){
+        int h=frame.Height,first=Scale(frame,slots["bows"]).Left;
+        int previous=-1,width=0;
+        for(int y=0;y<h/2;y++){
+            int x=0,hits=0;
+            for(int i=0;i<frame.Width && i-x<=4;i+=4){
+                var c=frame.GetPixel(i,y);
+                if(c.G<75 || Math.Max(c.R,c.B)<120)continue;
+                x=i+4;
+                hits++;
+            }
+            if(x<=first || hits*4<x*.85)continue;
+            if(previous>=0 && y-previous>=h/30 && y-previous<=h/12 && Math.Abs(x-width)<h/60)
+                return new Rectangle(0,previous,Math.Max(width,x),h-previous);
+            previous=y;width=x;
+        }
+        return Rectangle.Empty;
+    }
     public async Task<int> ScanPanel(Bitmap frame){
         if(!await Open(frame).ConfigureAwait(false))return -1;
         var center=new Point(frame.Width/2,frame.Height/4);
         string unused;
-        return Observe(frame,center,Detect.Find(frame,center,frame.Height),false,out unused);
+        var card=Detect.Find(frame,center,frame.Height);
+        return Observe(frame,center,card,false,out unused,ClippedCard(frame));
     }
-    int Observe(Bitmap frame,Point mouse,Rectangle card,bool inspect,out string hovered){
+    int Observe(Bitmap frame,Point mouse,Rectangle card,bool inspect,out string hovered,Rectangle clipped=default(Rectangle)){
+        observed.Clear();
         hovered=null;
         var other=card.IsEmpty?Rectangle.Empty:Detect.Find(frame,mouse,frame.Height,card);
         if(!other.IsEmpty && !Detect.Find(frame,mouse,frame.Height,card,other).IsEmpty)return 0;
@@ -119,6 +164,7 @@ sealed class Inventory {
         foreach(var slot in slots){
             var rect=Scale(frame,slot.Value);
             var safe=Rectangle.Inflate(rect,frame.Height/40,frame.Height/20);
+            if(!clipped.IsEmpty && safe.IntersectsWith(clipped))continue;
             // Alt can place the tooltip just beside the worn item. Keep the
             // larger guard for passive scans, stacked cards and vertical edges.
             bool target=inspect && !card.IsEmpty && other.IsEmpty && rect.Contains(mouse);
@@ -126,11 +172,13 @@ sealed class Inventory {
             bool adjacent=target && gap>=frame.Height/200;
             if(!adjacent && (safe.IntersectsWith(card) || safe.IntersectsWith(other)))continue;
             var key=slot.Key;
-            ulong old,current=Fingerprint(frame,rect);
-            if(icons.TryGetValue(key,out old) && Changed(old,current))Pending.Add(key);
-            icons[key]=current;
+            Icon old,current=Fingerprint(frame,rect);
+            observed[key]=current;
+            // Small changes must not move the baseline between confirmations.
+            if(!icons.TryGetValue(key,out old))icons[key]=current;
+            else if(Changed(old,current))Pending.Add(key);
             count++;
-            if(target && current!=0)hovered=key;
+            if(target && current.Shape!=0)hovered=key;
         }
         return count;
     }

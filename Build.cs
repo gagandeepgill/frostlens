@@ -58,7 +58,7 @@ class Build {
     public bool Track(Reference item){
         // The equipped caption doesn't say which ring position it belongs to.
         if(Custom || item==null || item.Slot=="rings" || !AcceptReading(item.Slot,item))return false;
-        Inventory.Pending.Remove(item.Slot);
+        Inventory.Confirm(item.Slot,!item.Same(Stored(item.Slot)));
         Inventory.Inspected.Remove(item.Slot);
         tracked[item.Slot]=item;
         return true;
@@ -68,7 +68,7 @@ class Build {
         var read=Reference.Read(item,forChecklist:true);
         if(!AcceptReading(position,read))return false;
         tracked[position]=read;
-        Inventory.Pending.Remove(position);
+        Inventory.Confirm(position);
         Inventory.Inspected.Add(position);
         item.Changes=new string[0];item.Comparison=null;
         item.Focus="Equipped "+Inventory.Label(position)+"  ·  Tracked";
