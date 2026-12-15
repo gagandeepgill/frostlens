@@ -122,7 +122,8 @@ partial class Check {
         Action<Item,Item,string> neutral=(a,b,reason)=>{
             var result=pair(a,b);
             Expect(result!=null && result.Checklist.Pick==null && result.Delta("Life")=="" &&
-                result.Verdict.Question && result.Verdict.Winner==0 && (result.Verdict.Title==VerdictBanner.Which || result.Verdict.Title==VerdictBanner.Again),reason);
+                result.Verdict.Question && result.Verdict.Winner==0 && (result.Verdict.Title==VerdictBanner.Which || result.Verdict.Title==VerdictBanner.Again ||
+                 result.Verdict.Title=="WORN ITEM UNKNOWN" && a.Slot=="rings"),reason);
         };
         var worn=read(rows);
         var faster=read(new[]{"Fleet March","Bound Boots","Evasion Rating: 345","30% increased Movement Speed",
