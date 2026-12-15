@@ -51,6 +51,9 @@ static class PobSwap {
     }
     static string[] Evidence(Item item){
         var head=new[]{item.Name,item.Base};
+        // Saved worn armour carries its quality. A card-v1 proof carries it in the proof instead.
+        if(item.Quality!=null && item.CardProof==null && item.Slot!="bows")
+            head=head.Concat(new[]{"Quality: +"+item.Quality+"%"}).ToArray();
         var rolls=item.Stats.Select(s=>s.Text);
         if(item.Base=="Greatbow"){
             if(item.GreatbowQuality==null || !item.ExactBase)return head;

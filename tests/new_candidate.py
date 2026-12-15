@@ -360,5 +360,47 @@ class CardTest(unittest.TestCase):
         self.assertIn("PoB map · Ice Shot DPS", self.evaluate())
 
 
+class WornTest(CardTest):
+    """Saved worn armour as PoB writes it: quality, defence and socket lines."""
+    def setUp(self):
+        super().setUp()
+        self.worn_text = "\n".join(["Rarity: RARE", "Old Stride", "Laced Boots", "Unique ID: 3f2a9c",
+                                    "Evasion: 310", "Quality: 20", "Sockets: S S", "Rune: None", "Rune: None",
+                                    "LevelReq: 65", "Implicits: 0", "+90 to maximum Life", "+30% to Fire Resistance"])
+        self.worn = ["Old Stride", "Laced Boots", "Quality: +20%", "+90 to maximum Life", "+30% to Fire Resistance"]
+        self.save("")
+        self.equipped[:] = [dict(slot="Boots", raw=self.worn_text, equipped=True)]
+
+    def test_quality_must_equal_the_printed_row(self):
+        self.assertIn("new item", self.evaluate())
+        for printed in ("Quality: +19%", None):
+            self.worn = ["Old Stride", "Laced Boots", *([printed] if printed else []),
+                         "+90 to maximum Life", "+30% to Fire Resistance"]
+            self.refused(printed)
+
+    def test_every_saved_modifier_and_nothing_else(self):
+        for rows in (["+90 to maximum Life"], ["+90 to maximum Life", "+30% to Fire Resistance", "+10 to Dexterity"],
+                     ["+91 to maximum Life", "+30% to Fire Resistance"]):
+            self.worn = ["Old Stride", "Laced Boots", "Quality: +20%", *rows]
+            self.refused(rows)
+
+    def test_filled_runes_and_unknown_headers_still_refuse(self):
+        for old, new in [("Rune: None\nRune: None", "Rune: Iron Rune\nRune: None"),
+                         ("Implicits: 0", "Implicits: 1\n{enchant}{rune}+30% to Fire Resistance"),
+                         ("Unique ID: 3f2a9c", "Corrupted"), ("Unique ID: 3f2a9c", "Catalyst: Life")]:
+            text = self.worn_text.replace(old, new)
+            self.assertNotEqual(text, self.worn_text)
+            self.assertFalse(swap.matches(text, self.worn), new)
+        self.assertTrue(swap.matches(self.worn_text, self.worn))
+
+    def test_saved_pair_with_quality(self):
+        saved = self.worn_text.replace("Old Stride", "Gale Stride").replace("+90 to", "+110 to")
+        self.save("<Item>" + saved + "</Item>")
+        candidate = ["Gale Stride", "Laced Boots", "Quality: +20%", "+110 to maximum Life", "+30% to Fire Resistance"]
+        self.assertIn("PoB map · Ice Shot DPS", swap.evaluate(self.engine, self.path, self.worn, candidate, None))
+        candidate[2] = "Quality: +10%"
+        self.assertEqual(swap.evaluate(self.engine, self.path, self.worn, candidate, None), swap.UNVERIFIED)
+
+
 if __name__ == "__main__":
     unittest.main()

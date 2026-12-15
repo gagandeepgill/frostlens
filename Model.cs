@@ -24,6 +24,8 @@ class Item {
     public string SaveTitle,SaveDetail;
     public bool SaveConfirmed;
     public string GreatbowQuality;
+    // Printed quality of a non-bow exact base, for matching the saved worn item.
+    public string Quality;
     // card-v1 proof for a new rare, or the reason it has none. See docs/pob-new-candidates.md.
     public string[] CardProof;
     public string CardRefusal;
@@ -265,6 +267,13 @@ class Model {
         item.RecognizedBase=data!=null && !classes.Contains(data[1]);
         item.ExactBase=data!=null && !classes.Contains(data[1]) && Same(parts[index].Text,item.Base);
         item.Needs=Requirements.Tooltip(a.Skip(index+1));
+        if(item.ExactBase && slot!="bows"){
+            var quality=a.Skip(index+1).Where(x=>Regex.IsMatch(x,@"^quality\b",RegexOptions.IgnoreCase)).ToArray();
+            if(quality.Length==1){
+                var roll=Regex.Match(quality[0],@"^quality:? [+]?([1-9]|[12][0-9]|30)%$",RegexOptions.IgnoreCase);
+                if(roll.Success)item.Quality=roll.Groups[1].Value;
+            }
+        }
         if(item.Base=="Greatbow" && item.ExactBase){
             var quality=a.Skip(index+1).Where(x=>Regex.IsMatch(x,@"^quality\b",RegexOptions.IgnoreCase)).ToArray();
             if(quality.Length==1){

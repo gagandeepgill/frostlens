@@ -115,19 +115,36 @@ def bow_swap(engine, slot, raw, worn_raw, worn, candidate):
     return result
 
 
+# Header lines PoB writes in front of the modifiers of a saved item. Rune
+# sockets must be empty: worn items with filled runes still refuse.
+HEADER = re.compile(r"(item level|levelreq|implicits|charm slots|spirit|armour|evasion|energy shield|ward"
+                    r"|quality): *[0-9]+|sockets: [s ]+|rune: none|unique id: [0-9a-f]+")
+
+
 def matches(raw, visible):
+    """The saved text is the item on the card: same name, base, quality and every modifier."""
     lines = [key(line) for line in raw.splitlines() if line.strip()]
     seen = [key(line) for line in visible]
     if len(seen) >= 2 and seen[1] == "greatbow":
         return greatbow(raw, visible) is not None
     if len(seen) < 4 or lines[:3] != ["rarity: rare", *seen[:2]]:
         return False
+    # The reader puts the printed quality, when it read one, right after the base.
+    printed = re.fullmatch(r"quality: \+([1-9]|[12][0-9]|30)%", seen[2])
+    rows = seen[3:] if printed else seen[2:]
+    saved = 0
     mods = []
     for line in lines[3:]:
-        if re.fullmatch(r"(item level|levelreq|implicits): *[0-9]+", line):
+        quality = re.fullmatch(r"quality: *([0-9]+)", line)
+        if quality:
+            saved = int(quality[1])
+        elif HEADER.fullmatch(line):
             continue
-        mods.append(line)
-    return sorted(mods) == sorted(seen[2:])
+        else:
+            mods.append(line)
+    if saved != (int(printed[1]) if printed else 0) or any("{" in line for line in mods):
+        return False
+    return sorted(mods) == sorted(rows)
 
 
 # These bases have one unconditional resistance implicit and no sockets.

@@ -225,6 +225,12 @@ static class GearLabChecks {
         var newBoots=Detailed(model,boots);
         var request=PobSwap.Request("build.xml",oldBoots,newBoots);
         expect(request.Contains("\"card-v1\",\"boots\",\"65\",\"0\",\"17\",\"0\",\"12\",\"0\",\"260\",\"0\""),"boots proof reaches the request");
+        var wornBoots=model.Read(new[]{"Old Stride","Laced Boots","Quality: +20%","Evasion Rating: 300",
+            "+90 to maximum Life","+30% to Fire Resistance"},build);
+        expect(wornBoots!=null && wornBoots.Quality=="20","worn quality read for the saved match");
+        var paired=PobSwap.Request("build.xml",wornBoots,newBoots);
+        expect(paired.Contains("[\"Old Stride\",\"Laced Boots\",\"Quality: +20%\"") &&
+            paired.Contains("[\"Gale Stride\",\"Laced Boots\",\"+110 to Maximum Life\""),"quality in worn evidence, in the proof for a new card");
         var refused=Detailed(model,boots.Where((s,i)=>i!=boots.Length-1).ToArray(),drawn:boots);
         expect(PobSwap.Request("build.xml",oldBoots,refused).Contains("\"card-none\",\"card not fully read\""),"refusal reason reaches the request");
     }
@@ -233,6 +239,16 @@ static class GearLabChecks {
         var ring=new Item{Name=lines[1],Base=lines[2]};
         foreach(var line in lines.Skip(5))ring.Stats.Add(new Stat{Text=line});
         return ring;
+    }
+    // A saved PoB item: name, base, the Quality header and the modifier lines.
+    static Item Saved(string text,string slot){
+        var lines=text.Split(new[]{'\n','\r'},StringSplitOptions.RemoveEmptyEntries);
+        var item=new Item{Name=lines[1],Base=lines[2],Slot=slot};
+        var quality=lines.FirstOrDefault(l=>l.StartsWith("Quality: "));
+        if(quality!=null && quality!="Quality: 0")item.Quality=quality.Substring(9);
+        int start=Array.FindIndex(lines,l=>l.StartsWith("Implicits: "))+1;
+        foreach(var line in lines.Skip(start))item.Stats.Add(new Stat{Text=line});
+        return item;
     }
     public static void Integration(Action<bool,string> expect){
         string fixtures=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,PobSwap.Release,"fixtures");
@@ -295,6 +311,24 @@ static class GearLabChecks {
                 try{PobSwap.Run(request,stop.Token);expect(false,"cancelled worker returned");}
                 catch(OperationCanceledException){expect(stop.IsCancellationRequested,"cancel owned worker");}
             }
+        }finally{File.Delete(path);}
+        // Worn gloves saved with Energy Shield and Quality: 20 headers, as PoB writes armour.
+        path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".xml");
+        try{
+            string gloves=System.Text.RegularExpressions.Regex.Match(xml,@"<Item id=""28""[^>]*>([^<]*)<").Groups[1].Value.Trim();
+            expect(gloves.Contains("Quality: 20") && gloves.Contains("Energy Shield: "),"worn gloves carry PoB header lines");
+            string spare=gloves.Replace("Arcane Grip","Winter Grip").Replace("+149 to maximum Life","+120 to maximum Life");
+            File.WriteAllText(path,xml.Replace("<ItemSet ","<Item id=\"42\">"+spare+"</Item><ItemSet "),new UTF8Encoding(false));
+            string before=PobSwap.Fingerprint(path);
+            var worn=Saved(gloves,"gloves");
+            var next=Saved(spare,"gloves");
+            string answer=PobSwap.Run(PobSwap.Request(path,worn,next),CancellationToken.None);
+            Console.WriteLine(answer);
+            expect(answer.StartsWith("PoB map · ") && answer.Contains("Spark"),"worn armour with quality matches its card");
+            worn.Quality="19";
+            expect(PobSwap.Run(PobSwap.Request(path,worn,next),CancellationToken.None)
+                .Contains("unavailable"),"worn quality must equal the printed row");
+            expect(PobSwap.Fingerprint(path)==before,"worn-quality copy unchanged");
         }finally{File.Delete(path);}
     }
 }

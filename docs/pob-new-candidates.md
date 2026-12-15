@@ -20,6 +20,10 @@ Still refused: bows, quivers, two-value rows ("Adds 10 to 20"), hybrid and other
 
 The item text sent to PoB is built from the card rows only, always with `Quality: N` on armour (PoB otherwise assumes 20). No number comes from the save.
 
+## The worn item
+
+`pob_swap.matches` finds the equipped item in the XML. The saved text may carry the header lines PoB writes for armour (`Quality`, `Armour`, `Evasion`, `Energy Shield`, `Ward`, `Sockets`, `Rune: None`, `Charm Slots`, `Spirit`, `Unique ID`, `Item Level`, `LevelReq`, `Implicits`). The saved quality must equal the quality printed on the card (the reader sends it as `Quality: +N%` after the base; none printed means 0), and every saved modifier must be a card row with nothing extra. Any other header, a filled rune or any `{…}` tag refuses. The Greatbow keeps its own rules.
+
 ## The request
 
 `PobSwap.Request` sends `[worn rows, candidate rows, proof]`. The card-v1 proof is:
@@ -37,7 +41,7 @@ One tag per modifier row, in card order: `lo-hi:t` when the range is exactly one
 - With 1 to 6 modifiers a dropped row is caught by gate 1 (leftover pixels) and gate 4 only, not by a count of six.
 - A digit misread inside the same roll range passes unless it changes quality or a defence.
 - Checked on generated frames and mocked engine replies. No real Shift + Alt card has been run through this path, and real tooltips may place Item Level or the class caption differently. A wrong guess refuses; it does not invent.
-- Saved worn armour carries Quality, defence and socket lines that the saved-item match does not accept yet, so a new armour card has no worn partner to swap with until that match is widened.
+- A worn item saved with filled runes (`Rune: <name>` or `{enchant}{rune}` lines) still refuses. That is common on a levelled character's armour; it is planned as the next step after this one.
 
 ## Checks
 
