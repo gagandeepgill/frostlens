@@ -30,6 +30,11 @@ partial class Lens : ApplicationContext {
     Point anchor;
     Rectangle holdArea,travel;
     int version;
+    // A Shift hold cancelled by moving while the key stays down. The next
+    // check needs a fresh press, so say so once the pointer rests on an item.
+    bool slidShift;
+    Point slidFrom,restAt;
+    long restSince,hintUntil;
     bool verify;
     void TraceHover(string state){
         if(!verify || time.Elapsed.TotalMinutes>=10)return;
@@ -81,6 +86,8 @@ partial class Lens : ApplicationContext {
     public Build TestBuild {get{return profiles.Selected;}}
     public bool Reading {get{return busy;}}
     public bool Showing {get;private set;}
+    public string TestHint {get;private set;}
+    public void TestClearHint(){TestHint=null;}
     public Item TestItem {get{return latest;}}
     public void TestAltEnabled(bool value){altEnabled=value;Reset();}
     public void TestPause(bool value){paused=value;Reset();}
@@ -178,7 +185,19 @@ partial class Lens : ApplicationContext {
 #endif
         marks.Hide();panel.Hide();
     }
-    void Reset(){holdArea=Rectangle.Empty;version++;if(simulation!=null)simulation.Cancel();captureAt=0;armed=false;current=Hold.None;previewUntil=0;HideAll();expires=0;}
+    void ShowHint(string text,Rectangle near){
+        hintUntil=time.ElapsedMilliseconds+ShiftHint.ShowMs;
+#if TEST
+        TestHint=text;
+        if(Game.Mock)return;
+#endif
+        using(var layer=ShiftHint.Render(text,lastGame.Height)){
+            var box=ShiftHint.Place(lastGame,near,Game.Mouse,layer.Size);
+            if(box.IsEmpty){hintUntil=0;return;}
+            marks.ShowLayer(layer,box.Location);
+        }
+    }
+    void Reset(){hintUntil=0;holdArea=Rectangle.Empty;version++;if(simulation!=null)simulation.Cancel();captureAt=0;armed=false;current=Hold.None;previewUntil=0;HideAll();expires=0;}
     void Preview(){
         Reset();
         previewUntil=time.ElapsedMilliseconds+12000;
@@ -219,7 +238,8 @@ partial class Lens : ApplicationContext {
             if(!lastGame.IsEmpty){Reset();lastGame=Rectangle.Empty;}
             Status(paused?"Paused":"Waiting for Path of Exile 2");return;
         }
-        if(game!=lastGame){Reset();lastGame=game;}
+        if(game!=lastGame){Reset();lastGame=game;slidShift=false;}
+        if(hintUntil!=0 && time.ElapsedMilliseconds>=hintUntil){hintUntil=0;marks.Hide();}
         var down=Game.Inspection;
         if(current==Hold.Inventory){
             // A tap is enough. Releasing I arms the next gesture without
@@ -239,9 +259,16 @@ partial class Lens : ApplicationContext {
             Reset();
             armed=true;
         }
-        if(current!=Hold.None && (down!=current || !Still(game)))Reset();
+        if(current!=Hold.None && (down!=current || !Still(game))){
+            bool slid=current==Hold.Shift && down==Hold.Shift && game==lastGame && time.ElapsedMilliseconds<expires;
+            var from=anchor;
+            Reset();
+            if(slid){slidShift=true;slidFrom=from;restAt=Point.Empty;}
+        }
         // A neutral sample in the foreground is required after every hold,
         // cancelled read, focus change or chord. A held key never rearms.
+        if(down!=Hold.Shift)slidShift=false;
+        if(slidShift && !armed && current==Hold.None)SlidShift(game);
         if(down==Hold.None){
             armed=true;
             if(altEnabled && profiles.Selected.Inventory.Pending.Count>0){
@@ -268,6 +295,17 @@ partial class Lens : ApplicationContext {
             expires=captureAt+(down==Hold.Inventory?3000:8000);
         }
         CaptureOnce();
+    }
+    // Pointer position only: no capture. Speak once the pointer has rested
+    // for 150 ms on a different inventory square than the cancelled press.
+    void SlidShift(Rectangle game){
+        var p=Game.Mouse;
+        if(p!=restAt){restAt=p;restSince=time.ElapsedMilliseconds;return;}
+        if(time.ElapsedMilliseconds-restSince<150)return;
+        var cell=Inventory.AltArea(game.Size,new Point(p.X-game.X,p.Y-game.Y));
+        if(cell.IsEmpty || cell.Contains(slidFrom.X-game.X,slidFrom.Y-game.Y))return;
+        slidShift=false;
+        ShowHint(ShiftHint.Held,Rectangle.Inflate(new Rectangle(p,new Size(1,1)),game.Height/50,game.Height/50));
     }
     void CaptureOnce(){
         if(captureAt!=0 && time.ElapsedMilliseconds>=captureAt && !busy){
@@ -406,7 +444,14 @@ partial class Lens : ApplicationContext {
                     if(!Valid(revision,requested) || active!=profiles.Selected)return;
                     // A Shift crop without inventory must not reuse an observation from a prior gesture.
                     if(trackEquipped)active.Inventory=build.Inventory;
-                    if(comparison==null){Status("Need two readable items of the same type");return;}
+                    if(comparison==null){
+                        Status("Need two readable items of the same type");
+                        var lone=await Task.Run(()=>Comparison.Lone(b,pos));
+                        if(lone.IsEmpty || !Valid(revision,requested))return;
+                        lone.Offset(crop.Location);
+                        ShowHint(detailed?ShiftHint.OneCardDetail:ShiftHint.OneCard,lone);
+                        return;
+                    }
                     if(trackEquipped)comparison.TrackEquipped(active);
                     var box=comparison.Place(b,pos);
                     if(box.IsEmpty){Status("No space for comparison");return;}

@@ -1,0 +1,212 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Windows.Forms;
+
+// Shift pairs rebuilt from the geometry of real 2560 × 1369 frames (body
+// armour, quiver and gloves, 15 Dec 2026). The game drew no Equipped
+// caption on any of them and put the worn card on the left. Only the
+// layout is copied: names and rolls are invented, and no frame is stored.
+static class ShiftFrameChecks {
+    public const int W=2560,H=1369;
+    internal class Card {
+        public int Left,Top,Width=678;
+        public string[] Rows;
+        public Rectangle Bounds; // filled in by Draw
+        public Fragment[] Lines; // what a perfect read would return, in frame pixels
+    }
+    internal class Layout {
+        public string Name,Slot,Key;
+        public Point Pointer;
+        public Card Worn,Spare;
+    }
+    static readonly string[] Armour={"DUSK HIDE","GLADIATOR ARMOUR","BODY ARMOUR","ARMOUR: 363","EVASION RATING: 330",
+        "REQUIRES: LEVEL 58, 51 STR, 51 DEX","+32 TO ARMOUR","+29 TO EVASION RATING","31% INCREASED ARMOUR AND EVASION",
+        "+10% TO LIGHTNING RESISTANCE","+6 TO STUN THRESHOLD"};
+    static readonly string[] Vest={"FROST WEAVE","CORSAIR VEST","BODY ARMOUR","EVASION RATING: 408","REQUIRES: LEVEL 45, 61 DEX",
+        "+17 TO EVASION RATING","21% INCREASED EVASION RATING","+24% TO LIGHTNING RESISTANCE","+50 TO STUN THRESHOLD"};
+    static readonly string[] Volant={"DREAD STING","VOLANT QUIVER","QUIVER","REQUIRES: LEVEL 60","22% INCREASED ARROW SPEED",
+        "ADDS 10 TO 16 COLD DAMAGE TO ATTACKS","33% INCREASED DAMAGE WITH BOW SKILLS","10% INCREASED CRITICAL HIT CHANCE FOR ATTACKS"};
+    static readonly string[] Broadhead={"BRAMBLE TIP","BROADHEAD QUIVER","QUIVER","REQUIRES: LEVEL 12","ADDS 2 TO 3 PHYSICAL DAMAGE TO ATTACKS",
+        "ADDS 8 TO 11 FIRE DAMAGE TO ATTACKS","20% INCREASED CRITICAL HIT CHANCE FOR ATTACKS"};
+    static readonly string[] Mitts={"GRIM GRASP","STOCKY MITTS","GLOVES","ARMOUR: 52","REQUIRES: LEVEL 33, 25 STR",
+        "+41 TO MAXIMUM LIFE","+18% TO COLD RESISTANCE","+12 TO STRENGTH"};
+    static readonly string[] Gauntlets={"STONE CLASP","STOCKY MITTS","GLOVES","ARMOUR: 61","REQUIRES: LEVEL 40, 31 STR",
+        "+55 TO MAXIMUM LIFE","+9% TO COLD RESISTANCE","+20 TO STRENGTH"};
+    public static Layout[] Layouts(){
+        return new[]{
+            new Layout{Name="body armour",Slot="body armours",Key="Evasion",Pointer=new Point(2070,867),
+                Worn=new Card{Left=1037,Top=376,Rows=Armour},Spare=new Card{Left=1733,Top=436,Rows=Vest}},
+            new Layout{Name="quiver",Slot="quivers",Key="Attack crit increase",Pointer=new Point(1942,857),
+                Worn=new Card{Left=758,Top=372,Rows=Volant},Spare=new Card{Left=1598,Top=372,Rows=Broadhead}},
+            new Layout{Name="gloves",Slot="gloves",Key="Life",Pointer=new Point(1974,997),
+                Worn=new Card{Left=877,Top=610,Rows=Mitts},Spare=new Card{Left=1598,Top=625,Rows=Gauntlets}},
+        };
+    }
+    // Mottled sand: sparse gold specks over brown that is not dark. Under a
+    // translucent card it is what made the detected card run long.
+    static void Ground(Bitmap b){
+        using(var g=Graphics.FromImage(b)){
+            g.Clear(Color.FromArgb(78,60,40));
+            using(var speck=new SolidBrush(Color.FromArgb(150,125,85)))
+                for(int y=0;y<H;y+=3)
+                    for(int x=(y*7)%11;x<W;x+=11)g.FillRectangle(speck,x,y,2,2);
+            // The inventory panel on the right is dark.
+            using(var panel=new SolidBrush(Color.FromArgb(22,20,18)))g.FillRectangle(panel,W-(int)(H*.61),0,(int)(H*.61),H);
+        }
+    }
+    static void Draw(Graphics g,Card c){
+        using(var f=new Font("Georgia",23,GraphicsUnit.Pixel))
+        using(var fmt=new StringFormat{Alignment=StringAlignment.Center})
+        using(var gold=new SolidBrush(Color.FromArgb(244,211,127)))
+        using(var blue=new SolidBrush(Color.FromArgb(163,163,255)))
+        using(var edge=new Pen(Color.FromArgb(165,129,73)))
+        using(var header=new SolidBrush(Color.FromArgb(54,42,28)))
+        using(var body=new SolidBrush(Color.FromArgb(14,12,11))){
+            int x=c.Left+c.Width/2;
+            int[] gaps={0,30,40,30,30,34,38,32,32,32,32,32};
+            int y=c.Top+8,bottom=c.Top+8;
+            for(int i=0;i<c.Rows.Length;i++){y+=gaps[Math.Min(i,gaps.Length-1)];bottom=y+30;}
+            bottom+=16;
+            g.FillRectangle(body,c.Left,c.Top,c.Width,bottom-c.Top);
+            g.FillRectangle(header,c.Left,c.Top,c.Width,72);
+            g.DrawRectangle(edge,c.Left,c.Top,c.Width,bottom-c.Top);
+            g.DrawLine(edge,c.Left,c.Top+72,c.Left+c.Width,c.Top+72);
+            y=c.Top+8;
+            int split=c.Rows[2]=="QUIVER"?4:5;
+            c.Lines=new Fragment[c.Rows.Length];
+            for(int i=0;i<c.Rows.Length;i++){
+                y+=gaps[Math.Min(i,gaps.Length-1)];
+                g.DrawString(c.Rows[i],f,i<2?gold:i<split?Brushes.LightGray:blue,x,y,fmt);
+                int width=(int)g.MeasureString(c.Rows[i],f).Width;
+                c.Lines[i]=new Fragment{Text=c.Rows[i],Box=new Rectangle(x-width/2,y+4,width,20)};
+            }
+            c.Bounds=Rectangle.FromLTRB(c.Left,c.Top,c.Left+c.Width,bottom);
+        }
+    }
+    public static Bitmap Scene(Layout l,bool worn=true){
+        var b=new Bitmap(W,H);
+        Ground(b);
+        b.SetResolution(96,96);
+        using(var g=Graphics.FromImage(b)){
+            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            if(worn)Draw(g,l.Worn);
+            Draw(g,l.Spare);
+            // The hovered spare sits on a green highlighted backpack square.
+            using(var green=new SolidBrush(Color.FromArgb(18,70,24)))
+                g.FillRectangle(green,l.Pointer.X-20,l.Pointer.Y-20,40,40);
+        }
+        return b;
+    }
+    // Card finding and placement only: no OCR, runs anywhere.
+    public static void Geometry(Model model,Action<bool,string> expect){
+        foreach(var l in Layouts()){
+            using(var scene=Scene(l)){
+                var a=Detect.Find(scene,l.Pointer,H);
+                var b=a.IsEmpty?Rectangle.Empty:Detect.Find(scene,l.Pointer,H,a);
+                expect(!a.IsEmpty && !b.IsEmpty && Detect.Find(scene,l.Pointer,H,a,b).IsEmpty,"both "+l.Name+" cards found, no third "+a+" "+b);
+                var left=a.Left<b.Left?a:b;
+                expect(Math.Abs(left.Left+left.Width/2-l.Worn.Bounds.Left-l.Worn.Width/2)<H/40,"worn "+l.Name+" card is the left one");
+                expect(Comparison.Lone(scene,l.Pointer).IsEmpty,"a pair is not one card "+l.Name);
+                // A perfect read of the worn card: the card ends at its own background.
+                var crop=Rectangle.FromLTRB(left.Left,left.Top-H/18,left.Right,left.Bottom+H/23);
+                var rows=l.Worn.Lines.Select(f=>new Fragment{Text=f.Text,Box=new Rectangle(f.Box.X-crop.X,f.Box.Y-crop.Y,f.Box.Width,f.Box.Height)}).ToArray();
+                var worn=model.Read(rows,Build.Defaults()[0]);
+                int end=Comparison.CardEnd(scene,left,worn,rows,crop);
+                expect(worn!=null && worn.Slot==l.Slot && Math.Abs(end-l.Worn.Bounds.Bottom)<=3,
+                    "worn "+l.Name+" card ends at its background, not the sand "+end+" vs "+l.Worn.Bounds.Bottom+" (found "+left.Bottom+")");
+                expect(Comparison.CardEnd(scene,left,null,rows,crop)==left.Bottom,"no read rows keep the found card");
+                var footer=rows.Concat(new[]{new Fragment{Text="CAN ONLY BE EQUIPPED",Box=new Rectangle(200,l.Worn.Bounds.Bottom+40-crop.Y,300,20)}}).ToArray();
+                expect(Comparison.CardEnd(scene,left,worn,footer,crop)>=l.Worn.Bounds.Bottom+60,"text read below the card keeps its room "+l.Name);
+            }
+            using(var single=Scene(l,false)){
+                var lone=Comparison.Lone(single,l.Pointer);
+                expect(!lone.IsEmpty && Math.Abs(lone.Left+lone.Width/2-l.Spare.Bounds.Left-l.Spare.Width/2)<H/40,"one card seen "+l.Name+" "+lone);
+                var size=ShiftHint.Measure(ShiftHint.OneCard,H);
+                var spot=ShiftHint.Place(new Rectangle(0,0,W,H),lone,l.Pointer,size);
+                expect(!spot.IsEmpty && !spot.IntersectsWith(l.Spare.Bounds) && !spot.Contains(l.Pointer),"one-card hint beside the card "+l.Name+" "+spot);
+            }
+        }
+        // Taller text, as Windows measures Cambria, must still fit the corner.
+        var tall=ShiftHint.Place(new Rectangle(0,0,W,H),Rectangle.Inflate(new Rectangle(2540,1350,1,1),27,27),new Point(2540,1350),new Size(470,60));
+        expect(!tall.IsEmpty && new Rectangle(0,0,W,H).Contains(tall) && !tall.Contains(2540,1350),"tall held hint fits the corner "+tall);
+        var held=ShiftHint.Place(new Rectangle(0,0,W,H),Rectangle.Inflate(new Rectangle(2540,1350,1,1),27,27),new Point(2540,1350),ShiftHint.Measure(ShiftHint.Held,H));
+        expect(!held.IsEmpty && new Rectangle(0,0,W,H).Contains(held) && !held.Contains(2540,1350),"held hint stays on screen in a corner "+held);
+    }
+    // The full Shift read on the generated pairs. Needs Windows OCR.
+    public static void Read(Model model,Action<bool,string> expect){
+        foreach(var l in Layouts()){
+            var build=Build.Defaults()[0].Snapshot();
+            using(var scene=Scene(l)){
+                var neutral=Comparison.Read(scene,l.Pointer,model,build).Result;
+                expect(neutral!=null && neutral.Slot==l.Slot,"read the "+l.Name+" pair without a caption");
+                expect(neutral.Delta(l.Key)=="" && neutral.Checklist.Pick==null,"no caption and no Alt reading: no side "+l.Name);
+                expect(!neutral.TrackEquipped(build),"no caption never tracks "+l.Name);
+                var box=neutral.Place(scene,l.Pointer);
+                int lower=Math.Max(l.Worn.Bounds.Bottom,l.Spare.Bounds.Bottom);
+                expect(!box.IsEmpty && !box.Contains(l.Pointer) && !box.IntersectsWith(l.Worn.Bounds) && !box.IntersectsWith(l.Spare.Bounds),
+                    "panel clear of both "+l.Name+" cards and the pointer "+box);
+                // Body armour and quiver have room below. Before the card end
+                // fix the found worn card reached the screen edge.
+                if(l.Name!="gloves" || box.Top>=lower)
+                    expect(box.Top>=lower && box.Top-lower<=H/24,"panel hugs the lower "+l.Name+" card, not the sand "+box.Top+" vs "+lower);
+                var worn=model.Read(l.Worn.Rows,build);
+                expect(build.Inspect(l.Slot,worn),"save the worn "+l.Name+" on Alt");
+                var sided=Comparison.Read(scene,l.Pointer,model,build).Result;
+                expect(sided!=null && sided.Delta(l.Key)!="","an exact Alt match puts the worn "+l.Name+" on the left");
+            }
+        }
+    }
+    // Lens with mocked keys over the generated armour pair.
+    public static void Hints(Action<bool,string> expect){
+        var l=Layouts()[0];
+        string path=Path.Combine("bin",Guid.NewGuid().ToString("N")+".tsv");
+        using(var single=Scene(l,false))
+        using(var lens=new Lens(false,true,path)){
+            Game.Fixture=single;
+            Game.Shots=0;
+            Game.ShiftDown=Game.AltDown=Game.InventoryDown=Game.OtherKey=Game.ClickDown=false;
+            Action<Point> move=p=>{Game.Pointer=p;lens.TestTick();};
+            Action finish=()=>{
+                var wait=Stopwatch.StartNew();
+                while(lens.Reading && wait.ElapsedMilliseconds<5000){Application.DoEvents();Thread.Sleep(10);}
+                expect(!lens.Reading,"Shift read finished");
+            };
+            move(l.Pointer);
+            Game.ShiftDown=true;lens.TestTick();
+            Thread.Sleep(150);lens.TestTick();finish();
+            expect(Game.Shots==1 && !lens.Showing && lens.TestHint==ShiftHint.OneCard,"one card seen: one capture and a hint "+lens.TestHint);
+            Game.ShiftDown=false;lens.TestTick();lens.TestClearHint();
+            // Hold Shift, slide to another backpack square and rest there.
+            Game.ShiftDown=true;lens.TestTick();
+            move(new Point(2300,1000));
+            Thread.Sleep(200);lens.TestTick();
+            expect(Game.Shots==1 && lens.TestHint==ShiftHint.Held,"held Shift onto a new square: hint, no capture "+lens.TestHint);
+            lens.TestClearHint();
+            Thread.Sleep(200);lens.TestTick();
+            expect(lens.TestHint==null,"the held hint shows once");
+            // Back to the square where Shift was pressed: nothing to say.
+            Game.ShiftDown=false;move(l.Pointer);
+            Game.ShiftDown=true;lens.TestTick();
+            move(new Point(l.Pointer.X+30,l.Pointer.Y+120));move(l.Pointer);
+            Thread.Sleep(200);lens.TestTick();
+            expect(lens.TestHint==null && Game.Shots==1,"returning to the pressed square says nothing");
+            // Released before resting: nothing either.
+            move(new Point(2300,1000));Game.ShiftDown=false;lens.TestTick();
+            Thread.Sleep(200);Game.ShiftDown=true;lens.TestTick();
+            expect(lens.TestHint==null,"a fresh press clears the held state");
+            Game.ShiftDown=false;lens.TestTick();
+            File.Delete(Path.ChangeExtension(path,"gear"));
+            File.Delete(Path.ChangeExtension(path,"gear.lock"));
+            Game.Fixture=null;Game.Mock=false;
+        }
+    }
+    public static void Run(Model model,Action<bool,string> expect){
+        Geometry(model,expect);
+        Read(model,expect);
+        Hints(expect);
+    }
+}
