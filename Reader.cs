@@ -160,6 +160,8 @@ static class Reader {
     public static Task<Fragment[]> Scan(Bitmap input,bool second=false){
         return Read(input,Math.Min(2.4,1000.0/input.Width),second?right:main,135,4);
     }
+    // Reuse the captured card at a different scale when advanced rolls run together.
+    public static Task<Fragment[]> Advanced(Bitmap input){return Read(input,1.25,main,135,4);}
     public static Task<Fragment[]> Heading(Bitmap b){return Read(b,1,heading,175,5);}
     static async Task<Fragment[]> Read(Bitmap input,double scale,Lane lane,int threshold,int factor){
         string key=Key(input,scale,threshold,factor);

@@ -148,7 +148,7 @@ class Lens : ApplicationContext {
         menu.Items.Add(shift);
         var left=new ToolStripMenuItem("My equipped item is on the left in backpack comparisons"){
             CheckOnClick=true,Checked=confirmLeft,
-            ToolTipText="For this session only. Use when the game omits Equipped. Manual comparisons never save gear."};
+            ToolTipText="Leave off if the tooltips switch sides. This session only. Manual comparisons never save gear."};
         left.Click+=(s,e)=>{confirmLeft=left.Checked;Reset();};
         menu.Items.Add(left);
         shift.ToolTipText="Hold Shift + Alt for detailed comparisons with both checks enabled. Clicking clears the details.";
@@ -345,6 +345,30 @@ class Lens : ApplicationContext {
         var demo=model.Read(new[]{"Frost Stride","Bound Boots","Boots","Evasion Rating: 279","30% increased Movement Speed","+105 to maximum Life","+38% to Fire Resistance","+24 to Dexterity","20% increased Spell Damage"},profiles.Selected);
         panel.Present(demo,Screen.FromPoint(Game.Mouse).WorkingArea,Rectangle.Empty,Game.Mouse,true,profiles.Selected);
     }
+    public static async Task<Item> WornRead(Bitmap screen,Rectangle card,Model model,Build build,Item first){
+        if(first==null || first.State!="Check reading" || first.Slot!="quivers" || first.Name==first.Base)return first;
+        using(var roi=screen.Clone(card,PixelFormat.Format32bppArgb)){
+            var next=model.Read(await Reader.Advanced(roi).ConfigureAwait(false),build);
+            return CompleteRetry(first,next)?next:first;
+        }
+    }
+    public static bool CompleteRetry(Item first,Item next){
+        if(next==null || next.Name!=first.Name || next.Base!=first.Base || next.Slot!=first.Slot ||
+            next.State=="Check reading" || next.Stats.Count<first.Stats.Count)return false;
+        // Only accept a more complete read of the same lines. Don't splice
+        // rolls between passes or lose a previously recognised modifier.
+        int at=0;
+        foreach(var prior in first.Stats){
+            while(at<next.Stats.Count && next.Stats[at].Text!=prior.Text &&
+                !(prior.Detail=="value unclear" && next.Stats[at].Text.EndsWith(" "+prior.Text,StringComparison.OrdinalIgnoreCase))){
+                if(!next.Stats[at].Text.EndsWith("% Increased Arrow Speed",StringComparison.OrdinalIgnoreCase))return false;
+                at++;
+            }
+            if(at==next.Stats.Count)return false;
+            at++;
+        }
+        return at==next.Stats.Count;
+    }
     public static async Task<Item> Read(Bitmap screen,Rectangle card,Model model,Build build){
         using(var roi=screen.Clone(card,PixelFormat.Format32bppArgb)){
             var lines=await Reader.Scan(roi).ConfigureAwait(false);
@@ -466,7 +490,7 @@ class Lens : ApplicationContext {
                 if(!altArea.Contains(point)){Reset();return;}
                 anchor=point;
             }
-            var crop=requested==Hold.Inventory?Inventory.Crop(game):Detect.Crop(game,anchor);
+            var crop=requested==Hold.Inventory?Inventory.Crop(game):Detect.Crop(game,anchor,requested==Hold.Shift || requested==Hold.Detail);
             if(!Valid(revision,requested)){Reset();return;}
             busy=true;
             using(var b=Game.Take(crop)){
@@ -493,7 +517,7 @@ class Lens : ApplicationContext {
                 bool detailed=requested==Hold.Detail;
                 bool shift=requested==Hold.Shift || detailed;
                 var rc=shift?Rectangle.Empty:Detect.Single(b,pos,game.Height);
-                bool hasPanel=!shift && crop.Right==game.Right && Inventory.PanelEdges(b);
+                bool hasPanel=!shift && crop.Right==game.Right && (Inventory.PanelEdges(b) || Inventory.DimTitle(b,rc,pos));
                 bool inventory=trackEquipped && !active.Custom && crop.Right==game.Right && (shift || hasPanel);
                 if(!shift){
                     altArea=hasPanel?Inventory.AltArea(b.Size,pos,b):Rectangle.Empty;
@@ -545,6 +569,8 @@ class Lens : ApplicationContext {
                     if(rows==null)item=await Task.Run(()=>Read(b,rc,model,build));
                     else item=await Task.Run(()=>model.Read(rows,build));
                 }
+                if(hovered!=null && item!=null && hovered==item.Slot)
+                    item=await WornRead(b,rc,model,build,item);
                 if(revision!=version)return;
                 if(hasPanel && item!=null){
                     altArea=Inventory.AltArea(b.Size,pos,b,item.Slot);

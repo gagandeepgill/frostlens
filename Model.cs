@@ -17,7 +17,7 @@ class Stat {
 class Item {
     public string Name, Slot, Base, Summary, Focus, Why, Comparison;
     public Requirements Needs;
-    public bool ExactBase;
+    public bool ExactBase,ReadyToCompare;
     public string VerifiedRingLevel;
     public string State;
     public string[] Changes=new string[0];

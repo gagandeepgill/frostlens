@@ -167,7 +167,7 @@ class Check {
         Action<Item,Item,string> neutral=(a,b,reason)=>{
             var result=pair(a,b);
             Expect(result!=null && result.Checklist.Pick==null && result.Delta("Life")=="" &&
-                result.Verdict.Title=="CHECK FIRST",reason);
+                result.Verdict.Title=="WORN ITEM UNKNOWN",reason);
         };
         var worn=read(rows);
         var faster=read(new[]{"Fleet March","Bound Boots","Evasion Rating: 345","30% increased Movement Speed",
@@ -447,7 +447,7 @@ class Check {
         var more=Comparison.Match(a,richer,true,false,early,area);
         var less=Comparison.Match(a,richer,false,true,early,area);
         Expect(more.Checklist.Right==2 && more.Checklist.Left==1 && more.Checklist.Rows.Count==3 &&
-            more.Checklist.Summary.Contains("Candidate") && less.Checklist.Summary.Contains("Equipped") &&
+            more.Checklist.Summary.Contains("Spare") && less.Checklist.Summary.Contains("Equipped") &&
             more.Delta("Life")=="−17","two resistances count once and lower life stays visible");
         var all=model.Read(new[]{"Bound Boots","+14% to all Elemental Resistances"},early);
         Expect(Comparison.Match(a,all,true,false,early,area).Checklist.Rows.Any(r=>r.Value.EndsWith("14% all")),"all elemental resists");
@@ -549,6 +549,51 @@ class Check {
         var bg=layer.GetPixel(layer.Width/12,bottom-2);
         Expect(Math.Max(bg.R,Math.Max(bg.G,bg.B))<65 && bg.A>230,"dark tooltip background "+verdict);
     }
+    static void FlippedQuivers(Model model){
+        var build=Build.Defaults()[0];
+        Func<string,string,Item> equipped=(damage,crit)=>model.Read(new[]{"Storm Thread","Volant Quiver",
+            "Adds 10 to 16 Cold Damage to Attacks",damage+"% increased Damage with Bow Skills",
+            crit+"increased Critical Hit Chance for Attacks"},build);
+        var worn=equipped("33","10% ");
+        var missed=equipped("33","");
+        var other=model.Read(new[]{"Tide String","Broadhead Quiver","Adds 1 to 3 Physical Damage to Attacks",
+            "Adds 2 to 3 Physical Damage to Attacks","Adds 8 to 11 Fire Damage to Attacks",
+            "10% increased Critical Hit Chance for Attacks"},build);
+        Expect(!Lens.CompleteRetry(missed,equipped("34","10% ")) && Lens.CompleteRetry(missed,worn),
+            "a complete quiver retry cannot replace an existing roll");
+        var footer=new Fragment{Text="CAN ONLY BE EQUIPPED IF YOU ARE WIELDING A",Box=new Rectangle(15,330,240,20)};
+        Expect(Comparison.Restriction(footer,worn),"quiver usage text is not an equipped caption");
+        footer.Text="EQUIPPED";
+        Expect(!Comparison.Restriction(footer,worn),"caption still counts");
+        footer.Text="EQUIPPED IF YOU ARE WIELDING A";
+        Expect(!Comparison.Restriction(footer,worn),"don't discard a partial marker");
+        var frame=new Rectangle(0,0,2560,1369);
+        foreach(int x in new[]{243,2317}){
+            var mouse=new Point(x,380);
+            var far=new Point(x==243?1991:568,380);
+            Expect(!Detect.Crop(frame,mouse).Contains(far) && Detect.Crop(frame,mouse,true).Contains(far),
+                "comparison includes far tooltip at either edge");
+        }
+        var before=Comparison.Match(worn,other,false,false,build,frame);
+        Expect(before.Verdict.LeftFact=="33% bow damage" && before.Verdict.RightFact=="8–11 fire damage" &&
+            before.Verdict.Next.Contains("spare quiver") && before.Checklist.Pick==null,"name both quivers before choosing");
+        Expect(build.Inspect("quivers",worn) && worn.ReadyToCompare,"saved quiver has two readable values");
+        foreach(bool flip in new[]{true,false})foreach(bool detailed in new[]{true,false}){
+            var result=Comparison.Match(flip?other:worn,flip?worn:other,false,false,build,frame,true,detailed);
+            Expect(result.Verdict.Kind==GearVerdict.CheckFirst && result.Verdict.Title=="KEEP FOR NOW" &&
+                result.Verdict.Detail.Contains("physical damage") && result.Checklist.SwapRequest==null &&
+                (flip?result.Verdict.RightFact:result.Verdict.LeftFact)=="33% bow damage" &&
+                !result.TrackEquipped(build),"ambiguous spare never wins or overwrites the Alt match");
+        }
+        var explicitSide=Comparison.Match(other,worn,true,false,build,frame);
+        Expect(explicitSide.Verdict.Kind==GearVerdict.CheckFirst && !explicitSide.TrackEquipped(build),
+            "duplicated physical bonuses cannot save a captioned quiver");
+        Expect(build.Inspect("quivers",worn),"refresh quiver after rejected caption");
+        var changed=Comparison.Match(equipped("34","10% "),other,false,false,build,frame);
+        Expect(changed.Checklist.Pick==null && changed.Verdict.Title=="WORN ITEM UNKNOWN","different numbers never use the saved side");
+        var single=model.Read(new[]{"Swift Branch","Volant Quiver","10% increased attack speed"},build);
+        Expect(build.Inspect("quivers",single) && !single.ReadyToCompare,"one number cannot promise an Alt match");
+    }
     static void VerdictChecks(Model model,string output=null){
         var build=Build.Defaults()[0];
         Func<int,int,int,int,Item> boots=(speed,life,fire,dex)=>model.Read(new[]{"Bound Boots",
@@ -573,7 +618,9 @@ class Check {
                 else Expect(pair.Verdict.Detail.Contains("−12%") && pair.Verdict.Detail.Contains("−3 Dex"),"both swap costs");
                 var box=pair.Place(frame,Point.Empty);
                 using(var layer=pair.Render(box.Size)){
-                    Expect(pair.Verdict.Height<=56,"compact single-line verdict");
+                    if(i<2)Expect(pair.Verdict.Height<=56,"compact single-line verdict");
+                    else Expect(pair.Verdict.Benefit.Contains("+10%") && pair.Verdict.Benefit.Contains("+42") &&
+                        pair.Verdict.Benefit==flip.Verdict.Benefit,"both boot gains accompany the losses in either order");
                     CheckBanner(layer,expected[i]);
                     if(output!=null)layer.Save(output+"-"+names[i].ToLowerInvariant().Replace(' ','-')+".png",ImageFormat.Png);
                 }
@@ -586,8 +633,9 @@ class Check {
             "a penalty prevents a green banner even with better rolls");
         Expect(Comparison.Match(worn,boots(30,45,38,24),true,false,build,area).Verdict.Title=="CHECK FIRST",
             "a life loss and speed gain need a check");
-        Expect(unknown.Verdict.Title=="CHECK FIRST" && unknown.Checklist.Pick==null &&
-            unknown.Verdict.Detail.Contains("Hold Alt"),"unreadable equipped side gets no winner");
+        Expect(unknown.Verdict.Title=="WORN ITEM UNKNOWN" && unknown.Checklist.Pick==null &&
+            unknown.Verdict.Detail.Contains("Hold Alt") && unknown.Verdict.Detail.Contains("release") &&
+            unknown.Verdict.Next.Contains("spare") && unknown.Verdict.Next.Contains("Shift"),"name both items and release between keys");
         Expect(Comparison.Match(worn,worn,true,false,build,area).Verdict.Title=="CHECK FIRST","tie cannot imply a downgrade");
         var custom=new Build("Test"){Custom=true,Want="movement speed"};
         Expect(Comparison.Match(Examples.Regrade(worn,custom),Examples.Regrade(faster,custom),true,false,custom,area).Verdict==null,
@@ -1528,7 +1576,7 @@ class Check {
         }
         if(args.Length>0&&args[0]=="shift-checklist"){ChecklistChecks(new Model(),args[1]);return;}
         if(args.Length==2&&args[0]=="shift-bows"){BowVerdicts(new Model(),args[1]);return;}
-        if(args.Length==2&&args[0]=="shift-verdicts"){VerdictChecks(new Model(),args[1]);return;}
+        if(args.Length==2&&args[0]=="shift-verdicts"){VerdictChecks(new Model(),args[1]);FlippedQuivers(new Model());return;}
         if(args.Length>0&&args[0]=="shift-pick"){PickChecks(new Model(),args[1]);return;}
         if(args.Length>0&&args[0]=="shift-preview"){CompareChecks(new Model(),args[1]);return;}
         bool background=args.Length>0 && args[0]=="background";
@@ -1800,6 +1848,7 @@ class Check {
         PickChecks(m);
         BowVerdicts(m);
         VerdictChecks(m);
+        FlippedQuivers(m);
         TrackingChecks(m);
         InventoryChecks.Run(m,Expect);
         AdvancedChecks(m);

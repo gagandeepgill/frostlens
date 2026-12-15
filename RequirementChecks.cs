@@ -13,7 +13,7 @@ static class RequirementChecks {
         expect(next.Stats.Count==1 && next.Needs.Summary=="Level 70, Dex 100","item level and required attributes are separate from rolls");
         foreach(bool left in new[]{true,false})foreach(bool detail in new[]{true,false}){
             var pair=Comparison.Match(left?old:next,left?next:old,left,!left,build,Rectangle.Empty,true,detail);
-            expect(pair.Verdict.Title=="CHECK FIRST" && !pair.Checklist.Pick.Upgrade,"higher requirements block premature equip");
+            expect(pair.Verdict.Title=="CHECK REQUIREMENTS" && !pair.Checklist.Pick.Upgrade,"higher requirements block premature equip");
             expect(pair.Verdict.Eligibility=="Level 70, Dex 100  ·  Eligibility unknown","show unresolved requirements on either side");
             using(var layer=pair.Render(new Size(500,pair.Verdict.Height))){
                 expect(Enumerable.Range(0,500).Any(x=>layer.GetPixel(x,layer.Height-19).B>180),"visible even in compact verdict");

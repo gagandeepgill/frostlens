@@ -10,8 +10,9 @@ static class Detect {
         public int X,Y,Score;
         public Band(int x,int y,int score){X=x;Y=y;Score=score;}
     }
-    public static Rectangle Crop(Rectangle game,Point mouse){
-        int r=game.Height*11/10;
+    public static Rectangle Crop(Rectangle game,Point mouse,bool pair=false){
+        // Two wide comparison cards can extend well past the opposite half of the screen.
+        int r=game.Height*(pair?16:11)/10;
         return Rectangle.Intersect(game,new Rectangle(mouse.X-r,mouse.Y-game.Height,2*r,2*game.Height));
     }
     public static Rectangle Single(Bitmap bmp,Point mouse,int h){

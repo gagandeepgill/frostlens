@@ -12,6 +12,7 @@ sealed class Reference {
     readonly Dictionary<string,string> numbers=new Dictionary<string,string>();
     readonly HashSet<string> ambiguous=new HashSet<string>();
     public string UnclearBonus {get;private set;}
+    public bool MultiplePhysical {get{return Slot=="quivers" && ambiguous.SetEquals(new[]{"Physical to attacks"});}}
     public bool Ambiguous {get{return ambiguous.Count!=0;}}
     const string Physical="Physical damage/sec", Elemental="Elemental damage/sec";
     const RegexOptions Options=RegexOptions.IgnoreCase|RegexOptions.CultureInvariant;
@@ -41,7 +42,7 @@ sealed class Reference {
         {"increased critical hit chance for attacks","Attack crit increase"},
         {"to critical hit chance","Added crit chance"},{"to critical damage bonus","Crit bonus"},
         {"increased critical damage bonus","Crit damage increase"},
-        {"increased damage with bows","Bow damage"},{"increased bow damage","Bow damage"},
+        {"increased damage with bow skills","Bow damage"},{"increased damage with bows","Bow damage"},{"increased bow damage","Bow damage"},
         {"increased projectile damage","Projectile damage"},{"increased maximum life","Life increase"},
         {"increased elemental damage with attacks","Elemental attacks"},
         {"to fire resistance","Fire resist"},{"to cold resistance","Cold resist"},
@@ -144,9 +145,11 @@ sealed class Reference {
         if(Name!=baseName)return previous.numbers.Keys.All(numbers.ContainsKey);
         return numbers.Count>=previous.numbers.Count || numbers.Any(p=>previous.Get(p.Key)!=p.Value);
     }
+    public bool CanIdentify {get{
+        return !Ambiguous && numbers.Count>=2 && !string.IsNullOrWhiteSpace(Name) && Name!=baseName;
+    }}
     public bool MatchesAlt(Reference other){
-        return other!=null && !Ambiguous && !other.Ambiguous && numbers.Count>=2 &&
-            !string.IsNullOrWhiteSpace(Name) && Name!=baseName && baseName==other.baseName && Same(other);
+        return CanIdentify && other!=null && !other.Ambiguous && baseName==other.baseName && Same(other);
     }
     public bool Same(Reference other){
         return other!=null && other.Slot==Slot && Name==other.Name && numbers.Count==other.numbers.Count &&
