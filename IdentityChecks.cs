@@ -3,7 +3,7 @@ using System.IO;
 using System.Text;
 
 static class IdentityChecks {
-    static Equipment Load(Model model,string name,int evasion,int set=1){
+    internal static Equipment Load(Model model,string name,int evasion,int set=1){
         string json=@"{'character':{'name':'NAME','league':'Test','realm':'poe2','equipment':[
             {'inventoryId':'BodyArmour','baseType':'Monastic Garb','properties':[{'name':'Evasion Rating','values':[['VALUE',1]]}]},
             {'inventoryId':'Ring','baseType':'Iron Ring','explicitMods':['+30 to maximum Life']},

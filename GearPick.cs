@@ -140,14 +140,14 @@ sealed class GearPick {
     // evidence for a pairing, never proof of a passive or a resistance cap.
     static string Partner(Build build,Reference selected){
         if(build.Hybrid){
-            var chest=build.Saved("body armours");
-            var helm=selected.Slot=="helmets"?selected:build.Saved("helmets");
+            var chest=build.ConfirmedPartner("body armours");
+            var helm=selected.Slot=="helmets"?selected:build.ConfirmedPartner("helmets");
             if(chest==null || chest.Get("Evasion")==null || helm==null || helm.Get("Energy shield")==null)return null;
             return selected.Slot=="helmets"?"Saved chest has "+chest.Get("Evasion")+" evasion":"Saved ES helmet + evasion chest";
         }
         foreach(var slot in new[]{"bows","quivers","amulets"}){
             if(slot==selected.Slot)continue;
-            var gear=build.Saved(slot);
+            var gear=build.ConfirmedPartner(slot);
             if(gear!=null && crit.Concat(bonus).Any(k=>gear.Get(k)!=null))
                 return "Crit on saved "+Reference.Label(slot);
         }

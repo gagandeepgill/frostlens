@@ -6,7 +6,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using System.Text.RegularExpressions;
 
-class Build {
+partial class Build {
     public string Name, Want="", Avoid="", Gear="";
     public bool Crit, Hybrid, Custom, Mid;
     // Explicit confirmation for this session. Gear alone cannot prove a passive.
@@ -18,7 +18,7 @@ class Build {
     // Keep invalidation of the fallback separate from the current automatic read.
     HashSet<string> stale=new HashSet<string>();
     public Inventory Inventory=new Inventory();
-    // Session only. Presets share a change notification, never another preset's gear.
+    // Presets share a change notification, never another preset's gear.
     List<Build> presets;
     string sourceKey;
     public string PobPath,PobRevision;
@@ -77,9 +77,12 @@ class Build {
     public void FilterChanges(){
         Inventory.Pending.RemoveWhere(key=>Stored(key)==null);
     }
+    public bool HasTracked {get{return tracked.Count>0;}}
     public bool IsTracked(string slot){return !NeedsCheck(slot) && tracked.ContainsKey(Key(slot));}
     public bool NeedsCheck(string slot){return Inventory.Pending.Contains(Key(slot));}
-    public bool SeenOnAlt(string slot){return !NeedsCheck(slot) && Inventory.Inspected.Contains(Key(slot));}
+    public bool Restored(string slot){return Inventory.AwaitingIcon.Contains(Key(slot));}
+    public Reference ConfirmedPartner(string slot){return Restored(slot)?null:Saved(slot);}
+    public bool SeenOnAlt(string slot){return !NeedsCheck(slot) && !Restored(slot) && Inventory.Inspected.Contains(Key(slot));}
     // Check the snapshot without invalidating a live reference during OCR.
     public bool IncompleteCaption(Reference next){
         if(Custom)return false;
@@ -93,8 +96,10 @@ class Build {
         StageConfirmed=false;
         ConfirmedStats=null;
         stale.UnionWith(Inventory.Pending.Where(references.ContainsKey));
+        var awaiting=Inventory.AwaitingIcon.Where(references.ContainsKey).ToArray();
         tracked.Clear();
         Inventory=new Inventory();
+        Inventory.AwaitingIcon.UnionWith(awaiting);
         Inventory.Pending.UnionWith(stale);
     }
     void CheckFallback(string key,Reference next){
@@ -116,7 +121,7 @@ class Build {
         bool replacement=!item.Same(previous);
         if(replacement)ConfirmedStats=null;
         CheckFallback(item.Slot,item);
-        if(!SeenOnAlt(item.Slot) || previous==null || !previous.MatchesAlt(item))
+        if(NeedsCheck(item.Slot) || previous==null || !previous.MatchesAlt(item))
             Inventory.Inspected.Remove(item.Slot);
         Inventory.Confirm(item.Slot,replacement);
         tracked[item.Slot]=item.KeepSplit(previous);
@@ -154,6 +159,7 @@ class Build {
         if(second!=null)next["rings2"]=second;
         ClearTracked();
         stale.Clear();
+        Inventory.AwaitingIcon.Clear();
         Inventory.Pending.Clear();
         references=next;
         sourceKey=null;
@@ -219,13 +225,14 @@ class Build {
     public override string ToString(){return Name;}
 }
 
-class Profiles {
+partial class Profiles {
     public List<Build> All=Build.Defaults();
     public Build Selected;
     readonly string path;
     public bool LoadError;
     public Profiles(string file){
         path=file;
+        LoadGear();
         Selected=All[0];
         if(!File.Exists(path))return;
         try{
@@ -239,6 +246,7 @@ class Profiles {
         }catch(Exception){LoadError=true;}
     }
     public void Save(){
+        SaveGear();
         if(LoadError)throw new IOException("Could not read existing profiles. Original kept.");
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         var tmp=path+"."+Guid.NewGuid().ToString("N");

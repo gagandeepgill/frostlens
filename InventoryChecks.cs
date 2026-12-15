@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.IO;
 using System.Threading;
 using System.Windows.Forms;
 using System.Diagnostics;
@@ -60,8 +61,9 @@ static class InventoryChecks {
         }
     }
     static void CompareMotion(Action<bool,string> expect){
+        string path=Path.Combine("bin",Guid.NewGuid().ToString("N")+".tsv");
         using(var pair=Check.Pair())
-        using(var lens=new Lens(false,true)){
+        using(var lens=new Lens(false,true,path)){
             using(var g=Graphics.FromImage(pair)){
                 g.FillRectangle(Brushes.Wheat,1518,54,145,34);
                 g.FillEllipse(Brushes.DarkRed,1874,56,30,28);
@@ -87,6 +89,8 @@ static class InventoryChecks {
                 move(start);
                 shots++;
                 expect(lens.Showing && Game.Shots==shots,"hold across boots cells during and after OCR "+detailed);
+                expect((new Profiles(path).Selected.Saved("boots")!=null)==!detailed,
+                    "only enabled Shift tracking persists the marked item");
                 move(new Point(1695,780));move(start);
                 expect(!lens.Showing && Game.Shots==shots,"leaving boots cancels comparison even on return "+detailed);
             }
@@ -121,6 +125,8 @@ static class InventoryChecks {
             Thread.Sleep(150);lens.TestTick();move(new Point(1678,834));move(start);finish();
             expect(!lens.Showing && Game.Shots==5,"a mistaken three-row selection cannot revive after boots OCR");
             Game.ShiftDown=false;lens.TestTick();
+            File.Delete(Path.ChangeExtension(path,"gear"));
+            File.Delete(Path.ChangeExtension(path,"gear.lock"));
             Game.Fixture=null;Game.Mock=false;
         }
     }
@@ -262,7 +268,7 @@ static class InventoryChecks {
             settle();
             expect(Game.Shots==1 && lens.Showing,"I checks equipment after key release without hovering any slot");
             var first=lens.TestSummary;
-            expect(first.Checked==10 && first.Saved==0 && first.Detail.Contains("PoB"),"ten slots do not imply ten known rolls");
+            expect(first.Checked==10 && first.Saved==0 && first.Detail.Contains("Alt"),"ten slots do not imply ten known rolls");
             var bounds=first.Place(new Rectangle(0,0,2560,1369));
             expect(!bounds.IsEmpty && bounds.Right<Inventory.Crop(new Rectangle(0,0,2560,1369)).Left,"summary outside inventory");
             using(var layer=first.Render(bounds.Size))expect(layer.GetPixel(10,10).A>220,"readable summary background");
@@ -372,8 +378,9 @@ static class InventoryChecks {
         NearbyTooltip(expect);
         StableIcons(model,expect);
         InventoryKey(model,expect);
+        string path=Path.Combine("bin",Guid.NewGuid().ToString("N")+".tsv");
         using(var scene=Scene())
-        using(var lens=new Lens(false,true)){
+        using(var lens=new Lens(false,true,path)){
             lens.TestBuild.Hybrid=true;
             Game.Fixture=scene;Game.Pointer=new Point(2138,394);
             Game.Shots=0;
@@ -392,6 +399,16 @@ static class InventoryChecks {
             const string chest="body armours";
             expect(lens.Showing && Game.Shots==1 && lens.TestItem.Slot==chest,"one Alt crop includes the equipped chest and its tooltip");
             expect(build.SeenOnAlt(chest) && build.Saved(chest).Get("Evasion")=="279","Alt remembers the chest without a manual save");
+            var unverified=new Profiles(path).Selected;
+            unverified.Inventory=new Inventory();
+            unverified.Inventory.AwaitingIcon.Add(chest);
+            expect(unverified.Inventory.ScanPanel(scene).Result>0 && unverified.Inventory.ScanPanel(scene).Result>0 &&
+                unverified.ConfirmedPartner(chest)==null,"a missing original icon cannot be verified by two new scans");
+            var restored=new Profiles(path).Selected;
+            expect(restored.Saved(chest).Get("Evasion")=="279" && !restored.SeenOnAlt(chest) &&
+                restored.ConfirmedPartner(chest)==null,"persist worn Alt, withhold stale side and partner evidence");
+            expect(restored.Inventory.ScanPanel(scene).Result>0 && restored.SeenOnAlt(chest) &&
+                restored.ConfirmedPartner(chest)!=null,"I restores unchanged Alt evidence without a new hover");
             for(int i=0;i<25;i++)lens.TestTick();
             expect(Game.Shots==1,"held Alt never polls inventory");
             Game.Pointer=new Point(2082,310);lens.TestTick();
@@ -420,11 +437,15 @@ static class InventoryChecks {
                 // A change to an icon without a saved reference needs no warning.
                 g.FillRectangle(Brushes.Silver,2077,516,62,53);
             }
+            var afterSwap=new Profiles(path).Selected;
+            expect(afterSwap.Inventory.ScanPanel(scene).Result>0 && afterSwap.NeedsCheck(chest) &&
+                afterSwap.Saved(chest)==null,"offline swap detected on next inventory check");
             begin();Game.AltDown=false;lens.TestTick();finish();
             expect(Game.Shots==3 && original==build.Saved(chest),"discard changed icon on canceled Alt");
             begin();finish();
             expect(Game.Shots==4 && build.NeedsCheck(chest) && build.Saved(chest)==null &&
                 lens.TestItem.Changes.Length==0 && lens.TestItem.Focus.Contains("Gear changed"),"hide old stats until inspection");
+            expect(new Profiles(path).Selected.NeedsCheck(chest),"save pending status before another restart");
             expect(!build.NeedsCheck("belts"),"Alt ignores icon changes for unknown gear");
             expect(!build.IsTracked(chest) && build.Inventory.Reminder().Contains("body armour"),"pending slot is named and no longer confirmed");
             Func<Build,string> helmet=profile=>{
@@ -432,12 +453,16 @@ static class InventoryChecks {
                 var shield=model.Read(new[]{"Frost Ward","Ancestral Tiara","Energy Shield: 212","+22 to Intelligence"},profile);
                 return Comparison.Match(life,shield,true,false,profile,Rectangle.Empty).Checklist.Pick.Action;
             };
+            var uncheckedChest=new Profiles(path).Selected;
+            uncheckedChest.Hybrid=true;uncheckedChest.StageConfirmed=true;
+            expect(helmet(uncheckedChest)=="Keep equipped before Hybrid","pending restart never justifies a swap");
             expect(helmet(before)=="Use candidate for Hybrid" && helmet(build)=="Keep equipped before Hybrid",
                 "a changed chest no longer supports a Hybrid helmet recommendation");
             expect(before.Saved(chest)==original && !before.NeedsCheck(chest),"inventory snapshot is independent");
             Game.Pointer=new Point(2138,394);
             begin();finish();
             expect(Game.Shots==5 && !build.NeedsCheck(chest) && build.Saved(chest)!=null,"Alt on replaced gear restores the reference");
+            expect(new Profiles(path).Selected.Saved(chest)!=null,"replacement saved before exit");
             expect(helmet(build)==helmet(before),"reinspection restores the pairing");
             lens.TestTracking(false);
             begin();finish();
@@ -448,6 +473,8 @@ static class InventoryChecks {
             expect(!lens.Showing && Game.Shots==6,"an Alt click cancels and cannot rearm the same hold");
             Game.AltDown=false;lens.TestTick();
             Game.Fixture=null;Game.Mock=false;
+            File.Delete(Path.ChangeExtension(path,"gear"));
+            File.Delete(Path.ChangeExtension(path,"gear.lock"));
         }
         using(var scene=Scene()){
             var build=Build.Defaults()[0];

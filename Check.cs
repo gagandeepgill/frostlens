@@ -1394,8 +1394,10 @@ class Check {
         temp.Selected.Remember(read);
         Expect(temp.Selected.Track(Reference.Read(m.Read(Examples.Items[2],early))),"track session boots before saving settings");
         temp.Save();
-        Expect(new Profiles(path).Selected.Saved("boots")==null,"automatic observations stay out of profiles");
-        Expect(new Profiles(path).Selected.Saved("bows")==null,"session references stay out of profiles");
+        Expect(new Profiles(path).Selected.Saved("boots")!=null,"automatic observations survive a restart");
+        Expect(new Profiles(path).Selected.Saved("bows").Same(read),"manual bow survives a restart");
+        System.IO.File.Delete(System.IO.Path.ChangeExtension(path,"gear"));
+        System.IO.File.Delete(System.IO.Path.ChangeExtension(path,"gear.lock"));
         System.IO.File.Delete(path);
         foreach(var b in builds)foreach(var data in Examples.Items){
             var item=m.Read(data,b);
@@ -1741,6 +1743,11 @@ class Check {
         }
     }
     [STAThread] public static void Main(string[] args){
+        if(args.Length>0 && args[0]=="gear-store"){
+            GearStoreChecks.Run(new Model(),Expect);
+            Console.WriteLine(checks+" gear storage checks passed");
+            return;
+        }
         if(args.Length>0 && args[0]=="gear-lab"){
             GreatbowChecks(new Model());
             GearLabChecks.Run(new Model(),Expect);
@@ -2080,6 +2087,7 @@ class Check {
         VerdictChecks(m);
         FlippedQuivers(m);
         TrackingChecks(m);
+        GearStoreChecks.Run(m,Expect);
         InventoryChecks.Run(m,Expect);
         AdvancedChecks(m);
         MotionChecks();

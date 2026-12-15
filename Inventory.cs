@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 
 // The right-aligned desktop panel uses a fixed fraction of the client height.
 // Only inspect pixels already in the user's single capture.
-sealed class Inventory {
+sealed partial class Inventory {
     static readonly Dictionary<string,Rectangle> slots=new Dictionary<string,Rectangle>{
         {"bows",new Rectangle(67,116,89,182)},{"quivers",new Rectangle(442,116,88,182)},
         {"helmets",new Rectangle(254,103,90,89)},{"body armours",new Rectangle(254,210,90,138)},
@@ -24,6 +24,8 @@ sealed class Inventory {
     // Message state only. An unsuccessful Alt read cannot identify a side.
     public readonly HashSet<string> FailedAlt=new HashSet<string>();
     public readonly HashSet<string> Inspected=new HashSet<string>();
+    // A restored match needs a fresh look at its slot before it can label a side.
+    public readonly HashSet<string> AwaitingIcon=new HashSet<string>();
     public static string Label(string key){
         return key=="rings2"?"Ring 2":key=="rings"?"Ring 1":Reference.Label(key);
     }
@@ -37,6 +39,7 @@ sealed class Inventory {
         foreach(var pair in icons)next.icons.Add(pair.Key,pair.Value);
         next.Pending.UnionWith(Pending);
         next.Inspected.UnionWith(Inspected);
+        next.AwaitingIcon.UnionWith(AwaitingIcon);
         next.FailedAlt.UnionWith(FailedAlt);
         return next;
     }
@@ -44,11 +47,13 @@ sealed class Inventory {
         Pending.Remove(key);
         Inspected.Remove(key);
         FailedAlt.Remove(key);
+        AwaitingIcon.Remove(key);
         icons.Remove(key);
         observed.Remove(key);
     }
     public void Confirm(string key,bool replacement=false){
         FailedAlt.Remove(key);
+        AwaitingIcon.Remove(key);
         bool pending=Pending.Remove(key);
         Icon current;
         if(observed.TryGetValue(key,out current))icons[key]=current;
@@ -300,8 +305,12 @@ sealed class Inventory {
             Icon old,current=Fingerprint(frame,rect);
             observed[key]=current;
             // Small changes must not move the baseline between confirmations.
-            if(!icons.TryGetValue(key,out old))icons[key]=current;
+            if(!icons.TryGetValue(key,out old)){
+                // A newly seen icon cannot prove a pre-restart item with no baseline.
+                if(!AwaitingIcon.Contains(key))icons[key]=current;
+            }
             else if(Changed(old,current))Pending.Add(key);
+            else if(current.Shape!=0)AwaitingIcon.Remove(key);
             count++;
             if(target && current.Shape!=0)hovered=key;
         }
@@ -325,7 +334,7 @@ sealed class InventorySummary {
             if(pending.Length>shown)Detail+=" +"+(pending.Length-shown);
         }else if(count==0)Detail="Equipment area obscured";
         else if(count<10)Detail="Some slots were hidden";
-        else if(Saved==0)Detail="Import PoB gear to load item stats";
+        else if(Saved==0)Detail="Hold Alt on worn gear to save its stats";
         else Detail=build.Source==null?"Using saved rolls for this build":build.LoadoutLabel;
     }
     public Rectangle Place(Rectangle game){

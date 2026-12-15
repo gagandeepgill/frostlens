@@ -177,6 +177,8 @@ sealed class Comparison {
         if(allowAlt && !build.Custom && a.Slot!="rings" && (side==0 || incomplete)){
             if(build.Inventory.FailedAlt.Contains(a.Slot))problem="Alt couldn't read all the worn item's stats.";
             else if(build.NeedsCheck(a.Slot))problem="Your equipped item may have changed.";
+            else if(build.Restored(a.Slot) && build.Inventory.Inspected.Contains(a.Slot) &&
+                build.Saved(a.Slot)!=null && build.Saved(a.Slot).CanIdentify)problem=VerdictBanner.RecheckIcon;
             else if(build.SeenOnAlt(a.Slot)){
                 var seen=build.Saved(a.Slot);
                 problem=seen==null || !seen.CanIdentify?"Alt needs a clear name and two stats.":
@@ -522,6 +524,7 @@ sealed class VerdictBanner {
             (Eligibility==null?0:1)+(Condition==null?0:1)+(Requirement==null?0:1);
         return 55+extra*Row;
     }}
+    public const string RecheckIcon="Press I to check your saved gear.";
     public VerdictBanner(GearPick pick,int equipped,string slot,bool altEnabled,bool incomplete,Reference leftItem,Reference rightItem,string altProblem=null){
         wornSide=equipped;
         Eligibility=pick==null?null:pick.Eligibility;
@@ -538,7 +541,7 @@ sealed class VerdictBanner {
                 Next="Check both ring slots before swapping.";
             }else if(altProblem!=null){
                 Detail=altProblem;
-                Next="Keep yours. Check both names and rolls.";
+                Next=altProblem==RecheckIcon?"Retry Shift or hold Alt on the worn "+name+".":"Keep yours. Check both names and rolls.";
             }else if(altEnabled){
                 Detail="Hold Alt on worn "+name+", release at ‘Worn item found’.";
                 Next="Hold Shift on the spare "+name+" in your bag or stash.";

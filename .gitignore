@@ -14,3 +14,7 @@ local/
 
 # Private Path of Building character snapshot
 poe_api_response.json
+
+# Private FrostLens equipment snapshots
+*.gear
+*.gear.lock

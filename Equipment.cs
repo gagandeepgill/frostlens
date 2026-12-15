@@ -118,7 +118,7 @@ sealed class Equipment {
             Reference r;
             lines.Add(label+"    "+(found.TryGetValue(pair.Key,out r)?r.Name+"   ·   "+r.Summary+(r.Needs==null?"":"   ·   Needs "+r.Needs.Summary):"No comparison"));
         }
-        return string.Join("\r\n",lines)+"\r\n\r\nReplace this build’s saved gear for this session?\r\nUnmatched positions will be cleared. Import again after changing gear.";
+        return string.Join("\r\n",lines)+"\r\n\r\nReplace this build’s saved gear on this PC?\r\nUnmatched positions will be cleared. Import again after changing gear.";
     }
     public void Apply(Build build){
         if(build.Custom)throw new InvalidOperationException();
