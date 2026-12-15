@@ -68,6 +68,30 @@ sealed class Reference {
             if(low>0 && high>=low)Set(CultureInfo.InvariantCulture.TextInfo.ToTitleCase(added.Groups[3].Value.ToLowerInvariant())+" to attacks",low+"–"+high);
         }
     }
+    // Advanced tooltips can split a flat roll that normal Shift shows as
+    // one total. Never add two OCR copies of a line or mix units.
+    int accuracyPart;
+    void BowAccuracy(Item item){
+        var rows=item.Stats.Where(s=>Regex.IsMatch(s.Text,@"\baccuracy\b",Options)).ToArray();
+        if(rows.Length<2)return;
+        numbers.Remove("Accuracy");
+        ambiguous.Add("Accuracy");
+        if(rows.Length!=2 || !item.ExactBase || Name==baseName)return;
+        var a=rows[0].Box;
+        var b=rows[1].Box;
+        if(a.Height<=0 || b.Height<=0 || a.Width<=0 || b.Width<=0 || a.Bottom>b.Top ||
+            a.Left>=b.Right || b.Left>=a.Right)return;
+        const string flat=@"^\+([1-9][0-9]{0,3}) to Accuracy Rating$";
+        var x=Regex.Match(rows[0].Text,flat,Options);
+        var y=Regex.Match(rows[1].Text,flat,Options);
+        if(!x.Success || !y.Success)return;
+        int first=int.Parse(x.Groups[1].Value,CultureInfo.InvariantCulture);
+        int second=int.Parse(y.Groups[1].Value,CultureInfo.InvariantCulture);
+        if(first==second || first+second>=10000)return;
+        accuracyPart=Math.Min(first,second);
+        ambiguous.Remove("Accuracy");
+        Set("Accuracy",(first+second).ToString(CultureInfo.InvariantCulture));
+    }
     static string QuiverBonus(Stat stat){
         if(Regex.IsMatch(stat.Text,@"\baccuracy\b",Options))return "Accuracy";
         return Regex.IsMatch(stat.Text,"level.*projectile",Options)?"Projectile levels":null;
@@ -105,6 +129,7 @@ sealed class Reference {
         if(item.Slot=="boots" && item.Stats.Any(s=>Regex.IsMatch(s.Text,"movement speed",Options)) &&
             (r.Get("Move speed")==null || item.Stats.Count(s=>Regex.IsMatch(s.Text,"movement speed",Options))!=1))return null;
         if(item.Slot=="bows"){
+            r.BowAccuracy(item);
             double dps=Market.PhysicalDps(item);
             if(dps>=1 && dps<10000)r.Set(Physical,Math.Round(dps,MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture));
             double elemental=Market.ElementalDps(item);
@@ -142,8 +167,18 @@ sealed class Reference {
         // incomplete reread of an item we already know in more detail.
         if(Ambiguous || numbers.Count==0)return false;
         if(previous==null || previous.Name!=Name || previous.baseName!=baseName)return true;
+        if(previous.accuracyPart!=0 && (Get("Accuracy")!=previous.Get("Accuracy") ||
+            accuracyPart!=0 && accuracyPart!=previous.accuracyPart))return false;
         if(Name!=baseName)return previous.numbers.Keys.All(numbers.ContainsKey);
         return numbers.Count>=previous.numbers.Count || numbers.Any(p=>previous.Get(p.Key)!=p.Value);
+    }
+    // Keep the latest requirements and other metadata when Shift shows
+    // the same total. Snapshots share references, so never edit one in place.
+    public Reference KeepSplit(Reference previous){
+        if(previous==null || previous.accuracyPart==0 || accuracyPart!=0 || !previous.MatchesAlt(this))return this;
+        var copy=(Reference)MemberwiseClone();
+        copy.accuracyPart=previous.accuracyPart;
+        return copy;
     }
     public bool CanIdentify {get{
         return !Ambiguous && numbers.Count>=2 && !string.IsNullOrWhiteSpace(Name) && Name!=baseName;
@@ -153,6 +188,7 @@ sealed class Reference {
     }
     public bool Same(Reference other){
         return other!=null && other.Slot==Slot && Name==other.Name && numbers.Count==other.numbers.Count &&
+            (accuracyPart==0 || other.accuracyPart==0 || accuracyPart==other.accuracyPart) &&
             numbers.All(p=>other.Get(p.Key)==p.Value);
     }
     public IEnumerable<string> Shared(Reference other,Build build){

@@ -158,6 +158,83 @@ class Check {
                 build.ForRing(2).SeenOnAlt("rings"),"partial ring checks both without assigning one");
         }
     }
+    static void BowIdentityChecks(Model model){
+        var build=Build.Defaults()[0];
+        Func<string[],Item> bow=accuracy=>model.Read(new[]{"Winter Branch","Greatbow","Physical Damage: 177-350",
+            "Attacks per Second: 1.27","50% reduced Projectile Range","+3 to Level of all Projectile Skills"}
+            .Concat(accuracy).Select((s,i)=>new Fragment{Text=s,Box=new Rectangle(80,20+30*i,300,22)}),build);
+        const string first="+74 to Accuracy Rating",second="+57 to Accuracy Rating",total="+131 to Accuracy Rating";
+        var split=bow(new[]{first,second});
+        var combined=bow(new[]{total});
+        var spare=model.Read(new[]{"Ash Branch","Greatbow","Physical Damage: 150-250","Attacks per Second: 1.00",
+            "+165 to Accuracy Rating","+2 to Level of all Projectile Skills"},build);
+        Expect(build.Inspect("bows",split) && split.ReadyToCompare && build.Saved("bows").Get("Accuracy")=="131",
+            "Alt identifies the two distinct flat bow Accuracy rows");
+        foreach(bool reverse in new[]{false,true})
+        foreach(bool detail in new[]{false,true}){
+            Func<Item,Item,Comparison> match=(a,b)=>Comparison.Match(reverse?b:a,reverse?a:b,false,false,
+                build.Snapshot(),Rectangle.Empty,true,detail);
+            foreach(var shown in new[]{combined,split,bow(new[]{second,first})}){
+                var result=match(shown,spare);
+                Expect(result.Verdict.Title=="KEEP" && result.Verdict.Detail.Contains(reverse?"right":"left")
+                    && result.Verdict.Condition.Contains("−34 Accuracy"),"same equipped bow across normal and detailed cards");
+            }
+            foreach(var partial in new[]{bow(new[]{first}),bow(new[]{second}),bow(new[]{"+130 to Accuracy Rating"}),
+                bow(new[]{"+73 to Accuracy Rating","+58 to Accuracy Rating"})}){
+                var miss=match(partial,spare);
+                Expect(miss.Checklist.Pick==null && !miss.Verdict.Detail.Contains("Hold Alt") && !miss.Verdict.Next.Contains("Hold Alt"),
+                    "a mismatched Shift read explains the failed match instead of repeating the first step");
+            }
+            var weak=Build.Defaults()[0];
+            Expect(weak.Inspect("bows",spare),"save weaker bow");
+            var upgrade=Comparison.Match(reverse?spare:split,reverse?split:spare,false,false,weak,Rectangle.Empty,true,detail);
+            Expect(upgrade.Verdict.Title=="REPLACE" && upgrade.Verdict.Detail.Contains(reverse?"right":"left"),
+                "the better bow also wins as a detailed spare");
+        }
+        var stashRows=new[]{"Ash Barrage","Tribal Bow","Physical Damage: 53-79","Elemental Damage: 23-36, 4-80",
+            "Attacks per Second: 1.15","Targets can be affected by +1 of your poisons at the same time",
+            "PRICE CHECK","43% increased Physical Damage","Adds 23 to 36 Cold Damage","Adds 4 to 80 Lightning Damage"}
+            .Select((s,i)=>new Fragment{Text=s,Box=s=="PRICE CHECK"?new Rectangle(4,261,86,12):new Rectangle(180,30*i,320,22)}).ToArray();
+        var stash=model.Read(stashRows,build);
+        Expect(stash.Matched==2,"small Price Check label at the side cannot hide bow damage rows");
+        stashRows[6].Box=new Rectangle(290,180,100,22);
+        Expect(model.Read(stashRows,build).Matched==0,"a centered Price Check footer still ends the item");
+        var worn=bow(new[]{total,"Bow Attacks fire an additional Arrow"});
+        var stashBuild=Build.Defaults()[0];
+        Expect(stashBuild.Inspect("bows",bow(new[]{first,second,"Bow Attacks fire an additional Arrow"})),"inspect the worn stash comparison bow");
+        foreach(bool reverse in new[]{true,false}){
+            var pair=Comparison.Match(reverse?stash:worn,reverse?worn:stash,false,false,stashBuild.Snapshot(),Rectangle.Empty);
+            Expect(pair.Verdict.Title=="KEEP" && pair.Verdict.Detail.Contains(reverse?"right":"left") &&
+                pair.Verdict.Condition.Contains("range"),"worn physical bow beats the mixed spare even counting its elemental damage");
+        }
+        Expect(Comparison.Match(combined,stash,true,false,build,Rectangle.Empty).Verdict.Kind==GearVerdict.CheckFirst,
+            "no mixed-damage decision without a confirmed extra arrow");
+        Expect(Comparison.Match(stash,worn,true,false,Build.Defaults()[0],Rectangle.Empty).Verdict.Kind==GearVerdict.CheckFirst,
+            "never infer that a missing elemental damage row is zero to approve a swap");
+        foreach(string element in new[]{"23-","300-400"}){
+            var uncertain=Examples.Regrade(stash,build);
+            uncertain.Properties[1]="Elemental Damage: "+element;
+            Expect(Comparison.Match(worn,uncertain,true,false,stashBuild,Rectangle.Empty).Verdict.Kind==GearVerdict.CheckFirst,
+                "malformed or stronger elemental damage blocks a mixed bow decision");
+        }
+        var overlap=bow(new[]{first,second});
+        overlap.Stats.Last().Box=overlap.Stats[overlap.Stats.Count-2].Box;
+        var noPosition=bow(new[]{first,second});
+        noPosition.Stats.Last().Box=Rectangle.Empty;
+        foreach(var bad in new[]{overlap,noPosition,bow(new[]{first,first}),bow(new[]{first,second,first}),
+            bow(new[]{first,"+57% to Accuracy Rating"}),bow(new[]{first,"57% increased Accuracy Rating"}),
+            bow(new[]{first,second,"10% increased Accuracy Rating"})}){
+            var fresh=Build.Defaults()[0];
+            Expect(!fresh.Inspect("bows",bad) && !fresh.SeenOnAlt("bows"),"duplicate or mixed Accuracy stays unconfirmed");
+            var failed=Comparison.Match(bad,spare,false,false,fresh.Snapshot(),Rectangle.Empty);
+            Expect(failed.Checklist.Pick==null && !failed.Verdict.Detail.Contains("Hold Alt"),"failed Alt avoids a repeated prompt");
+        }
+        Expect(build.Track(Reference.Read(combined)) && build.SeenOnAlt("bows"),"same caption keeps an existing Alt match");
+        Expect(build.Inspect("bows",combined),"a reread of the total keeps the split evidence");
+        Expect(!build.Inspect("bows",bow(new[]{first})) && !build.SeenOnAlt("bows"),"one fragment cannot overwrite the confirmed total");
+        Expect(build.Inspect("bows",combined) && build.Track(Reference.Read(spare)) && !build.SeenOnAlt("bows"),
+            "a different caption clears Alt evidence");
+    }
     static void AltMatchChecks(Model model){
         var build=Build.Defaults()[0];
         var rows=new[]{"Dusk Stride","Bound Boots","Evasion Rating: 279","20% increased Movement Speed",
@@ -634,7 +711,7 @@ class Check {
         Expect(Comparison.Match(worn,boots(30,45,38,24),true,false,build,area).Verdict.Title=="CHECK FIRST",
             "a life loss and speed gain need a check");
         Expect(unknown.Verdict.Title=="WORN ITEM UNKNOWN" && unknown.Checklist.Pick==null &&
-            unknown.Verdict.Detail.Contains("Hold Alt") && unknown.Verdict.Detail.Contains("release") &&
+            unknown.Verdict.Detail.Contains("Hold Alt") && unknown.Verdict.Detail.Contains("release") && unknown.Verdict.Detail.Contains("Worn item found") &&
             unknown.Verdict.Next.Contains("spare") && unknown.Verdict.Next.Contains("Shift"),"name both items and release between keys");
         Expect(Comparison.Match(worn,worn,true,false,build,area).Verdict.Title=="CHECK FIRST","tie cannot imply a downgrade");
         var custom=new Build("Test"){Custom=true,Want="movement speed"};
@@ -1639,6 +1716,7 @@ class Check {
         Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
         var m=new Model();
         var def=Build.Defaults();
+        BowIdentityChecks(m);
         PartialEquippedChecks(m);
         LossChecks.Run(m,Expect);
         IdentityChecks.Run(m,Expect);

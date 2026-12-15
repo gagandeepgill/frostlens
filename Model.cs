@@ -206,6 +206,11 @@ class Model {
             var s=StatText(part.Text);
             string k=Key(s);
             if(Has(k,"unidentified|unldentified"))return null;
+            // Windows OCR can return the small stash shortcut in a separate
+            // column before the modifiers. A centered footer still ends the card.
+            if(slot=="bows" && k=="pricecheck" && part.Box.Height>0 &&
+                part.Box.Height*4<item.BaseBox.Height*3 &&
+                (part.Box.Right<item.BaseBox.Left || part.Box.Left>item.BaseBox.Right))continue;
             if(Has(k,"inspect|pricecheck|compare|merchant|inventory|equipped|^corrupted$|sellvalue"))break;
             if(k.Length<3)continue;
             // Keep a cost label even when OCR dropped the number.

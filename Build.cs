@@ -112,20 +112,26 @@ class Build {
     public bool Track(Reference item){
         // The equipped caption doesn't say which ring position it belongs to.
         if(Custom || item==null || item.Slot=="rings" || !AcceptReading(item.Slot,item))return false;
-        if(!item.Same(Stored(item.Slot)))ConfirmedStats=null;
+        var previous=Stored(item.Slot);
+        bool replacement=!item.Same(previous);
+        if(replacement)ConfirmedStats=null;
         CheckFallback(item.Slot,item);
-        Inventory.Confirm(item.Slot,!item.Same(Stored(item.Slot)));
-        Inventory.Inspected.Remove(item.Slot);
-        tracked[item.Slot]=item;
+        if(!SeenOnAlt(item.Slot) || previous==null || !previous.MatchesAlt(item))
+            Inventory.Inspected.Remove(item.Slot);
+        Inventory.Confirm(item.Slot,replacement);
+        tracked[item.Slot]=item.KeepSplit(previous);
         return true;
     }
     public bool Inspect(string position,Item item){
         if(Custom || position==null || item==null || (position=="rings2"?"rings":position)!=item.Slot)return false;
         var read=Reference.Read(item,forChecklist:true);
-        if(!AcceptReading(position,read))return false;
+        if(!AcceptReading(position,read)){
+            Inventory.FailedAlt.Add(position);
+            return false;
+        }
         if(!read.Same(Stored(position)))ConfirmedStats=null;
         CheckFallback(position,read);
-        tracked[position]=read;
+        tracked[position]=read.KeepSplit(Stored(position));
         Inventory.Confirm(position);
         Inventory.Inspected.Add(position);
         item.ReadyToCompare=position!="rings" && position!="rings2" && read.CanIdentify;
