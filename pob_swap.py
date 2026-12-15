@@ -92,9 +92,10 @@ def observed(row, visible, proof):
             and abs(row["speed"] - proof["speed"]) <= 0.01001)
 
 
-def bow_swap(engine, slot, raw, worn_raw, worn, candidate):
-    if slot != "Weapon 1" or not all(verify_bow(engine, text, seen) for text, seen in
-                                     ((worn_raw, worn), (raw, candidate))):
+def bow_swap(engine, slot, raw, worn_raw, worn, candidate, card=None):
+    """card: a proven card-v2 bow, already checked against PoB by card_matches."""
+    pairs = ((worn_raw, worn),) if card else ((worn_raw, worn), (raw, candidate))
+    if slot != "Weapon 1" or not all(verify_bow(engine, text, seen) for text, seen in pairs):
         return None
     before = engine.get_equipment()
     host = engine._session.host
@@ -110,8 +111,13 @@ def bow_swap(engine, slot, raw, worn_raw, worn, candidate):
     if not result["restore"]["pass"] or engine.get_equipment() != before or trace[0] != trace[-1]:
         engine.invalidate_build()
         return None
+    if card:
+        proof = (dict(quality=card["quality"], low=card["low"], high=card["high"], speed=card["speed"] / 100)
+                 if key(candidate[1]) == "greatbow" else None)
+    else:
+        proof = greatbow(raw, candidate)
     if (not observed(trace[0], worn, greatbow(worn_raw, worn)) or
-            not any(observed(row, candidate, greatbow(raw, candidate)) for row in trace[1:-1])):
+            not any(observed(row, candidate, proof) for row in trace[1:-1])):
         return None
     return result
 
@@ -249,7 +255,12 @@ def new_ring(candidate, proof, root):
 # implicits, requirements, quality and defences against the pinned PoB.
 CARD_SLOTS = {"rings": "Ring", "amulets": "Amulet", "belts": "Belt", "helmets": "Helmet",
               "body armours": "Body Armour", "gloves": "Gloves", "boots": "Boots"}
+# card-v2 (step 2, PR C): five more fixed fields after the card-v1 ones.
+WEAPON_SLOTS = {"bows": "Bow", "quivers": "Quiver"}
+# The only engine slot simulated for each. A bow in the second weapon set refuses.
+WEAPON_ENGINE_SLOT = {"Bow": "Weapon 1", "Quiver": "Weapon 2"}
 ARMOUR = {"Helmet", "Body Armour", "Gloves", "Boots"}
+PAIRS = re.compile(r"[1-9]\d{0,3}-[1-9]\d{0,3}(?:,[1-9]\d{0,3}-[1-9]\d{0,3}){0,2}")
 REASONS = {"unsupported item", "card not fully read", *(f"{n} row{'s' if n > 1 else ''} not proven"
                                                         for n in range(1, 10))}
 MODIFIER = re.compile(r"(\+?)([1-9]\d{0,2})(%?) ([a-z ]+)")
@@ -264,13 +275,16 @@ def pob_side(low, high):
 
 
 def card_proof(candidate, proof, root):
-    """Check the card-v1 fields that need no engine. Return the parsed proof."""
-    if (not isinstance(proof, list) or not 11 <= len(proof) <= 18 or proof[0] != "card-v1"
-            or not all(isinstance(x, str) for x in proof) or len(candidate) != len(proof) - 8):
+    """Check the card-v1 or card-v2 fields that need no engine. Return the parsed proof."""
+    version = proof[0] if isinstance(proof, list) and proof else None
+    size, tags_max, slots = {"card-v1": (10, 8, CARD_SLOTS), "card-v2": (16, 10, WEAPON_SLOTS)}.get(version, (0, 0, {}))
+    if (not size or not size + 1 <= len(proof) <= size + tags_max
+            or not all(isinstance(x, str) for x in proof) or len(candidate) != len(proof) - size + 2):
         return None
     _, slot, level, *numbers = proof[:10]
-    tags = proof[10:]
-    kind = CARD_SLOTS.get(slot)
+    weapon = proof[10:size]
+    tags = proof[size:]
+    kind = slots.get(slot)
     name, base = map(key, candidate[:2])
     build = root.find("Build")
     if (not kind or not re.fullmatch(r"[1-9]\d?|100", level) or build is None
@@ -279,11 +293,34 @@ def card_proof(candidate, proof, root):
             or not all(re.fullmatch(r"0|[1-9]\d{0,4}", x) for x in numbers)):
         return None
     strength, dexterity, intelligence, quality, armour, evasion, shield = map(int, numbers)
-    if (max(strength, dexterity, intelligence) > 999 or quality > 20
-            or (kind not in ARMOUR and (quality, armour, evasion, shield) != (0, 0, 0, 0))):
+    if (max(strength, dexterity, intelligence) > 999 or quality > (40 if kind == "Bow" else 20)
+            or (kind not in ARMOUR | {"Bow", "Quiver"} and (quality, armour, evasion, shield) != (0, 0, 0, 0))
+            or (kind in WEAPON_SLOTS.values() and (armour, evasion, shield) != (0, 0, 0))):
         return None
+    numbers = dict(low=0, high=0, elemental=[], chaos="0", crit=0, speed=0)
+    if weapon:
+        low, high, elemental, chaos, crit, speed = weapon
+        if (not all(re.fullmatch(r"0|[1-9]\d{0,3}", x) for x in (low, high, crit, speed))
+                or not (elemental == "0" or PAIRS.fullmatch(elemental))
+                or not (chaos == "0" or re.fullmatch(r"[1-9]\d{0,3}-[1-9]\d{0,3}", chaos))):
+            return None
+        numbers = dict(low=int(low), high=int(high), crit=int(crit), speed=int(speed), chaos=chaos,
+                       elemental=[] if elemental == "0" else sorted(elemental.split(",")))
+        if kind == "Bow" and not (0 < numbers["low"] <= numbers["high"] and numbers["crit"] and 0 < numbers["speed"] < 500
+                                  and all(int(a) <= int(b) for a, b in (x.split("-") for x in
+                                                                        numbers["elemental"] + [chaos][:chaos != "0"]))):
+            return None
+        if kind == "Quiver" and (numbers["low"], numbers["high"], numbers["elemental"], numbers["chaos"],
+                                 numbers["crit"], numbers["speed"]) != (0, 0, [], "0", 0, 0):
+            return None
     rows, labels, claimed, proven = [], set(), 0, False
     for line, tag in zip(candidate[2:], tags):
+        if tag == "=":
+            # A fixed base implicit (card-v2 only), before any claimed or tiered row.
+            if not weapon or proven or claimed or "{" in line or not re.fullmatch(r"[a-z0-9 +%]+", key(line)):
+                return None
+            rows.append(dict(line=line, tier=False, fixed=True))
+            continue
         two, pair = TWO.fullmatch(key(line)), TWO_TAG.fullmatch(tag)
         if two or pair:
             if not two or not pair:
@@ -322,7 +359,7 @@ def card_proof(candidate, proof, root):
     if not proven:
         return None
     return dict(kind=kind, level=int(level), str=strength, dex=dexterity, int=intelligence,
-                quality=quality, armour=armour, evasion=evasion, shield=shield, rows=rows)
+                quality=quality, armour=armour, evasion=evasion, shield=shield, rows=rows, **numbers)
 
 
 def card_raw(engine, candidate, card):
@@ -331,16 +368,26 @@ def card_raw(engine, candidate, card):
     lines = [key(line) for line in base["lines"]]
     count = len(lines)
     rows = card["rows"]
-    if count > 1 or len(rows) - count not in range(1, 7) or not all(row["tier"] for row in rows[count:]):
+    # At most one implicit proven by its range. Fixed implicits (card-v2) are
+    # proven by exact equality with the base and nothing else.
+    if (sum(not row.get("fixed") for row in rows[:count]) > 1 or len(rows) - count not in range(1, 7)
+            or not all(row["tier"] for row in rows[count:])):
         return None
     for line, row in zip(lines, rows):
         if "two" in row:
             return None
+        if row.get("fixed"):
+            if line != key(row["line"]):
+                return None
+            continue
         shown = re.sub(r"[1-9]\d{0,2}", f"({row['low']}-{row['high']})", key(row["line"]), count=1)
         if line != shown:
             return None
+    if card["kind"] == "Bow" and card["quality"] > 20 and QUALITY not in lines:
+        return None
     card["implicits"] = count
-    quality = ["Quality: " + str(card["quality"])] if card["kind"] in ARMOUR else []
+    # Always write the quality: PoB assumes a default quality for weapons otherwise.
+    quality = ["Quality: " + str(card["quality"])] if card["kind"] in ARMOUR | {"Bow", "Quiver"} else []
     return "\n".join(["Rarity: RARE", *candidate[:2], *quality, "LevelReq: " + str(card["level"]),
                       "Implicits: " + str(count), *candidate[2:]])
 
@@ -387,8 +434,20 @@ def card_matches(engine, raw, candidate, card, item):
         if "two" in row and affixes(engine, candidate[1], row["two"]) != 1:
             return False
     seen = computed(engine, raw)
-    return bool(seen) and seen.get("ward") == 0 and all(seen.get(field) == card[name] for field, name in (
-        ("quality", "quality"), ("armour", "armour"), ("evasion", "evasion"), ("energy_shield", "shield")))
+    if not seen or seen.get("ward") != 0 or not all(seen.get(field) == card[name] for field, name in (
+            ("quality", "quality"), ("armour", "armour"), ("evasion", "evasion"), ("energy_shield", "shield"))):
+        return False
+    if card["kind"] not in WEAPON_ENGINE_SLOT:
+        return True
+    # card-v2: PoB's own weapon numbers for the item built from the card.
+    pairs = sorted(f"{seen.get(e + '_min')}-{seen.get(e + '_max')}" for e in ("fire", "cold", "lightning")
+                   if seen.get(e + "_max"))
+    speed = seen.get("speed")
+    return (seen.get("physical_min") == card["low"] and seen.get("physical_max") == card["high"]
+            and (f"{seen.get('chaos_min')}-{seen.get('chaos_max')}" if seen.get("chaos_max") else "0") == card["chaos"]
+            and pairs == card["elemental"]
+            and isinstance(seen.get("crit"), (int, float)) and round(seen["crit"] * 100) == card["crit"]
+            and isinstance(speed, (int, float)) and abs(speed - card["speed"] / 100) <= 0.01001)
 
 
 def attributes_met(result, card):
@@ -466,12 +525,12 @@ def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
     slots = [x["slot"] for x in engine.get_equipment()["equipment"]
              if x.get("equipped") and x["slot"] in parsed["compatible_slots"]
              and matches(x.get("raw") or "", worn)]
-    if len(slots) != 1:
+    if len(slots) != 1 or (card and WEAPON_ENGINE_SLOT.get(card["kind"], slots[0]) != slots[0]):
         return UNVERIFIED
     range_check = "greatbow" in (key(worn[1]), key(candidate[1]))
     if range_check:
         worn_raw = next(text for text in items if matches(text, worn))
-        result = bow_swap(engine, slots[0], raw, worn_raw, worn, candidate)
+        result = bow_swap(engine, slots[0], raw, worn_raw, worn, candidate, card if fresh else None)
         if not result:
             return UNVERIFIED
     else:

@@ -6,7 +6,7 @@ Issue [#34](https://github.com/gagandeepgill/frostlens/issues/34), step 1. A nam
 
 Rings, amulets, belts, helmets, body armour, gloves and boots. One to six explicit modifiers, each a single value with its advanced range. At most one implicit. Quality and printed Armour, Evasion Rating and Energy Shield on armour.
 
-Still refused: bows, quivers, two-value rows ("Adds 10 to 20"), hybrid and other modifiers missing from `rolls.tsv`, sockets and rune rows on the new item, corrupted, magic and unique items, bases with two or more implicit lines (most belts, through their charm slot line), penalty rows.
+Still refused (see the step 2 sections below for what changed): hybrid and other modifiers missing from `rolls.tsv`, sockets and rune rows on the new item, corrupted, magic and unique items, bases with two or more implicit lines (most belts, through their charm slot line), penalty rows.
 
 ## The five gates
 
@@ -30,6 +30,25 @@ Filled runes (step 2, PR A). A saved line `{enchant}{rune}<effect>` is the rune'
 - `frostBonded()` in `pob_range.lua` must report that the build cannot use Bonded modifiers (no `CanUseBonded` or `SocketedIdolsUseBondedModifiers` flag). Otherwise the item refuses, because its Bonded lines were left out of the comparison.
 
 The reader keeps a rune row with no roll range (for example `+50 to maximum Mana`) as an ordinary stat, so it reaches the worker; `Check.exe gear-lab integration` checks that. If a real card printed the row differently, the worn item would not match and the line refuses.
+
+## Bows and quivers (step 2, PR C, card-v2)
+
+A rare bow for the main weapon slot and a rare quiver, with no rune rows. The proof is `card-v2`: the card-v1 fields, then five weapon fields, then the tags:
+
+```
+["card-v2", slot, level, str, dex, int, quality, 0, 0, 0, phys_low, phys_high, elemental, chaos, crit, speed, tag, ...]
+```
+
+`elemental` is the printed pairs (`6-10,1-20`) or `0`, `chaos` one pair or `0`, `crit` and `speed` in hundredths (`650` for 6.50%, `127` for 1.27). Every bow card must print physical damage, critical hit chance and attacks per second; a quiver prints none of them and sends zeros.
+
+- `frostCard` returns PoB's own weapon set 1 numbers for the item built from the card. Physical low and high, chaos, crit (to two decimals) and quality must be equal; the elemental pairs must be the same set (the row text names the element and is proven separately); attack rate within 0.01001, as `observed()` allows.
+- Fixed base implicits with no range (Greatbow: `+20% to Maximum Quality`, `50% reduced Projectile Range`; Broadhead Quiver: `Adds 1 to 3 Physical Damage to Attacks`) are tagged `=` and must lead the modifiers. The worker proves them by exact equality with `get_base_implicits` and nothing else. The range penalty is sent to PoB like any row; a card without it does not match the base and refuses.
+- Quality above 20 only with the `+20% to Maximum Quality` implicit. The item text always carries `Quality: N`, because PoB otherwise assumes a default quality for weapons.
+- A bow is simulated only in `Weapon 1` and a quiver only in `Weapon 2`; a worn match in the second weapon set refuses.
+- A new Greatbow, or any bow against a worn Greatbow, also goes through `bow_swap`: PoB's live reading of the candidate must show reach 0.5 and the card's quality, damage and attack rate, and the line keeps "(in range)".
+- `Model.Read` now treats a bow's `Chaos Damage: a-b` row as a property, like Physical and Elemental Damage, instead of a modifier.
+
+A quiver has no printed property to round-trip, so its proof is the roll table plus PoB's modifier data for two-number rows (PR B) and the base implicit by equality. A digit misread inside the same range on a quiver's single-value row is not caught.
 
 ## The request
 
