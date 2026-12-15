@@ -315,6 +315,9 @@ sealed partial class Inventory {
     // Work only on a draft. Lens validates the gesture and the active build
     // before publishing any observations.
     public async Task<string> Read(Bitmap frame,Point mouse,Rectangle card,bool shift){
+        // An Alt that found no card proves nothing about the panel. The game's
+        // short plain box before the card would otherwise flag its neighbours.
+        if(!shift && card.IsEmpty)return null;
         bool verified=await Open(frame).ConfigureAwait(false) ||
             !shift && DimTitle(frame,card,mouse) && await ReadDimTitle(frame).ConfigureAwait(false);
         if(!verified && (shift || !KnownPanel(frame,card,mouse)))return null;
@@ -350,12 +353,31 @@ sealed partial class Inventory {
         }
         return Rectangle.Empty;
     }
-    public async Task<int> ScanPanel(Bitmap frame){
+    // The pointer is in frame pixels. Slots under it, its key hint or the
+    // game's short plain box are left unchecked, never flagged or learned.
+    public async Task<int> ScanPanel(Bitmap frame,Point? pointer=null){
         if(!await Open(frame).ConfigureAwait(false))return -1;
         var center=new Point(frame.Width/2,frame.Height/4);
         string unused;
         var card=Detect.Find(frame,center,frame.Height);
-        return Observe(frame,center,card,false,out unused,ClippedCard(frame));
+        // Only a pointer on a worn slot puts a hint or plain box over the
+        // equipment. A backpack item's hint stays below it.
+        var hidden=Rectangle.Empty;
+        if(pointer!=null && AtSlot(frame.Size,pointer.Value)!=null){
+            var p=pointer.Value;
+            hidden=Hint(frame,p);
+            if(Detect.Single(frame,p,frame.Height).IsEmpty)hidden=Rectangle.Union(hidden,PlainBox(frame,p));
+        }
+        else pointer=null;
+        return Observe(frame,center,card,false,out unused,ClippedCard(frame),hint:hidden,pointer:pointer);
+    }
+    // About 250 ms after the pointer reaches a worn slot and before its card,
+    // the game can show a dark box with the item name and two numbered rows,
+    // centred above the pointer (2560 x 1372 clips: up to 420 x 130 px,
+    // bottom 25 px above the tip). Allow for longer rows.
+    static Rectangle PlainBox(Bitmap frame,Point p){
+        int h=frame.Height;
+        return Rectangle.FromLTRB(p.X-h/5,p.Y-h/7,p.X+h/5,p.Y);
     }
     // The game's pointer is a crystal below and right of its tip.
     static Rectangle PointerBox(Bitmap frame,Point p){
@@ -401,6 +423,23 @@ sealed partial class Inventory {
             Bits(prior.Shape&current.Shape)*4>=3*Math.Max(Bits(prior.Shape),Bits(current.Shape)) &&
             Bits(prior.Dim&current.Dim)*2>=Bits(prior.Dim|current.Dim);
     }
+    // The pointer crystal sits on the hovered icon and the hover tint shifts
+    // a few samples. Compare only the samples beside the pointer, with the
+    // small tolerance used for partly covered neighbours. Proof of the slot
+    // only: the caller never learns this icon as a baseline.
+    bool BesidePointer(Bitmap frame,string key,Rectangle rect,Point mouse){
+        Icon prior;
+        if(!panel.TryGetValue(key,out prior) || Bits(prior.Shape)<7 || Bits(prior.Shape)>56)return false;
+        var blocked=PointerBox(frame,mouse);
+        ulong visible=0;
+        for(int i=0;i<64;i++)
+            if(!blocked.Contains(rect.X+(2*(i%8)+1)*rect.Width/16,rect.Y+(2*(i/8)+1)*rect.Height/16))visible|=1UL<<i;
+        // The crystal can hide most of a small icon's bright outline. Its
+        // dim body and the dark background beside it must still agree.
+        if(Bits(visible)<24 || Bits(prior.Dim&visible)<6 || Bits(~prior.Dim&visible)<6)return false;
+        var current=Fingerprint(frame,rect,prior.Mean);
+        return Bits((prior.Shape^current.Shape)&visible)<=2 && Bits((prior.Dim^current.Dim)&visible)<=3;
+    }
     // A short slot can sit under the padded bottom of the advanced tooltip.
     // Resolve position from the previous visible slot and this frame's other
     // icons. The caller must still verify the item class before saving.
@@ -414,7 +453,8 @@ sealed partial class Inventory {
         // A tall amulet tooltip can extend across the ring below it. The
         // pointer and the item class still have to agree on the amulet.
         if(key=="amulets" && card.Right==frame.Width && Math.Abs(offset)<=rect.Width/2 &&
-            depth>=0 && depth<=h/8 && KnownPanel(frame,card,mouse))return StableIcon(frame,key,rect);
+            depth>=0 && depth<=h/8 && KnownPanel(frame,card,mouse))
+            return StableIcon(frame,key,rect) || BesidePointer(frame,key,rect,mouse);
         // Some right ring tooltips shift left instead of clipping. An
         // extended belt crop can include text below the whole belt. For
         // either exceptional position require the unchanged icon as proof.
@@ -426,12 +466,13 @@ sealed partial class Inventory {
             Icon prior;
             if(!panel.TryGetValue(key,out prior) || Bits(prior.Shape)<7 || Bits(prior.Shape)>56)return false;
             var now=Fingerprint(frame,rect);
-            return now.Shape==prior.Shape && now.Dim==prior.Dim && (verifiedTitle || KnownPanel(frame,card,mouse));
+            bool same=now.Shape==prior.Shape && now.Dim==prior.Dim || inset && BesidePointer(frame,key,rect,mouse);
+            return same && (verifiedTitle || KnownPanel(frame,card,mouse));
         }
         if((!separated && Math.Abs(offset)>h/38) || Math.Abs(depth)>h/14)return false;
         // A centered belt tooltip can cover all nine neighbors. Only a
         // visible heading can substitute for the three independent matches.
-        if(MatchesIcon(frame,key))return verifiedTitle || KnownPanel(frame,card,mouse);
+        if(MatchesIcon(frame,key) || BesidePointer(frame,key,rect,mouse))return verifiedTitle || KnownPanel(frame,card,mouse);
         // A centered ring card can shade part of the icon. Require three
         // independent neighbors and a shared pattern across multiple rows.
         // This proves the slot only. Never learn the shaded icon as a baseline.
@@ -449,8 +490,11 @@ sealed partial class Inventory {
         }
         return rows>=3;
     }
-    internal int Observe(Bitmap frame,Point mouse,Rectangle card,bool inspect,out string hovered,Rectangle clipped=default(Rectangle),bool rememberPanel=true,Rectangle hint=default(Rectangle)){
+    internal int Observe(Bitmap frame,Point mouse,Rectangle card,bool inspect,out string hovered,Rectangle clipped=default(Rectangle),bool rememberPanel=true,Rectangle hint=default(Rectangle),Point? pointer=null){
         observed.Clear();
+        // Alt reads at the pointer. I looks from the panel centre but knows
+        // where the pointer rests.
+        var tip=pointer??mouse;
         hovered=null;
         var other=card.IsEmpty?Rectangle.Empty:Detect.Find(frame,mouse,frame.Height,card);
         if(!other.IsEmpty && !Detect.Find(frame,mouse,frame.Height,card,other).IsEmpty)return 0;
@@ -477,13 +521,17 @@ sealed partial class Inventory {
             if(!adjacent && (safe.IntersectsWith(card) || safe.IntersectsWith(other) ||
                 safe.IntersectsWith(body) || safe.IntersectsWith(otherBody)))continue;
             // Never sample or learn a neighbour under the pointer or its key hint.
-            if(!Hover(frame.Size,slot.Key).Contains(mouse) && rect.IntersectsWith(hint))continue;
+            bool under=Hover(frame.Size,slot.Key).Contains(tip);
+            if(!under && rect.IntersectsWith(hint))continue;
+            // On I the hovered icon carries the pointer, the hover tint and
+            // possibly the plain box. Leave it to Alt or the next I.
+            if(under && pointer!=null && !inspect)continue;
             var key=slot.Key;
             Icon old,current=Fingerprint(frame,rect);
             // The pointer can cover a small icon on its own Alt. Its samples
             // could then flag the slot or become its baseline. Leave both to
             // the read, and to the next I with the pointer elsewhere.
-            if(inspect && Hover(frame.Size,slot.Key).Contains(mouse) && Samples(rect,PointerBox(frame,mouse))>=14){
+            if(inspect && under && Samples(rect,PointerBox(frame,tip))>=14){
                 count++;
                 if(target && current.Shape!=0)hovered=key;
                 continue;

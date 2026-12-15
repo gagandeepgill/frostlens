@@ -553,7 +553,8 @@ static class InventoryChecks {
             Game.Pointer=new Point(2082,310);lens.TestTick();
             Game.Pointer=new Point(2190,480);lens.TestTick();
             expect(lens.Showing && Game.Shots==1,"keep Alt across the equipped chest without another read");
-            Game.Pointer=new Point(2210,480);lens.TestTick();
+            // Just right of the chest's hover square, which reaches over its frame to x 2218.
+            Game.Pointer=new Point(2221,480);lens.TestTick();
             Game.Pointer=new Point(2138,394);lens.TestTick();
             expect(!lens.Showing && Game.Shots==1,"leaving the worn slot ends this hold even on return");
             var original=build.Saved(chest);
