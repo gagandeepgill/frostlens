@@ -26,6 +26,8 @@ Hover an identified item and hold **Shift** still while PoE 2 displays both tool
 
 The banner sits centered below the lower of the two tooltips. If space is tight, the table shrinks before the verdict moves above or beside the pair. The pointer can also block placement.
 
+If the worn item is missing rolls from a previous reading of the same item, both comparison modes show **CHECK FIRST** and name the slot to inspect. The previous numbers help detect an incomplete read but never fill in missing rolls. A ring caption cannot identify a ring position, so neither ring gets overwritten. Check.PartialEquippedChecks covers the 30% versus 15% boots case, both tooltip orders, the manual left setting, both ring positions and a new pair.
+
 Read the colored banner above the Shift comparison first. **Left** and **right** follow the tooltips on screen.
 
 - **REPLACE** (green, double chevron) points to the candidate. At least one build priority improves. For bows, read the range and accuracy costs below the choice. Check **Still need** for missing targets.
