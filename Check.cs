@@ -1385,6 +1385,12 @@ class Check {
         }
     }
     [STAThread] public static void Main(string[] args){
+        if(args.Length>0 && args[0]=="gear-lab"){
+            GearLabChecks.Run(new Model(),Expect);
+            if(args.Length>1 && args[1]=="integration")GearLabChecks.Integration(Expect);
+            Console.WriteLine(checks+" Gear Lab checks passed");
+            return;
+        }
         if(args.Length>0 && args[0]=="guide-stage"){
             Game.SetProcessDpiAwarenessContext(new IntPtr(-4));Application.EnableVisualStyles();
             var profiles=new Profiles("bin/guide-test.tsv");
@@ -1447,6 +1453,7 @@ class Check {
         LossChecks.Run(m,Expect);
         IdentityChecks.Run(m,Expect);
         RequirementChecks.Run(m,Expect);
+        GearLabChecks.Run(m,Expect);
         StatGuideChecks(m);
         string folder=background && args.Length==2?args[1]:null;
         using(var sample=Sample()){

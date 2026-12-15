@@ -66,6 +66,7 @@ class Lens : ApplicationContext {
     [STAThread] static void Main(string[] args){
         Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
         Application.EnableVisualStyles();
+        if(args.Contains("--gear-lab")){Application.Run(new GearLab(new Model(),Build.Defaults()[0]));return;}
         bool first;
         using(var mutex=new Mutex(true,@"Local\FrostLensIceShot",out first)){
             if(!first){
@@ -124,6 +125,7 @@ class Lens : ApplicationContext {
         import.DropDownItems.Add("Weapon set 1…",null,(s,e)=>ImportGear(1));
         import.DropDownItems.Add("Weapon set 2…",null,(s,e)=>ImportGear(2));
         menu.Items.Add(import);
+        menu.Items.Add("Gear score and PoB swap…",null,(s,e)=>{using(var lab=new GearLab(model,profiles.Selected))lab.ShowDialog();});
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Show sample for 12 seconds",null,(s,e)=>Preview());
         var stats=new ToolStripMenuItem("Confirm totals for next comparison…");

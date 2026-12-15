@@ -31,7 +31,7 @@ def evaluate(engine, build, context, slot, raw):
             or not candidate["item_present"] or candidate["primary_skill_changed"]):
         return "Could not verify the swap and main skill. No comparison shown."
     skill = candidate["primary_skill"].get("display_label") or "Main skill"
-    rows = [f"{context}   /   {slot}   /   {skill}", f"Replacing {equipped['name']}"]
+    rows = [f"{context}   /   {slot}   /   {skill}", f"Replacing {equipped['name']}",""]
     delta = result["delta"]
     defense = delta["defense"]
 
@@ -43,10 +43,10 @@ def evaluate(engine, build, context, slot, raw):
 
     row("Primary DPS", delta["offense"]["primary_dps"])
     for name in ("life", "energy_shield", "ehp"):
-        row(name.replace("_", " ").title(), defense[name])
+        row("EHP" if name == "ehp" else name.replace("_", " ").title(), defense[name])
     for name, pair in defense["resists"].items():
         row(name.title() + " res", pair, "%")
-    return "\n".join(rows) if len(rows) > 2 else "No comparable metrics."
+    return "\n".join(rows) if len(rows) > 3 else "No comparable metrics."
 
 
 def main():

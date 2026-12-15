@@ -281,3 +281,23 @@ The 2560 × 1369 PoE 2 session showed stable overlays on gloves, body armour, a 
 ### Alt checklist checks
 
 Run `bash build.sh test` and `bin/Check.exe background` with an optional existing output directory after `background` to export two generated PNGs. Check.StatGuideChecks covers nine slots, four presets, placement from 720p to 2160p and combined attack and cast speed. Check.AltFrame compares the original overlay pixels with the same region after composition. These checks use generated frames and don’t exercise a live window.
+
+## Gear Lab
+
+Choose **Gear score and PoB swap…** in the tray. The window keeps the preset you opened it with. For an isolated Early preset window, run `bin/FrostLens.exe --gear-lab`. This mode works without the game. The optional item details panel also shows visible fit on supported Alt reads.
+
+Paste one complete, identified English item with its rarity and base. Fit uses the [Path of Upgrading scoring approach](https://github.com/coreydeli/path-of-upgrading/blob/034c8e3778d3860028137c710269ff3cc14af876/src/core/gearscore.cpp) with FrostLens targets. Keep Path-of-Upgrading-LICENSE.txt with the executable. The first two slot priorities have weights 3 and 2. Others have weight 1. Each gets at most full credit against the benchmarks in GearScore.cs. Missing stats earn zero. S starts at 85, A at 70, B at 55 and C at 40. Custom presets, detected penalties and unclear readings don't get a score. OCR can miss stats. A fit score can't confirm a safe swap or a resistance cap.
+
+For local simulation, use 64-bit Python 3.13 on PATH and Git Bash. Run these from the checkout.
+
+```bash
+bash build.sh
+bash setup-pob.sh
+bin/FrostLens.exe --gear-lab
+```
+
+Setup downloads about 420 MiB of SHA-256 checked archives into ignored bin/ and extracts [ExileLens](https://github.com/arewoz/ExileLens/tree/26968f47dadf71fa1e5055be8459dc069c9a4d22) and [PoB 2 v0.26.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.26.0). Existing release folders are reused. Use trusted local copies and XML builds. Keep pob_swap.py and both local release folders alongside the executable. Scoring works without these downloads.
+
+Choose the XML saved by PoB 2, check the slot and choose MAP or BOSS. Weapon 1 and Weapon 2 mean main hand and off hand in the saved active set. Choose Ring 1 or Ring 2 explicitly. Click **Compare in PoB**. The local worker uses the XML, not the tracked inventory. It checks item parsing, slot compatibility, main skill continuity and restoration before displaying deltas. Recalculate after saving changes in PoB. Check item requirements yourself. Only manual paste feeds the worker. The app sends no game input and adds no screen reads.
+
+**Load example** uses a public Ice Shot fixture and a sample Greatbow. On December 14, 2026 the Early preset scored it 87/100 while the MAP simulation lost 75.61% primary DPS against the equipped Warmonger Bow. BOSS lost 75.72%. The build's existing bow matters even when every priority matches. Reproduce with `bash build.sh test`, `bin/Check.exe gear-lab integration` and `bin/Check.exe background`. The example doesn't describe your own character.
