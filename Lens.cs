@@ -280,7 +280,7 @@ class Lens : ApplicationContext {
             using(var b=Game.Take(crop)){
                 var pos=new Point(anchor.X-crop.X,anchor.Y-crop.Y);
                 if(requested==Hold.Shift){
-                    var build=profiles.Selected;
+                    var build=profiles.Selected.Snapshot();
                     var comparison=await Task.Run(()=>Comparison.Read(b,pos,model,build));
                     if(!Valid(revision,requested))return;
                     if(comparison==null){Status("Need two readable items of the same type");return;}

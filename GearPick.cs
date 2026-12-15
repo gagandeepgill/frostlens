@@ -1,0 +1,198 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+// Compare the equipped card to its replacement. A target count alone can't
+// tell whether another point of speed is worth giving up 100 life.
+sealed class GearPick {
+    public readonly string Action,Reason,Before;
+    public readonly bool Upgrade;
+    GearPick(string action,string reason,bool upgrade=false,string before=null){
+        Action=action;Reason=reason;Upgrade=upgrade;Before=before;
+    }
+
+    static readonly string[] crit={"Crit increase","Attack crit increase","Added crit chance"};
+    static readonly string[] bonus={"Crit bonus","Crit damage increase"};
+    static readonly string[] resists={"Fire resist","Cold resist","Lightning resist","All elemental resists"};
+    static readonly string[] resources=resists.Concat(new[]{"Chaos resist","Spirit","Strength","Dexterity","Intelligence","All attributes"}).ToArray();
+    static string[] Metrics(string target){
+        switch(target){
+            case "Life":return new[]{"Life","Life increase"};
+            case "Elemental resist":return resists;
+            case "30+ Spirit":return new[]{"Spirit"};
+            case "Strength":case "Intelligence":return new[]{target,"All attributes"};
+            case "Cold or phys. to attacks":return new[]{"Cold to attacks","Physical to attacks"};
+            case "Crit chance":return crit;
+            case "Crit damage":return bonus;
+            case "Bow damage":return new[]{"Bow damage","Projectile damage"};
+            default:return new[]{target};
+        }
+    }
+
+    static decimal Number(string value){
+        return decimal.Parse(value.TrimEnd('%'),CultureInfo.InvariantCulture);
+    }
+    // Presence is useful for a new target. With two rolls compare like units
+    // and require both endpoints of a damage range to agree on direction.
+    static int? Change(string old,string next){
+        if(old==next)return 0;
+        if(old==null)return 1;
+        if(next==null)return -1;
+        var a=old.Split('–');var b=next.Split('–');
+        if(a.Length!=b.Length)return null;
+        int result=0;
+        for(int i=0;i<a.Length;i++){
+            int diff=Number(b[i]).CompareTo(Number(a[i]));
+            if(diff!=0 && result==-diff)return null;
+            if(diff!=0)result=diff;
+        }
+        return result;
+    }
+    static bool Resource(string key){
+        return key=="Elemental resist" || key=="30+ Spirit" || resources.Contains(key);
+    }
+    sealed class Edges {
+        public string Better,Worse,Unknown;
+        public void Compare(string name,int? sign){
+            if(!sign.HasValue)Unknown=name;
+            else if(sign>0 && Better==null)Better=name;
+            else if(sign<0 && (Worse==null || Resource(Worse)))Worse=name;
+        }
+        public bool Wins {get{return Better!=null && Worse==null && Unknown==null;}}
+        public bool Loses {get{return Worse!=null && Better==null && Unknown==null;}}
+    }
+
+    static bool BadDamage(Item item,Reference read){
+        return item.Properties.Any(p=>p.StartsWith("Physical Damage",StringComparison.OrdinalIgnoreCase) && read.Get("Physical damage/sec")==null ||
+            p.StartsWith("Elemental Damage",StringComparison.OrdinalIgnoreCase) && read.Get("Elemental damage/sec")==null);
+    }
+    static bool Arrow(Item item){
+        return item.Stats.Any(s=>Regex.IsMatch(s.Text,@"additional (arrow|projectile)",RegexOptions.IgnoreCase));
+    }
+    static Edges Compare(Item worn,Item next,Reference a,Reference b){
+        var edges=new Edges();
+        bool bow=a.Slot=="bows";
+        if(bow){
+            if(BadDamage(worn,a) || BadDamage(next,b))edges.Unknown="bow damage";
+            if(Arrow(worn) && !Arrow(next))edges.Compare("Extra arrow",-1);
+            // Local damage modifiers and attack speed already feed the totals.
+            foreach(string key in new[]{"Physical damage/sec","Elemental damage/sec","Projectile levels"}){
+                var x=a.Get(key);var y=b.Get(key);
+                if(key!="Projectile levels" && (x==null)!=(y==null))edges.Unknown=key;
+                else edges.Compare(key,Change(x,y));
+            }
+        }
+        for(int i=0;i<worn.Targets.Length;i++){
+            var t=worn.Targets[i];var other=next.Targets[i];
+            if(!t.Hit && !other.Hit)continue;
+            if(bow && (t.Name=="Physical scaling" || t.Name=="Added damage" || t.Name=="Attack speed"))continue;
+            var keys=Metrics(t.Name);
+            if(t.Hit && !keys.Any(k=>a.Get(k)!=null) || other.Hit && !keys.Any(k=>b.Get(k)!=null)){
+                edges.Unknown=t.Name;continue;
+            }
+            if(t.Hit!=other.Hit){
+                edges.Compare(t.Name,other.Hit?1:-1);continue;
+            }
+            foreach(var key in keys){
+                string x=a.Get(key),y=b.Get(key);
+                if((x==null)!=(y==null))edges.Unknown=t.Name;
+                else edges.Compare(key,Change(x,y));
+            }
+        }
+        return edges;
+    }
+
+    static string Cost(Reference a,Reference b,out bool missing){
+        missing=false;
+        var costs=new List<string>();
+        foreach(string key in resources){
+            string x=a.Get(key),y=b.Get(key);
+            if(x==null || Change(x,y)>=0)continue;
+            string name=key=="Dexterity"?"Dex":key=="Strength"?"Str":key=="Intelligence"?"Int":key;
+            if(y==null)missing=true;
+            string loss=y==null?x:(Number(x)-Number(y)).ToString("0.##",CultureInfo.InvariantCulture)+(x.EndsWith("%")?"%":"");
+            costs.Add(y==null?loss+" "+name+" on equipped":"−"+loss+" "+name);
+        }
+        return string.Join("  ·  ",costs);
+    }
+
+    // Only gear in other slots can support a transition. Saved gear is
+    // evidence for a pairing, never proof of a passive or a resistance cap.
+    static string Partner(Build build,Reference selected){
+        if(build.Hybrid){
+            var chest=build.Saved("body armours");
+            var helm=selected.Slot=="helmets"?selected:build.Saved("helmets");
+            if(chest==null || chest.Get("Evasion")==null || helm==null || helm.Get("Energy shield")==null)return null;
+            return selected.Slot=="helmets"?"Saved chest has "+chest.Get("Evasion")+" evasion":"Saved ES helmet + evasion chest";
+        }
+        foreach(var slot in new[]{"bows","quivers","amulets"}){
+            if(slot==selected.Slot)continue;
+            var gear=build.Saved(slot);
+            if(gear!=null && crit.Concat(bonus).Any(k=>gear.Get(k)!=null))
+                return "Crit on saved "+Reference.Label(slot);
+        }
+        return null;
+    }
+
+    public static GearPick Choose(Item worn,Item next,Reference a,Reference b,Build build){
+        if(build.Custom)return null;
+        if(a.Ambiguous || b.Ambiguous || worn.Stats.Concat(next.Stats).Any(s=>
+            Regex.IsMatch(s.Text,@"\band (fire|lightning|cold) resistances?",RegexOptions.IgnoreCase)))
+            return new GearPick("Check both items","Overlapping or combined rolls");
+        var active=Compare(worn,next,a,b);
+        if(active.Unknown!=null)return new GearPick("No clear pick","Compare "+active.Unknown+" on both items");
+        bool missing;
+        string cost=Cost(a,b,out missing);
+        var penalties=next.Stats.Where(s=>Targets.Penalty(s.Text)).ToArray();
+        bool penalty=penalties.Length>0;
+        bool staged=build.Hybrid && (a.Slot=="helmets" || a.Slot=="boots") ||
+                    build.Crit && (a.Slot=="quivers" || a.Slot=="amulets");
+        if(staged && (active.Wins || active.Loses)){
+            var early=Build.Defaults()[0];
+            var before=Compare(Examples.Regrade(worn,early),Examples.Regrade(next,early),a,b);
+            if(active.Wins && before.Loses || active.Loses && before.Wins){
+                string stage=build.Hybrid?"Hybrid":"Critical";
+                string partner=Partner(build,active.Wins?b:a);
+                string key=before.Wins?before.Better:before.Worse;
+                string value=(before.Wins?b:a).Get(key);
+                string interim=(before.Wins?"Candidate":"Equipped")+"  ·  "+key+(value==null?"":"  "+value);
+                bool swap=partner!=null?active.Wins:before.Wins;
+                if(swap && (penalty || cost!=""))
+                    return new GearPick("Check before swapping",penalty || cost.Length>48?"Check losses and requirements on both items":cost,false,interim);
+                if(partner!=null)return new GearPick((active.Wins?"Use candidate":"Keep equipped")+" for "+stage,
+                    partner+"  ·  Check "+(build.Hybrid?"Ghost Dance":"crit investment"),active.Wins,interim);
+                return new GearPick((before.Wins?"Use candidate":"Keep equipped")+" before "+stage,
+                    (active.Wins?"Save candidate":"Switch back")+" for "+(build.Hybrid?"Ghost Dance + evasion chest":"the crit swap"),false,interim);
+            }
+        }
+        if(active.Loses)return new GearPick("Keep equipped","Better for "+active.Worse);
+        if(active.Better==null)return new GearPick("No clear pick","No advantage on readable build stats");
+        if(active.Worse!=null && !Resource(active.Worse))
+            return new GearPick("Trade-off","Gain "+active.Better+"  ·  Give up "+active.Worse);
+        if(cost!=""){
+            if(cost.Length>48 || penalty)return new GearPick("Check before swapping","Check losses and requirements on both items");
+            return new GearPick(missing?"Keep equipped for now":"Use candidate if your gear allows",
+                cost);
+        }
+        if(penalty){
+            string detail=penalties.Length==1 && penalties[0].Text.Length<=46?penalties[0].Text:"Review penalties on the candidate";
+            if(a.Slot=="bows" && active.Better.EndsWith("damage/sec") &&
+                Regex.IsMatch(detail,@"^\d+% reduced projectile range$",RegexOptions.IgnoreCase)){
+                var x=a.Get("Accuracy");var y=b.Get("Accuracy");
+                if(x!=null && y==null)return new GearPick("Check range and accuracy",detail);
+                if(x!=null && Number(y)<Number(x))detail="−"+(Number(x)-Number(y))+" Accuracy  ·  "+detail;
+                return new GearPick("Candidate leads on bow damage",detail);
+            }
+            return new GearPick("Check before swapping",detail);
+        }
+        bool temporary=next.Matched<next.Targets.Length;
+        string reason="Better for "+active.Better;
+        if(temporary){
+            string goal=next.Targets.First(t=>!t.Hit).Name;
+            if(reason.Length+goal.Length<=32)reason+="  ·  Still need "+goal;
+        }
+        return new GearPick(temporary?"Use candidate for now":"Use candidate",reason,true);
+    }
+}

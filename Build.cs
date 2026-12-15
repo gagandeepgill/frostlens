@@ -13,8 +13,13 @@ class Build {
     public int Ring=1;
     string Key(string slot){return slot=="rings" && Ring==2?"rings2":slot;}
     public Build ForRing(int n){
-        var draft=new Build(Name){Crit=Crit,Mid=Mid,Hybrid=Hybrid,Ring=n};
-        foreach(var pair in references)draft.references.Add(pair.Key,pair.Value);
+        var draft=Snapshot();
+        draft.Ring=n;
+        return draft;
+    }
+    public Build Snapshot(){
+        var draft=(Build)MemberwiseClone();
+        draft.references=new Dictionary<string,Reference>(references);
         return draft;
     }
     public Reference Saved(string slot){
