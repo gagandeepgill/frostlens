@@ -9,11 +9,11 @@ enum GearVerdict { CheckFirst, Keep, Replace }
 // Compare the equipped card to its replacement. A target count alone can't
 // tell whether another point of speed is worth giving up 100 life.
 sealed class GearPick {
-    public readonly string Action,Reason,Before,Drawback;
+    public readonly string Action,Reason,Before,Drawback,Requirement;
     public readonly GearVerdict Verdict;
     public bool Upgrade {get{return Verdict==GearVerdict.Replace;}}
-    GearPick(string action,string reason,GearVerdict verdict=GearVerdict.CheckFirst,string before=null,string drawback=null){
-        Action=action;Reason=reason;Verdict=verdict;Before=before;Drawback=drawback;
+    GearPick(string action,string reason,GearVerdict verdict=GearVerdict.CheckFirst,string before=null,string drawback=null,string requirement=null){
+        Action=action;Reason=reason;Verdict=verdict;Before=before;Drawback=drawback;Requirement=requirement;
     }
 
     static readonly string[] crit={"Crit increase","Attack crit increase","Added crit chance"};
@@ -226,7 +226,22 @@ sealed class GearPick {
         if(a.Slot=="bows"){
             if(UnclearBow(worn,a) || UnclearBow(next,b))
                 return new GearPick("Keep equipped for now","Check range, accuracy and skill levels");
-            if(active.Wins && cost!="")return new GearPick("Keep equipped for now",cost.Length>48?"Check lost stats and requirements":cost);
+            if(active.Wins && cost!=""){
+                // Only a clear weapon AND skill upgrade can justify a conditional
+                // swap. Neither tooltip proves that the character can spare Dex.
+                var lost=resources.Where(key=>a.Get(key)!=null && Change(a.Get(key),b.Get(key))<0).ToArray();
+                decimal gain=BowDps(b)-BowDps(a);
+                if(lost.Length==1 && lost[0]=="Dexterity" && gain>=BowDps(a)*.10m &&
+                    Roll(b,"Projectile levels")>Roll(a,"Projectile levels")){
+                    var check=BowCost(next,worn,b,a,true);
+                    if(check!=null && !check.Upgrade)return check;
+                    decimal dex=Roll(a,"Dexterity")-Roll(b,"Dexterity");
+                    return new GearPick("Use candidate if requirements allow","+"+gain+" bow DPS",GearVerdict.Replace,
+                        drawback:check==null?null:check.Drawback,
+                        requirement:"Only if gear and skills still work with "+dex+" less Dex");
+                }
+                return new GearPick("Keep equipped for now",cost.Length>48?"Check lost stats and requirements":cost);
+            }
             if(active.Wins || active.Loses){
                 var choice=active.Wins?BowCost(next,worn,b,a,true):BowCost(worn,next,a,b,false);
                 if(choice!=null)return choice;

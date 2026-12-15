@@ -24,11 +24,15 @@ Use the usual in-game price check click while holding both keys. FrostLens passe
 
 Hover an identified item and hold **Shift** still while PoE 2 displays both tooltips. FrostLens shows the selected build’s checklist and up to six shared numbers beside the tooltips. Release Shift to dismiss the comparison. Press again over the next item. No import or clipboard is needed.
 
+The banner sits centered below the lower of the two tooltips. If space is tight, the table shrinks before the verdict moves above or beside the pair. The pointer can also block placement.
+
 Read the colored banner above the Shift comparison first. **Left** and **right** follow the tooltips on screen.
 
 - **REPLACE** (green, double chevron) points to the candidate. At least one build priority improves. For bows, read the range and accuracy costs below the choice. Check **Still need** for missing targets.
 - **KEEP** (red, shield) points to the equipped item. It wins on the readable build priorities.
 - **CHECK FIRST** (amber, warning triangle) calls out losses, ties, an uncertain reading or a build transition. For example, two pairs of boots can both match 3/3 targets, but the faster pair might cost you 12 points of fire resistance and 3 Dexterity. Check your totals and requirements before swapping.
+
+A green bow recommendation can include a gold Dexterity warning. This requires both a gain of at least 10% in displayed bow DPS and higher projectile skill levels. Dexterity must be the only lost attribute or resistance, with no Spirit loss. Check the amount in the warning against your spare Dexterity. If the swap disables a skill or item, keep your old bow until you can make up the difference. FrostLens cannot see your full character requirements.
 
 For bows, read the side first. **Equip the right bow** means the right tooltip is the recommendation. The gain and costs describe that bow compared with the other one. **Keep the left bow for now** in amber means stay with your current bow until the trade or missing information is clear. If FrostLens cannot identify the equipped side, it gives no direction.
 
@@ -44,7 +48,9 @@ A trade-off means you gain one priority and lose another. More targets can still
 
 If **CHECK FIRST** asks for Alt, hold **Alt** over the named item you are wearing. Make sure Alt and tracking are enabled. Release Alt, then hold **Shift** over the spare item. Check that **Worn · Alt match** points to the item you still have on. Recheck with Alt after swapping gear.
 
-An English “Equipped” or “Currently equipped” label takes priority. If both labels are absent, FrostLens can use the last confirmed Alt inspection for that slot on this preset. The item name, base and all stored comparison numbers must match one side exactly, with at least two numbers. Rings, matching names on both sides, changed icons and incomplete matches stay undirected. Items saved manually, imported or tracked only through Shift cannot establish a side this way. An Alt match never overwrites your references.
+An English “Equipped” or “Currently equipped” label takes priority. If both labels are absent, FrostLens can use the last confirmed Alt inspection for that slot on this preset. The item name, base and all stored comparison numbers must match one side exactly, with at least two numbers. Rings, matching names on both sides, changed icons and incomplete matches cannot establish a side automatically. Items saved manually, imported or tracked only through Shift cannot establish a side this way. An Alt match never overwrites your references.
+
+If your backpack comparisons always show the worn item on the left and the game omits its label, right-click the snowflake and select **My equipped item is on the left in backpack comparisons**. This optional setting lasts until you exit. Look for **Worn · Manual** or **Manual left**. Turn it off if the layout changes. It uses the pointer’s approximate backpack region, skips rings and custom builds, and never saves an item. A readable caption or exact Alt match takes priority.
 
 The columns follow the tooltips on screen. Once the equipped side is known, the other column shows the change. For example, 20% to 30% shows +10%, a gain of ten percentage points. Ranges keep both endpoints. Otherwise compare **Left only** and **Right only**. When space is tight, the verdict and reason take priority over the checklist and shared rows. If even the banner cannot fit outside the tooltips and cursor, it stays hidden. The panel skips unknown values, mixed slots, ambiguous pairs and layouts with no space.
 
@@ -187,6 +193,12 @@ Check.AdvancedChecks initially failed on tier labels and roll ranges. Windows OC
 ## Detailed comparison checks, December 14, 2026
 
 Check.MotionChecks failed on the first Shift then Alt hold before support was added. The generated tests cover both key orders, cancellation before and during recognition, opt-outs and clicks with tracking off. Check.AdvancedChecks compares +63 (60–69) and +105 (100–109) life on two generated tooltips and expects +42. These checks don’t exercise native price checking or physical keyboard timing.
+
+## Bow and placement check, December 14, 2026
+
+With two unlabelled bows, the equipped bow supplied Dexterity. The spare gained physical DPS and projectile levels but gave CHECK FIRST because of that loss. The opposite comparison gave KEEP. The regression is covered in Check.BowVerdicts. Check.CompareChecks covers a lower tooltip on either side, a bright background and a blocked cursor.
+
+In the temporary 2560 × 1369 live test with the left layout confirmed, Shift showed three green right-bow recommendations with a Dexterity warning and one red left-bow recommendation after the swap. The panel started 7 px below the detected lower edge and was within half a pixel of center. This verifies the user-confirmed layout. Automatic side recognition and other layouts still need live checks in [#8](https://github.com/gagandeepgill/frostlens/issues/8).
 
 ## Shift checks, December 14, 2026
 

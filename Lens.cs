@@ -13,7 +13,7 @@ using System.Runtime.InteropServices;
 class Lens : ApplicationContext {
     readonly Marks marks=new Marks();
     Item latest;
-    bool inline=true,details;
+    bool inline=true,details,confirmLeft;
     bool altEnabled=true,shiftEnabled=true,trackEquipped=true,inventoryKey=true,armed;
     Hold current;
     long captureAt;
@@ -128,6 +128,11 @@ class Lens : ApplicationContext {
         var shift=new ToolStripMenuItem("Compare visible items on Shift"){Checked=true,CheckOnClick=true};
         shift.Click+=(s,e)=>{shiftEnabled=shift.Checked;Reset();};
         menu.Items.Add(shift);
+        var left=new ToolStripMenuItem("My equipped item is on the left in backpack comparisons"){
+            CheckOnClick=true,Checked=confirmLeft,
+            ToolTipText="For this session only. Use when the game omits Equipped. Manual comparisons never save gear."};
+        left.Click+=(s,e)=>{confirmLeft=left.Checked;Reset();};
+        menu.Items.Add(left);
         shift.ToolTipText="Hold Shift + Alt for detailed comparisons with both checks enabled. Clicking clears the details.";
         var scan=new ToolStripMenuItem("Check inventory on I"){Checked=true,CheckOnClick=true};
         scan.Click+=(s,e)=>{inventoryKey=scan.Checked;Reset();};
@@ -372,7 +377,8 @@ class Lens : ApplicationContext {
                 }
                 if(shift){
                     var canInspect=altEnabled && trackEquipped;
-                    var comparison=await Task.Run(()=>Comparison.Read(b,pos,model,build,canInspect,detailed));
+                    bool manual=confirmLeft && crop.Right==game.Right;
+                    var comparison=await Task.Run(()=>Comparison.Read(b,pos,model,build,canInspect,detailed,manual));
                     if(!Valid(revision,requested) || active!=profiles.Selected)return;
                     // A Shift crop without inventory must not reuse an observation from a prior gesture.
                     if(trackEquipped)active.Inventory=build.Inventory;

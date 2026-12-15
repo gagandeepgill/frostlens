@@ -89,6 +89,7 @@ sealed class Comparison {
     readonly Reference left,right;
     readonly int equipped; // -1 left, +1 right, 0 unknown
     readonly bool altMatch;
+    public readonly bool LeftConfirmed;
     public readonly string[] Keys;
     public readonly Rectangle Cards;
 
@@ -97,16 +98,16 @@ sealed class Comparison {
     bool tracked;
     // Called on the UI thread only after the originating hold is still valid.
     public bool TrackEquipped(Build build){
-        tracked=!altMatch && equipped!=0 && build.Track(equipped<0?left:right);
+        tracked=!LeftConfirmed && !altMatch && equipped!=0 && build.Track(equipped<0?left:right);
         return tracked;
     }
-    Comparison(Reference a,Reference b,int side,string[] keys,Rectangle cards,ShiftChecklist checklist,bool fromAlt,bool altEnabled){
-        altMatch=fromAlt;
+    Comparison(Reference a,Reference b,int side,string[] keys,Rectangle cards,ShiftChecklist checklist,bool fromAlt,bool altEnabled,bool leftConfirmed){
+        altMatch=fromAlt;LeftConfirmed=leftConfirmed;
         left=a;right=b;equipped=side;Keys=keys;Cards=cards;Checklist=checklist;
         if(checklist.Pick!=null || (side==0 && checklist.Total>0))
             Verdict=new VerdictBanner(checklist.Pick,side,a.Slot,altEnabled);
     }
-    public static Comparison Match(Item a,Item b,bool wornLeft,bool wornRight,Build build,Rectangle cards,bool allowAlt=true,bool detailed=false){
+    public static Comparison Match(Item a,Item b,bool wornLeft,bool wornRight,Build build,Rectangle cards,bool allowAlt=true,bool detailed=false,bool confirmLeft=false){
         if(a==null || b==null || a.Slot!=b.Slot || wornLeft&&wornRight)return null;
         var l=Reference.Read(a,forChecklist:true);
         var r=Reference.Read(b,forChecklist:true);
@@ -118,10 +119,13 @@ sealed class Comparison {
             var saved=build.Saved(a.Slot);
             if(saved!=null)side=saved.MatchesAlt(l)?-1:saved.MatchesAlt(r)?1:0;
         }
+        bool fromAlt=side!=0 && !wornLeft && !wornRight;
+        bool manual=side==0 && confirmLeft && !build.Custom && a.Slot!="rings";
+        if(manual)side=-1;
         var keys=l.Shared(r,build).ToArray();
         var checklist=new ShiftChecklist(a,b,l,r,side,build,detailed);
         if(keys.Length==0 && checklist.Total==0)return null;
-        return new Comparison(l,r,side,keys,cards,checklist,side!=0 && !wornLeft && !wornRight,allowAlt && !build.Custom);
+        return new Comparison(l,r,side,keys,cards,checklist,fromAlt,allowAlt && !build.Custom,manual);
     }
 
     static bool Equipped(Fragment line){
@@ -140,7 +144,7 @@ sealed class Comparison {
         using(var roi=frame.Clone(rect,PixelFormat.Format32bppArgb))
             return await Reader.Scan(roi).ConfigureAwait(false);
     }
-    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true,bool detailed=false){
+    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true,bool detailed=false,bool confirmLeft=false){
         int h=frame.Height;
         var a=Detect.Find(frame,mouse,h);
         if(a.IsEmpty)return null;
@@ -167,11 +171,18 @@ sealed class Comparison {
         var cards=Rectangle.Union(a,b);
         int bottom=Math.Max(detectedBottom,Math.Max(LastRow(l,a,h),LastRow(r,b,h)));
         cards.Height=Math.Min(cards.Bottom,bottom)-cards.Top;
-        return Match(l,r,Caption(first,l),Caption(second,r),build,cards,noMarker && altEnabled,detailed);
+        // Session-only layout choice. Never apply it over an equipped slot,
+        // outside the backpack or when a caption is partially readable.
+        bool manual=confirmLeft && noMarker && Backpack(frame.Size,mouse);
+        return Match(l,r,Caption(first,l),Caption(second,r),build,cards,noMarker && altEnabled,detailed,manual);
+    }
+    public static bool Backpack(Size frame,Point mouse){
+        int h=frame.Height;
+        return mouse.Y>h*.52 && mouse.Y<h*.82 && mouse.X>frame.Width-h*.61 && mouse.X<frame.Width;
     }
     static int LastRow(Item item,Rectangle crop,int height){
         if(item==null || item.Stats.Count==0)return 0;
-        return crop.Top+item.Stats.Max(s=>s.Box.Bottom)+height/42;
+        return crop.Top+item.Stats.Max(s=>s.Box.Bottom)+Math.Max(height/42,Math.Min(32,height/33));
     }
 
     // Cursor position and icon shape never determine the direction.
@@ -256,7 +267,7 @@ sealed class Comparison {
             int banner=offset+(goals?65:42);
             using(var bg=new LinearGradientBrush(new RectangleF(0,0,500,banner+1),Color.FromArgb(62,47,32),Color.FromArgb(18,15,15),90f))
                 g.FillRectangle(bg,1,1,498,banner);
-            if(Verdict!=null)Verdict.Draw(g,fmt,onlyVerdict && altMatch);
+            if(Verdict!=null)Verdict.Draw(g,fmt,onlyVerdict && altMatch,onlyVerdict && LeftConfirmed);
             g.DrawRectangle(border,1,1,498,h-2);
             g.DrawRectangle(inset,4,4,492,h-8);
             if(onlyVerdict)return layer;
@@ -269,7 +280,7 @@ sealed class Comparison {
                 if(g.MeasureString(text,f,1000,fmt).Width>w)f=small;
                 using(var ink=new SolidBrush(c))g.DrawString(text,f,ink,new RectangleF(x-w/2,y-14,w,28),fmt);
             };
-            string worn=altMatch?"Worn · Alt match":tracked?"Equipped · tracked":"Equipped";
+            string worn=LeftConfirmed?"Worn · Manual":altMatch?"Worn · Alt match":tracked?"Equipped · tracked":"Equipped";
             label(equipped<0?worn:equipped>0?"Candidate":"Left item",title,Ivory,89,23+offset,152);
             label(goals?Checklist.Profile:Reference.Label(left.Slot).ToUpperInvariant(),title,Ivory,250,23+offset,195);
             label(equipped>0?worn:equipped<0?"Candidate":"Right item",title,Ivory,411,23+offset,152);
@@ -322,9 +333,9 @@ sealed class Comparison {
 // winner from target counts, column position or localized recommendation text.
 sealed class VerdictBanner {
     public readonly GearVerdict Kind;
-    public readonly string Title,Detail,Condition;
+    public readonly string Title,Detail,Condition,Requirement;
     readonly bool bow;
-    public int Height {get{return Condition==null?76:98;}}
+    public int Height {get{return 76+(Condition==null?0:22)+(Requirement==null?0:24);}}
     public VerdictBanner(GearPick pick,int equipped,string slot,bool altEnabled){
         Kind=pick==null?GearVerdict.CheckFirst:pick.Verdict;
         bow=slot=="bows" && pick!=null && equipped!=0;
@@ -336,6 +347,7 @@ sealed class VerdictBanner {
             if(wait)Detail+=" for now";
             if(!wait || pick.Drawback!=null)Detail+="  ·  "+pick.Reason;
             Condition=pick.Drawback ?? (wait?pick.Reason:null);
+            Requirement=pick.Requirement;
         }else if(Kind==GearVerdict.CheckFirst){
             Title="CHECK FIRST";
             Detail=pick!=null?pick.Reason:slot=="rings"?"Cannot tell which ring is equipped":
@@ -349,7 +361,7 @@ sealed class VerdictBanner {
         }
     }
 
-    public void Draw(Graphics g,StringFormat fmt,bool compactAlt){
+    public void Draw(Graphics g,StringFormat fmt,bool compactAlt,bool compactManual=false){
         bool keep=Kind==GearVerdict.Keep,swap=Kind==GearVerdict.Replace;
         var bright=keep?Color.FromArgb(255,159,141):swap?Color.FromArgb(141,255,190):Color.FromArgb(255,211,111);
         var top=keep?Color.FromArgb(137,36,39):swap?Color.FromArgb(15,106,69):Color.FromArgb(139,81,10);
@@ -377,8 +389,12 @@ sealed class VerdictBanner {
                 using(var fit=new Font("Cambria",size,GraphicsUnit.Pixel))
                     g.DrawString(text,fit,white,new RectangleF(12,cy-13,476,26),fmt);
             };
+            if(Requirement!=null){
+                using(var band=new SolidBrush(Color.FromArgb(74,45,10)))g.FillRectangle(band,4,67,492,24);
+                line(Requirement,81);
+            }
             if(Condition!=null)line(Condition,bow?Height-19:57);
-            line(compactAlt?"Alt match  ·  "+Detail:Detail,bow?57:Height-19);
+            line(compactManual?"Manual left  ·  "+Detail:compactAlt?"Alt match  ·  "+Detail:Detail,bow?57:Height-19);
         }
     }
     static void Symbol(Graphics g,Color color,float x,float y,bool keep,bool swap){

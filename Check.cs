@@ -139,6 +139,12 @@ class Check {
             "+105 to maximum Life","+38% to Fire Resistance","+24 to Dexterity"});
         build.Remember(Reference.Read(worn));
         neutral(worn,faster,"a manual reference cannot establish the equipped side");
+        using(var scene=Pair(false)){
+            var manual=Comparison.Read(scene,new Point(1550,636),model,build,true,false,true).Result;
+            Expect(manual.LeftConfirmed && manual.Delta("Life")=="+42" && !manual.TrackEquipped(build),"opted in backpack layout");
+            var unknown=Comparison.Read(scene,new Point(1430,500),model,build,true,false,true).Result;
+            Expect(unknown!=null && !unknown.LeftConfirmed && unknown.Checklist.Pick==null,"outside backpack stays neutral");
+        }
         Expect(build.Inspect("boots",worn),"confirm the worn boots with Alt");
         var saved=build.Saved("boots");
         using(var frame=Pair(false)){
@@ -148,6 +154,8 @@ class Check {
             Expect(!result.TrackEquipped(build) && build.SeenOnAlt("boots") && build.Saved("boots")==saved,
                 "an inferred side never writes back or replaces Alt confirmation");
         }
+        var confirmed=Comparison.Match(faster,worn,false,false,build,Rectangle.Empty,true,false,true);
+        Expect(!confirmed.LeftConfirmed && confirmed.Delta("Life")=="+42","Alt match overrides layout");
         var disabled=Comparison.Match(worn,faster,false,false,build,Rectangle.Empty,false);
         Expect(disabled.Checklist.Pick==null && !disabled.Verdict.Detail.Contains("Alt"),
             "disabled tracking gives no Alt prompt or inferred side");
@@ -202,6 +210,9 @@ class Check {
         Expect(build.Inspect("rings",ring),"confirm a ring on Alt");
         neutral(ring,read(new[]{"Silver Band","Iron Ring","+79 to maximum Life","+30% to Cold Resistance"}),
             "one known ring does not establish the comparison position");
+        var notManual=Comparison.Match(ring,read(new[]{"Silver Band","Iron Ring","+79 to maximum Life","+30% to Cold Resistance"}),
+            false,false,build,Rectangle.Empty,true,false,true);
+        Expect(!notManual.LeftConfirmed && notManual.Checklist.Pick==null,"never infer ring position from manual left");
         build.Inventory.Pending.UnionWith(new[]{"rings","rings2","belts"});
         build.FilterChanges();
         Expect(build.Inventory.Pending.SetEquals(new[]{"rings"}),"ring changes respect each position's own reference");
@@ -222,7 +233,7 @@ class Check {
                 var tint=warning.GetPixel(36,20);
                 Expect(tint.R>=95 && tint.R>tint.G && tint.G>tint.B*2,"visible amber banner when losing resistance and Dexterity");
             }
-            Expect(box.Top>=590 && box.Top<=625 && Math.Abs(box.Left+box.Right-2*960)<=5,
+            Expect(box.Top>=621 && box.Top<=628 && Math.Abs(box.Left+box.Right-2*960)<=5,
                 "Shift hugs the last modifier, not OCR padding "+box);
             using(var g=Graphics.FromImage(frame))g.FillRectangle(Brushes.Gold,box.Left,box.Top+10,box.Width,20);
             Expect(pair.Place(frame,pointer)==box,"textured inventory below stays centered");
@@ -242,8 +253,23 @@ class Check {
         }
         if(output!=null)return;
         using(var misplaced=Boots(true,20,false,false,441)){
-            var bad=Comparison.Read(misplaced,pointer,model,build).Result;
+            var bad=Comparison.Read(misplaced,pointer,model,build,true,false,true).Result;
             Expect(bad!=null && !bad.TrackEquipped(build) && bad.Checklist.Pick==null,"ignore an equipped word in the tooltip body");
+        }
+        foreach(bool lowerLeft in new[]{true,false}){
+            using(var uneven=Pair()){
+                int x=lowerLeft?400:960;
+                using(var strip=uneven.Clone(new Rectangle(x,252,560,380),PixelFormat.Format32bppArgb))
+                using(var g=Graphics.FromImage(uneven)){
+                    g.FillRectangle(Brushes.Black,x,252,560,380);
+                    g.DrawImageUnscaled(strip,x,340);
+                }
+                var result=Comparison.Read(uneven,pointer,model,build).Result;
+                Expect(result!=null,"read offset tooltips on both sides");
+                var anchored=result.Place(uneven,pointer);
+                Expect(anchored.Top>=709 && anchored.Top<=716 && Math.Abs(anchored.Left+anchored.Right-1920)<=5,
+                    "center under the lower tooltip "+lowerLeft+" "+anchored);
+            }
         }
         using(var separated=Pair(true,235))
             Expect(Comparison.Read(separated,pointer,model,build).Result==null,"unrelated distant tooltips");
@@ -512,6 +538,41 @@ class Check {
         var levels=bow(200,131,new[]{"+3 to Level of all Projectile Skills",range});
         var area=new Rectangle(120,100,1440,490);
         Func<Item,Item,Comparison> pair=(x,y)=>Comparison.Match(x,y,true,false,early,area);
+        const string level="+3 to Level of all Projectile Skills";
+        var dexBow=bow(290,165,new[]{"+24 to Dexterity"});
+        var big=bow(335,131,new[]{level,range,"Bow Attacks fire an additional Arrow"});
+        var guarded=pair(dexBow,big);
+        Expect(guarded.Verdict.Title=="REPLACE" && guarded.Verdict.Detail.Contains("right bow") &&
+            pair(big,dexBow).Verdict.Title=="KEEP","bow DPS and levels upgrade with a Dexterity cost");
+        Expect(guarded.Verdict.Requirement.Contains("24 less Dex") && guarded.Verdict.Condition.Contains("50%")
+            && guarded.Verdict.Condition.Contains("−34 Accuracy"),"state every cost alongside the weapon gain");
+        var moreDex=bow(335,165,new[]{level,"+15 to Dexterity"});
+        var noRange=pair(dexBow,moreDex);
+        Expect(noRange.Verdict.Requirement.Contains("9 less Dex") && noRange.Verdict.Condition==null,
+            "warn about the difference rather than the whole Dexterity roll");
+        foreach(var other in new[]{bow(318,131,new[]{level,range}),bow(335,100,new[]{level,range}),
+            bow(335,131,new[]{level,"60% reduced Projectile Range"}),bow(335,131,new[]{level,"30% reduced Attack Speed"})})
+            Expect(pair(dexBow,other).Verdict.Kind!=GearVerdict.Replace,"Dexterity warning cannot override another drawback");
+        foreach(var extra in new[]{"+20% to Fire Resistance","+10 to Intelligence","+20 to Strength","+30 to Spirit"})
+            Expect(pair(bow(290,165,new[]{"+24 to Dexterity",extra}),big).Verdict.Kind!=GearVerdict.Replace,
+                "second resource cost blocks conditional upgrade "+extra);
+        foreach(bool details in new[]{false,true}){
+            var manual=Comparison.Match(dexBow,big,false,false,early,area,true,details,true);
+            Expect(manual.LeftConfirmed && manual.Verdict.Kind==GearVerdict.Replace && !manual.TrackEquipped(early)
+                && early.Saved("bows")==null,"session layout never saves a bow");
+            var explicitRight=Comparison.Match(dexBow,big,false,true,early,area,true,details,true);
+            Expect(!explicitRight.LeftConfirmed && explicitRight.Verdict.Kind==GearVerdict.Keep
+                && explicitRight.Verdict.Detail.Contains("right bow"),"caption overrides manual left");
+            using(var scene=new Bitmap(1920,1080)){
+                var box=manual.Place(scene,Point.Empty);
+                Expect(box.Top==596 && box.Right+box.Left==area.Right+area.Left,"lower edge and midpoint");
+                using(var layer=manual.Render(box.Size)){
+                    var stripe=layer.GetPixel(15,(int)(box.Width*76/500.0));
+                    Expect(stripe.R>stripe.G && stripe.G>stripe.B,"visible amber requirement");
+                    if(output!=null)layer.Save(output+(details?"-detail":"-dex")+".png",ImageFormat.Png);
+                }
+            }
+        }
         var upgrade=pair(weak,strong);
         var keep=pair(strong,weak);
         var skill=pair(weak,levels);
