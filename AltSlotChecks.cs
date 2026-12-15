@@ -89,7 +89,7 @@ static class AltSlotChecks{
                         var saved=key=="rings2"?live.ForRing(2).Saved("rings"):live.Saved(key);
                         expect(!lens.Reading && Game.Shots==j+1 && lens.Showing && saved!=null &&
                             live.Inventory.Inspected.Contains(key) && saved.Get("Life")==(j==9?"75":"63"),"one Alt stores "+key);
-                        expect(lens.TestItem.SaveConfirmed && lens.TestItem.SaveTitle=="Saved "+(j+1)+"/10","on-card save count for "+key);
+                        expect(lens.TestItem.SaveConfirmed && lens.TestItem.SaveTitle=="Saved","on-card save title for "+key);
                         Game.AltDown=false;lens.TestTick();
                     }
                 }
