@@ -96,6 +96,9 @@ jobs:
       - name: Check.exe gear-lab
         run: ./bin/Check.exe gear-lab 2>&1 | tee gear-lab.out
 
+      - name: Check.exe trace
+        run: ./bin/Check.exe trace 2>&1 | tee trace.out
+
       - name: tests/new_candidate.py
         if: ${{ !cancelled() && steps.checks.outcome == 'success' }}
         run: python -B tests/new_candidate.py 2>&1 | tee new-candidate.out
@@ -112,7 +115,7 @@ jobs:
             echo
             echo "| Step | Last line |"
             echo "| --- | --- |"
-            for name in gear-lab new-candidate session-input; do
+            for name in gear-lab trace new-candidate session-input; do
               if [[ -s "$name.out" ]]; then line=$(tail -n 1 "$name.out" | tr -d '\r|' | cut -c1-160); else line="DID NOT RUN"; fi
               echo "| $name | $line |"
             done

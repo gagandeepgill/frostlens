@@ -19,6 +19,7 @@ partial class Check {
         "background [folder]        focused and background checks",
         "gear-store                 saved-gear checks",
         "gear-lab [integration]     PoB helper checks",
+        "trace                      --check-hover trace checks",
         "shift-preview <frame>      Shift comparison on a saved frame",
         "shift-checklist <frame>    Shift checklist on a saved frame",
         "shift-pick <folder>        picks on saved frames",
@@ -40,6 +41,11 @@ partial class Check {
             SplitRollChecks.Run(new Model(),Expect);
             WornRetryChecks.Run(new Model(),Expect);
             Console.WriteLine(checks+" gear storage checks passed");
+            return;
+        }
+        if(args.Length>0 && args[0]=="trace"){
+            TraceChecks.Run(Expect);
+            Console.WriteLine(checks+" trace checks passed");
             return;
         }
         if(args.Length>0 && args[0]=="gear-lab"){
@@ -393,6 +399,7 @@ partial class Check {
         AltSlotChecks.Run(Expect);
         AdvancedChecks(m);
         MotionChecks();
+        TraceChecks.Run(Expect);
         Console.WriteLine(checks+" checks passed");
     }
 }
