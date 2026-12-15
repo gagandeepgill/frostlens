@@ -35,6 +35,7 @@ Use one local screen read per deliberate keypress. Reprocess the same pixels for
 | Advice | `Targets.cs`, `Guide.cs`, `GearScore.cs`, `GearPick.cs`, `Requirements.cs`, `Compare.cs`. Fit weights start at 3, 2, then 1. Fit measures visible priority coverage. A stronger fit can still lower DPS. |
 | Rendering | `Marks.cs`, `StatGuide.cs`, `Legend.cs`, `Corners.cs`, `Panel.cs`, `Picker.cs`. The [concepts](../concepts/README.md) are historical mockups. |
 | Import and simulation | `Equipment.cs`, `GearLab.cs`, `pob_swap.py`, `pob_range.lua`. Keep the pinned engines and their license notices intact. |
+| Checks | `Check.cs` holds the `Check.exe` modes, their run order and `Expect`. Checks live in one file per area: `CompareChecks.cs` (Shift and Alt comparison), `VerdictChecks.cs` (verdicts and picks), `TrackingChecks.cs`, `HoldChecks.cs` (timer and motion), `OverlayChecks.cs`, `GuideChecks.cs`, `GreatbowChecks.cs`, plus the focused `*Checks.cs` files. Synthetic tooltip frames are in `CheckFixtures.cs`. Add a new check file to the test list in `build.sh`. |
 | Pricing | `Market.cs` has a dated, narrowly matched Greatbow asking-price estimate with a 24-hour cutoff and trade links. No universal live appraisal exists. |
 
 ## Gear state and integrations
