@@ -99,6 +99,7 @@ partial class Lens : ApplicationContext {
         Game.Mock=test;
     }
     public InventorySummary TestSummary {get;private set;}
+    public Comparison TestComparison;
     public void TestInventoryKey(bool value){inventoryKey=value;Reset();}
     public Build TestBuild {get{return profiles.Selected;}}
     public bool Reading {get{return busy;}}
@@ -524,7 +525,7 @@ partial class Lens : ApplicationContext {
                     if(box.IsEmpty){Say("No space for comparison");return;}
                     if(detailed)expires=SwapDeadline(expires,time.ElapsedMilliseconds,comparison.Checklist);
 #if TEST
-                    if(Game.Mock){Showing=true;return;}
+                    if(Game.Mock){Showing=true;TestComparison=comparison;return;}
 #endif
                     box.Offset(crop.Location);
                     if(detailed && comparison.Checklist.SwapRequest!=null && active.PobRevision!=null)
