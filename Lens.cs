@@ -342,7 +342,7 @@ partial class Lens : ApplicationContext {
             if(profiles.GearError)detail="File unavailable. Temporary only.";
             else{
                 item.SaveConfirmed=!saved.Partial;
-                title=saved.Partial?"Partial":"Saved "+build.CompleteCount+"/10";
+                title=saved.Partial?"Partial":"Saved";
                 detail=saved.Partial?saved.RecheckReason(item):
                     slot=="rings" || slot=="rings2"?label+" saved for this build.":
                     item.ReadyToCompare?"Hold Shift over the spare to compare.":"Saved for this build.";
@@ -352,7 +352,9 @@ partial class Lens : ApplicationContext {
             item.SaveTitle=title;item.SaveDetail=detail;
             if(profiles.GearError){item.Focus="Temporary only";item.Why="Windows could not save gear.";}
         }
-        lastAlt.Text="Last Alt   /   "+label+"   /   "+title+"   /   "+detail;
+        // Says only what happened to this item; the totals line above names pending slots.
+        string outcome=title=="Saved"?"saved":title=="Partial"?"partly saved":"not saved";
+        lastAlt.Text="Last Alt: "+label+" "+outcome+"   /   "+detail;
         lastAlt.Visible=true;
         TraceHover("Alt "+slot+" "+title+" "+detail);
     }

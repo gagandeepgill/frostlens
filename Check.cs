@@ -19,6 +19,7 @@ partial class Check {
         "background [folder]        focused and background checks",
         "gear-store                 saved-gear checks",
         "gear-lab [integration]     PoB helper checks",
+        "slots                      which worn slot the pointer is on (no OCR)",
         "trace                      --check-hover trace checks",
         "shift-preview <frame>      Shift comparison on a saved frame",
         "shift-checklist <frame>    Shift checklist on a saved frame",
@@ -41,6 +42,11 @@ partial class Check {
             SplitRollChecks.Run(new Model(),Expect);
             WornRetryChecks.Run(new Model(),Expect);
             Console.WriteLine(checks+" gear storage checks passed");
+            return;
+        }
+        if(args.Length>0 && args[0]=="slots"){
+            SlotHoverChecks.Run(Expect);
+            Console.WriteLine(checks+" slot hover checks passed");
             return;
         }
         if(args.Length>0 && args[0]=="trace"){
@@ -117,6 +123,8 @@ partial class Check {
         Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
         var m=new Model();
         var def=Build.Defaults();
+        SlotHoverChecks.Run(Expect);
+        SlotHoverChecks.Covered(Expect);
         UtilityChecks(m);
         BowIdentityChecks(m);
         PartialEquippedChecks(m);

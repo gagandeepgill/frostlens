@@ -25,18 +25,19 @@ static class WornBounds {
             !screen.Contains(card) || !screen.Contains(slot))return false;
         int middle=card.Left+card.Width/2;
         if(slot.Left<middle+h/7 && slot.Right>middle-h/7)return false;
-        var top=Rectangle.Empty;
+        // A card pushed against the top of the window can show a wider frame
+        // line above its title rule. Try each candidate row, but still pair
+        // the first lower rule with it and require both ends to agree.
         for(int y=card.Top;y<=card.Top+h/90;y++){
-            top=Rule(frame,card,y);
-            if(!top.IsEmpty)break;
-        }
-        if(top.IsEmpty)return false;
-        for(int y=top.Top+h/25;y<=top.Top+h/16;y++){
-            var bottom=Rule(frame,card,y);
-            if(bottom.IsEmpty)continue;
-            if(Math.Abs(top.Left-bottom.Left)>h/400 || Math.Abs(top.Right-bottom.Right)>h/400)return false;
-            return Math.Min(top.Left,bottom.Left)>=slot.Right+pad ||
-                Math.Max(top.Right,bottom.Right)<=slot.Left-pad;
+            var top=Rule(frame,card,y);
+            if(top.IsEmpty)continue;
+            for(int z=top.Top+h/25;z<=top.Top+h/16;z++){
+                var bottom=Rule(frame,card,z);
+                if(bottom.IsEmpty)continue;
+                if(Math.Abs(top.Left-bottom.Left)>h/400 || Math.Abs(top.Right-bottom.Right)>h/400)break;
+                return Math.Min(top.Left,bottom.Left)>=slot.Right+pad ||
+                    Math.Max(top.Right,bottom.Right)<=slot.Left-pad;
+            }
         }
         return false;
     }
