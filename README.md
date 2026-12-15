@@ -2,6 +2,8 @@
 
 FrostLens is an independent project. Grinding Gear Games has no affiliation with it and does not endorse it.
 
+For development, start with the [project handoff](CLAUDE.md). It covers the current build, design decisions, test evidence and open work.
+
 ## Inspect with Alt
 
 Hover an identified item and **hold Alt**. Start in one inventory square until the tooltip appears. You can then move inside the recognized item. PoE 2 handles its normal inspection key. FrostLens waits at least 125 ms after detecting Alt, then reads one local screen area. It highlights readable stats in place and compares them with the reference saved for your build. **Release Alt** to clear the overlay. Press it again for the next item.
