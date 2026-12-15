@@ -1,0 +1,48 @@
+-- Scoped to the local ExileLens worker. The pinned PoB parser otherwise
+-- reads "Projectile" as ProjectileCount and leaves "Range" unparsed.
+local parse = modLib.parseMod
+function modLib.parseMod(line, ...)
+    if line:lower() == "50% reduced projectile range" then
+        return { modLib.createMod("ProjectileRange", "INC", -50) }
+    end
+    return parse(line, ...)
+end
+
+-- Track the active skill, not a second parse of the item in isolation.
+-- Reach is a multiplier. It is neither attack speed nor a DPS penalty.
+local function reading(env)
+    local player = env.player
+    local item = player.itemList["Weapon 1"]
+    local skill = player.mainSkill
+    if not item or not skill or not skill.skillModList then return { invalid = true } end
+    local factor = calcLib.mod(skill.skillModList, skill.skillCfg, "ProjectileRange")
+    local weapon = player.weaponData1
+    return {
+        base = item.baseName, name = item.name, quality = item.quality,
+        reach = factor, low = weapon.PhysicalMin, high = weapon.PhysicalMax,
+        speed = weapon.AttackRate,
+        bonded = env.modDB:Flag(nil, "CanUseBonded") or env.modDB:Flag(nil, "SocketedIdolsUseBondedModifiers")
+    }
+end
+
+local history, calculations, original
+function frostBegin()
+    local tab = build.calcsTab
+    history = { reading(tab.mainEnv) }
+    calculations = tab.calcs
+    original = calculations.buildOutput
+    calculations.buildOutput = function(...)
+        local env = original(...)
+        if env.mode == "MAIN" then history[#history + 1] = reading(env) end
+        return env
+    end
+end
+
+function frostEnd()
+    calculations.buildOutput = original
+    original, calculations = nil, nil
+    history[#history + 1] = reading(build.calcsTab.mainEnv)
+    local result = require("dkjson").encode(history)
+    history = nil
+    return result
+end

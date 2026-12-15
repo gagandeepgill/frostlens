@@ -18,7 +18,7 @@ class Item {
     public string Name, Slot, Base, Summary, Focus, Why, Comparison;
     public Requirements Needs;
     public bool ExactBase,ReadyToCompare;
-    public string VerifiedRingLevel;
+    public string VerifiedRingLevel,GreatbowQuality;
     public string State;
     public string[] Changes=new string[0];
     public int Matched,TitleTop;
@@ -167,11 +167,18 @@ class Model {
         var parts=raw.Select(l=>new Fragment{Text=Clean(l.Text),Box=l.Box}).Where(t=>t.Text.Length>=3).ToArray();
         var a=parts.Select(t=>t.Text).ToArray();
         string[] data=null; string slot=null;
+        string utility=null;
         int index=-1;
         for(int i=0;i<Math.Min(8,a.Length);i++){
             string k=Key(a[i]);
             if(k.Length<3)continue;
             if(k.StartsWith("requires")||k.StartsWith("itemlevel"))return null;
+            var name=Utility.Base(a[i]);
+            if(name.Length>0){
+                utility=Title(name);
+                slot=utility.EndsWith("Charm")?"charms":utility.EndsWith("Life Flask")?"life flasks":"mana flasks";
+                index=i;break;
+            }
             if(bases.TryGetValue(k,out data)){slot=data[2];index=i;break;}
             if(k.Length>=8 && !Regex.IsMatch(a[i],@"\d")){
                 var embedded=bases.Where(p=>p.Key.Length>=7&&k.Contains(p.Key)).OrderByDescending(p=>p.Key.Length).FirstOrDefault();
@@ -187,14 +194,21 @@ class Model {
         }
         if(slot==null || a.Any(t=>Key(t).Contains("unidentified")))return null;
 
-        var item=new Item{Slot=slot,Base=data==null?Title(slot):Title(data[1])};
+        var item=new Item{Slot=slot,Base=utility ?? (data==null?Title(slot):Title(data[1]))};
         item.ExactBase=data!=null && !classes.Contains(data[1]) && Same(parts[index].Text,item.Base);
         item.Needs=Requirements.Tooltip(a.Skip(index+1));
+        if(item.Base=="Greatbow" && item.ExactBase){
+            var quality=a.Skip(index+1).Where(x=>Regex.IsMatch(x,@"^quality\b",RegexOptions.IgnoreCase)).ToArray();
+            if(quality.Length==1){
+                var roll=Regex.Match(quality[0],@"^quality:? [+]?([1-9]|[1-3][0-9]|40)%$",RegexOptions.IgnoreCase);
+                if(roll.Success)item.GreatbowQuality=roll.Groups[1].Value;
+            }
+        }
         item.BaseBox=parts[index].Box;
         item.TextBoxes=raw.Select(l=>l.Box).Where(box=>!box.IsEmpty).ToArray();
-        item.Name=item.Base;
+        item.Name=utility==null?item.Base:Title(a[index]);
         if(data!=null && index>0 && Regex.IsMatch(a[index-1],@"^[A-Za-z '’-]{4,30}$") && a[index-1].Contains(" ")) item.Name=Title(a[index-1]);
-        var first=parts[item.Name!=item.Base?index-1:index].Box;
+        var first=parts[utility==null && item.Name!=item.Base?index-1:index].Box;
         if(first.Height>0 && first.Height<64){
             item.TitleBox=first;
             item.TitleTop=first.Top;
@@ -213,6 +227,11 @@ class Model {
                 (part.Box.Right<item.BaseBox.Left || part.Box.Left>item.BaseBox.Right))continue;
             if(Has(k,"inspect|pricecheck|compare|merchant|inventory|equipped|^corrupted$|sellvalue"))break;
             if(k.Length<3)continue;
+            if(utility!=null){
+                if(Utility.Base(s).Length>0 || slot=="life flasks" && k.StartsWith("recoversmana") ||
+                    slot=="mana flasks" && k.StartsWith("recoverslife"))return null;
+                if(Utility.Read(slot,s)==null)continue;
+            }
             // Keep a cost label even when OCR dropped the number.
             bool cost=slot=="bows" && Has(k,"projectilerange|accuracyrating") ||
                 slot=="quivers" && Has(k,"accuracy|level.*projectile");

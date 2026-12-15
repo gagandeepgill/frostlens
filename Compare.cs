@@ -20,6 +20,19 @@ sealed class ShiftChecklist {
     public readonly Dictionary<int,string> Reasons=new Dictionary<int,string>();
     public ShiftChecklist(){}
     public ShiftChecklist(Item a,Item b,Reference left,Reference right,int equipped,Build build,bool detailed=false){
+        if(Utility.Supports(a.Slot)){
+            if(!detailed || build.Custom)return;
+            Profile=a.Slot=="charms"?a.Base:Reference.Label(a.Slot).ToUpperInvariant();
+            Summary="Visible stats only";
+            Left=a.Matched;Right=b.Matched;Total=a.Targets.Length;
+            for(int i=0;i<Total;i++){
+                var t=a.Targets[i];
+                Reasons.Add(i,t.Why);
+                var state=t.Hit?(b.Targets[i].Hit?"Both":"Left only"):b.Targets[i].Hit?"Right only":"Check";
+                Rows.Add(new KeyValuePair<string,string>(state,t.Name));
+            }
+            return;
+        }
         Profile=build.Name;
         if(build.Custom&&!build.Accepts(a.Slot))return;
         Left=a.Matched;Right=b.Matched;Total=a.Targets.Length;
@@ -110,6 +123,7 @@ sealed class Comparison {
     readonly bool altMatch;
     readonly Reference caption;
     public readonly bool LeftConfirmed;
+    public string Slot {get{return left.Slot;}}
     public readonly string[] Keys;
     public readonly Rectangle Cards;
 
@@ -125,7 +139,7 @@ sealed class Comparison {
         caption=marked;
         altMatch=fromAlt;LeftConfirmed=leftConfirmed;
         left=a;right=b;equipped=side;Keys=keys;Cards=cards;Checklist=checklist;
-        if(incomplete || checklist.Pick!=null || (side==0 && checklist.Total>0))
+        if(incomplete || checklist.Pick!=null || (side==0 && checklist.Total>0 && !Utility.Supports(a.Slot)))
             Verdict=new VerdictBanner(checklist.Pick,side,a.Slot,altEnabled,incomplete,a,b,altProblem);
     }
     public static Comparison Match(Item a,Item b,bool wornLeft,bool wornRight,Build build,Rectangle cards,bool allowAlt=true,bool detailed=false,bool confirmLeft=false){
@@ -134,6 +148,15 @@ sealed class Comparison {
         var r=Reference.Read(b,forChecklist:true);
         if(l==null || r==null)return null;
         int side=wornLeft?-1:wornRight?1:0;
+        // Multiple charms can be worn. Only a caption can identify a side,
+        // and neither these nor flasks belong in the ten tracked gear slots.
+        if(Utility.Supports(a.Slot)){
+            if(a.Slot=="charms" && a.Base!=b.Base || build.Custom && !build.Accepts(a.Slot))return null;
+            var shared=l.Shared(r,build).ToArray();
+            if(shared.Length==0)return null;
+            return new Comparison(l,r,side,shared,cards,new ShiftChecklist(a,b,l,r,side,build,detailed),
+                false,false,false,null,false);
+        }
         // A saved Alt reading may identify a side but is never a new observation.
         if(side==0 && allowAlt && !build.Custom && a.Slot!="rings" && build.SeenOnAlt(a.Slot) &&
             l.Name!=r.Name && (!l.Ambiguous || l.MultiplePhysical) && (!r.Ambiguous || r.MultiplePhysical)){
@@ -196,6 +219,32 @@ sealed class Comparison {
             basis.Top-box.Bottom<=8*basis.Height &&
             Math.Abs(box.Left+box.Width/2-basis.Left-basis.Width/2)<=4*basis.Height;
     }
+    // A wide stash bow can extend beyond the detected title. Only accept
+    // a complete row from the same pixels that contains the original text.
+    static async Task<Item> BowEdges(Bitmap frame,Rectangle crop,int minX,int maxX,Fragment[] rows,Item item,Model model,Build build){
+        if(item==null || item.Slot!="bows")return item;
+        var clipped=rows.Where(f=>f.Box.Width>crop.Width*.90 &&
+            (f.Box.Left<f.Box.Height/2 || f.Box.Right>crop.Width-f.Box.Height/2)).ToArray();
+        if(clipped.Length==0)return item;
+        int pad=Math.Max(10,frame.Height/90);
+        int x=Math.Max(minX,crop.Left-pad);
+        var wider=Rectangle.FromLTRB(x,crop.Top,Math.Min(maxX,crop.Right+pad),crop.Bottom);
+        Fragment[] retry;
+        using(var image=frame.Clone(wider,PixelFormat.Format32bppArgb))
+            retry=await Reader.Scan(image).ConfigureAwait(false);
+        var patched=rows.ToArray();
+        foreach(var line in clipped){
+            var found=retry.Where(f=>Math.Abs(f.Box.Top-line.Box.Top)<line.Box.Height/3 &&
+                f.Box.Left>2 && f.Box.Right<wider.Width-2 && f.Text.Length>line.Text.Length &&
+                f.Text.IndexOf(line.Text,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
+            if(found.Length!=1)continue;
+            var box=found[0].Box;
+            box.Offset(x-crop.X,0);
+            patched[Array.IndexOf(rows,line)]=new Fragment{Text=found[0].Text,Box=box};
+        }
+        var next=model.Read(patched.Where(f=>!Equipped(f)),build);
+        return next!=null && next.Name==item.Name && next.Base==item.Base && next.Stats.Count==item.Stats.Count?next:item;
+    }
     public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true,bool detailed=false,bool confirmLeft=false){
         int h=frame.Height;
         var a=Detect.Find(frame,mouse,h);
@@ -223,6 +272,10 @@ sealed class Comparison {
         var r=model.Read(second.Where(line=>!Equipped(line)),build);
         if(first.Any(Equipped) && second.Any(Equipped))return null;
         if(detailed && build.PobPath!=null){
+            if(l!=null && r!=null && (l.Base=="Greatbow" || r.Base=="Greatbow")){
+                l=await BowEdges(frame,a,0,split,first,l,model,build).ConfigureAwait(false);
+                r=await BowEdges(frame,b,split,frame.Width,second,r,model,build).ConfigureAwait(false);
+            }
             if(Caption(first,l))model.VerifyRing(r,second,frame,b);
             if(Caption(second,r))model.VerifyRing(l,first,frame,a);
         }
@@ -276,7 +329,7 @@ sealed class Comparison {
         return Rectangle.Empty;
     }
     Rectangle Fit(Bitmap frame,Point mouse,int w,int x,int gap,bool goals,bool below){
-        int minRows=goals || Verdict!=null?0:1;
+        int minRows=(goals && !Utility.Supports(left.Slot)) || Verdict!=null?0:1;
         var limits=new Rectangle(Point.Empty,frame.Size);
         for(int count=Math.Min(6,Keys.Length);count>=minRows;count--){
             Rectangle fallback=Rectangle.Empty;
@@ -412,7 +465,7 @@ sealed class Comparison {
             for(int i=0;i<Keys.Length && Height(size.Width,i+1,goals)<=size.Height;i++){
                 float y=64+offset+(goals?Extra:0)+28*i;
                 string key=Keys[i],delta=Delta(key);
-                Color tint=delta.StartsWith("+",StringComparison.Ordinal)?Gain:Loss;
+                Color tint=Utility.Supports(left.Slot)?Ivory:delta.StartsWith("+",StringComparison.Ordinal)?Gain:Loss;
                 if(i!=0)g.DrawLine(inset,36,y-14,464,y-14);
                 label(key,font,Violet,250,y,194);
                 bool changeLeft=delta.Length!=0 && equipped>0,changeRight=delta.Length!=0 && equipped<0;

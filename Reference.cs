@@ -19,7 +19,8 @@ sealed class Reference {
     static readonly Dictionary<string,string> labels=new Dictionary<string,string>{
         {"bows","bow"},{"boots","boots"},{"rings","ring"},{"quivers","quiver"},
         {"body armours","body armour"},{"helmets","helmet"},{"amulets","amulet"},
-        {"belts","belt"},{"gloves","gloves"}
+        {"belts","belt"},{"gloves","gloves"},{"charms","charm"},
+        {"life flasks","life flask"},{"mana flasks","mana flask"}
     };
     public static string Label(string slot){string label;return labels.TryGetValue(slot,out label)?label:"item";}
     Reference(Item item){Needs=item.Needs;Name=item.Name;Slot=item.Slot;baseName=item.Base;}
@@ -50,6 +51,10 @@ sealed class Reference {
         {"to all elemental resistances","All elemental resists"}
     };
     void ReadLine(string text){
+        if(Slot=="belts"){
+            var slots=Regex.Match(text,@"^Has ([1-3]) Charm Slots?$",Options);
+            if(slots.Success){Set("Charm slots",slots.Groups[1].Value);return;}
+        }
         var single=Regex.Match(text,@"^\+?([0-9]{1,4}(?:[.,][0-9]{1,2})?)(%?) (.+)$",Options);
         if(single.Success){
             bool pct=single.Groups[2].Value=="%";
@@ -104,6 +109,11 @@ sealed class Reference {
         if(forChecklist && item.Stats.Any(s=>s.Matches && Regex.IsMatch(s.Text,
             @"^\+?\d+ (?:increased (?:attack|projectile) speed|to (?:fire|cold|lightning) resistance)$",Options)))return null;
         var r=new Reference(item);
+        if(Utility.Supports(item.Slot)){
+            if(!forChecklist)return null;
+            foreach(var line in item.Stats)Utility.Read(item.Slot,line.Text,r.Set);
+            return r.Ambiguous || r.numbers.Count==0?null:r;
+        }
         foreach(var row in item.Properties){
             var prop=Regex.Match(row,@"^(Evasion Rating|Energy Shield|Armour|Spirit)\s*:?\s*([1-9][0-9]{0,4})$",Options);
             if(!prop.Success){
@@ -149,7 +159,10 @@ sealed class Reference {
             case "body armours":yield return "Evasion";break;
             case "helmets":yield return hybrid?"Energy shield":"Life";break;
             case "amulets":yield return "Projectile levels";yield return "Spirit";break;
-            case "belts":yield return "Strength";break;
+            case "belts":yield return "Strength";yield return "Charm slots";break;
+            case "life flasks":case "mana flasks":case "charms":
+                yield return "Life recovered";yield return "Mana recovered";yield return "Recovery (s)";
+                yield return "Duration (s)";yield return "Charges per use";yield return "Max charges";break;
             case "quivers":
                 if(build!=null && build.Mid)yield return "Projectile speed";
                 yield return "Bow damage";break;
