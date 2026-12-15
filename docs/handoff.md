@@ -29,9 +29,9 @@ Use one local screen read per deliberate keypress. Reprocess the same pixels for
 
 | Area | Start here |
 | --- | --- |
-| Tray, hold lifecycle, capture, cancellation, preset changes | `Lens.cs` and `Reader.cs`. Check the active build, gesture and focus again before publishing asynchronous results. |
+| Tray, hold lifecycle, capture, cancellation, preset changes | `Lens.cs` (holds, capture, Scan, PoB session) and `Reader.cs`. The tray menu, dialogs, PoB import and guide text are in `LensTray.cs`, the same class. Check the active build, gesture and focus again before publishing asynchronous results. |
 | Finding an item and proving a worn slot | `Detect.cs`, `Inventory.cs`, `WornBounds.cs`. Look for clipping, obscured headings, neighboring icon evidence and a second tooltip. Never learn an icon from covered pixels. |
-| Parsing and saving | `Model.cs`, `Reference.cs`, `Build.cs`, `GearStore.cs`. Follow `WornSlot` → `CheckWorn` → `Inspect` → `SaveGear`. Preserve unknown values and richer references. |
+| Parsing and saving | `Model.cs`, `WornReader.cs`, `Reference.cs`, `Build.cs`, `GearStore.cs`. Follow `WornSlot` (the worn re-read rules in `WornReader.cs`) → `CheckWorn` → `Inspect` → `SaveGear`. Preserve unknown values and richer references. |
 | Advice | `Targets.cs`, `Guide.cs`, `GearScore.cs`, `GearPick.cs`, `Requirements.cs`, `Compare.cs`. Fit weights start at 3, 2, then 1. Fit measures visible priority coverage. A stronger fit can still lower DPS. |
 | Rendering | `Marks.cs`, `StatGuide.cs`, `Legend.cs`, `Corners.cs`, `Panel.cs`, `Picker.cs`. The [concepts](../concepts/README.md) are historical mockups. |
 | Import and simulation | `Equipment.cs`, `GearLab.cs`, `pob_swap.py`, `pob_range.lua`. Keep the pinned engines and their license notices intact. |

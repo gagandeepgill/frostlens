@@ -31,7 +31,7 @@ static class WornRetryChecks {
                     }
                 }
                 var initial=model.Read(fragments,build);
-                var full=Lens.WornRead(screen,new Rectangle(Point.Empty,screen.Size),model,build,initial).Result;
+                var full=WornReader.WornRead(screen,new Rectangle(Point.Empty,screen.Size),model,build,initial).Result;
                 var saved=Reference.Read(full,true);
                 expect(initial.State=="Check reading" && saved!=null && !saved.Ambiguous &&
                     (belt?saved.Get("Life")=="90" && saved.Get("Fire resist")=="31%":saved.Get("Attack crit increase")=="10%"),
@@ -46,8 +46,8 @@ static class WornRetryChecks {
         var unknown=Requirements.Parse(new[]{"unclear"});
         var level=Requirements.Parse(new[]{"Level 36"});
         var otherLevel=Requirements.Parse(new[]{"Level 35"});
-        expect(Lens.RequirementsAgree(unknown,level,level) && !Lens.RequirementsAgree(unknown,otherLevel,level) &&
-            !Lens.RequirementsAgree(level,otherLevel,otherLevel) && !Lens.RequirementsAgree(level,null,level),
+        expect(WornReader.RequirementsAgree(unknown,level,level) && !WornReader.RequirementsAgree(unknown,otherLevel,level) &&
+            !WornReader.RequirementsAgree(level,otherLevel,otherLevel) && !WornReader.RequirementsAgree(level,null,level),
             "a newly read level must agree with the saved requirement when the first is unclear");
         var knownBoots=boots("Stone Sole","30","+70 to maximum Life");
         var prior=Reference.ReadWorn(knownBoots);
@@ -60,32 +60,32 @@ static class WornRetryChecks {
         Func<string[],Item> read=rows=>model.Read(rows,build);
         var belt=read(new[]{"Iron Knot","Double Belt","+24 to Strength","to maximum Life","to Fire Resistance"});
         var better=read(new[]{"Iron Knot","Double Belt","+24 to Strength","+90(85-94) to maximum Life","+31(30-35)% to Fire Resistance"});
-        expect(Lens.CompleteRetry(belt,better),"belt retry restores both a flat amount and resistance percentage");
+        expect(WornReader.CompleteRetry(belt,better),"belt retry restores both a flat amount and resistance percentage");
         var gloves=read(new[]{"Frost Grip","Bound Cuffs","Armour: 89","+95 to maximum Life","increased Critical Hit Chance for Attacks"});
         var full=read(new[]{"Frost Grip","Bound Cuffs","Armour: 89","+95 to maximum Life","10(10-14)% increased Critical Hit Chance for Attacks"});
-        expect(Lens.CompleteRetry(gloves,full),"gloves retry restores attack crit without changing armour or life");
+        expect(WornReader.CompleteRetry(gloves,full),"gloves retry restores attack crit without changing armour or life");
         var critical=read(new[]{"Frost Grip","Bound Cuffs","Armour: 89","+95 to maximum Life","to Critical Hit Chance"});
         var criticalFull=read(new[]{"Frost Grip","Bound Cuffs","Armour: 89","+95 to maximum Life","+2(1-4)% to Critical Hit Chance"});
-        expect(Lens.CompleteRetry(critical,criticalFull),"flat added crit chance needs its percent sign");
+        expect(WornReader.CompleteRetry(critical,criticalFull),"flat added crit chance needs its percent sign");
         var critLost=read(new[]{"Frost Grip","Bound Cuffs","Armour: 89","+95 to maximum Life","+2 to Critical Hit Chance"});
-        expect(!Lens.CompleteRetry(critical,critLost),"reject a missing percent on added crit chance");
+        expect(!WornReader.CompleteRetry(critical,critLost),"reject a missing percent on added crit chance");
         Func<string,string,string,Item> body=(defence,requires,roll)=>model.Read(new[]{
             "Storm Guard","Gladiator Armour",defence,requires,"+32 to Armour",roll+"to Lightning Resistance"},build);
         var first=body("Armour: 363","Requires: Level 58","");
         var complete=body("Armour: 363","Requires: Level 58","+10(6-10)% ");
-        expect(Lens.CompleteRetry(first,complete),"advanced percentage with a verified range restores the missing prefix");
-        expect(!Lens.CompleteRetry(first,body("Armour: 368","Requires: Level 58","+10(6-10)% ")),"retry cannot change the armour total");
-        expect(!Lens.CompleteRetry(first,body("Armour: 363","Requires: Level 55","+10(6-10)% ")),"retry cannot change the level");
-        expect(!Lens.CompleteRetry(first,body("Armour: 363","Requires: Level 58","+18(6-10)% ")),"an out-of-range resistance cannot repair an unclear row");
-        expect(!Lens.CompleteRetry(first,body("Armour: 363","Requires: Level 58","+10 ")),"resistance needs a percent sign");
-        expect(!Lens.CompleteRetry(first,body("Armour: 363","Requires: Level 58","While moving +10% ")),"do not infer unconditional resistance from a conditional line");
+        expect(WornReader.CompleteRetry(first,complete),"advanced percentage with a verified range restores the missing prefix");
+        expect(!WornReader.CompleteRetry(first,body("Armour: 368","Requires: Level 58","+10(6-10)% ")),"retry cannot change the armour total");
+        expect(!WornReader.CompleteRetry(first,body("Armour: 363","Requires: Level 55","+10(6-10)% ")),"retry cannot change the level");
+        expect(!WornReader.CompleteRetry(first,body("Armour: 363","Requires: Level 58","+18(6-10)% ")),"an out-of-range resistance cannot repair an unclear row");
+        expect(!WornReader.CompleteRetry(first,body("Armour: 363","Requires: Level 58","+10 ")),"resistance needs a percent sign");
+        expect(!WornReader.CompleteRetry(first,body("Armour: 363","Requires: Level 58","While moving +10% ")),"do not infer unconditional resistance from a conditional line");
         complete.ExactBase=false;
-        expect(!Lens.CompleteRetry(first,complete),"retry needs the same exact base");
+        expect(!WornReader.CompleteRetry(first,complete),"retry needs the same exact base");
         complete.ExactBase=true;
         first.Stats.Last().Box=new Rectangle(240,347,252,21);
         complete.Stats.Last().Box=new Rectangle(131,348,361,21);
-        expect(Lens.CompleteRetry(first,complete),"recovered value may extend the same line");
+        expect(WornReader.CompleteRetry(first,complete),"recovered value may extend the same line");
         complete.Stats.Last().Box=new Rectangle(131,376,361,21);
-        expect(!Lens.CompleteRetry(first,complete),"a similar row below cannot replace missing digits");
+        expect(!WornReader.CompleteRetry(first,complete),"a similar row below cannot replace missing digits");
     }
 }

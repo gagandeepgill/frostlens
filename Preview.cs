@@ -11,7 +11,7 @@ class Preview {
         using(var scene=Check.Sample()){
             var rc=Detect.Find(scene,new Point(1210,864),scene.Height);
             var build=Build.Defaults()[0];
-            var item=Lens.Read(scene,rc,new Model(),build).Result;
+            var item=WornReader.Read(scene,rc,new Model(),build).Result;
             Point origin;
             using(var card=scene.Clone(rc,PixelFormat.Format32bppArgb))
             using(var tint=Legend.Compose(item,card,rc,new Rectangle(Point.Empty,scene.Size),Point.Empty,build,true,out origin))

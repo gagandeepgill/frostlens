@@ -158,7 +158,7 @@ partial class Check {
             var origin=new Point(833,263);
             var rc=Detect.Find(scene,Game.Pointer,scene.Height);
             var starter=Build.Defaults()[0];
-            var item=Lens.Read(scene,rc,new Model(),starter).Result;
+            var item=WornReader.Read(scene,rc,new Model(),starter).Result;
             int shown=0;
             bool prior=false;
             f.Paint+=(s,e)=>e.Graphics.DrawImageUnscaled(scene,-origin.X,-origin.Y);

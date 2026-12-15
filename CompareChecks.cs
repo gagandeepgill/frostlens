@@ -14,7 +14,7 @@ partial class Check {
             using(var frame=Boots(false,20,false,utility:title)){
                 var mouse=new Point(1530,526);
                 var area=Detect.Single(frame,mouse,frame.Height);
-                var item=area.IsEmpty?null:Lens.Read(frame,area,model,b).Result;
+                var item=area.IsEmpty?null:WornReader.Read(frame,area,model,b).Result;
                 var key=title.Contains("CHARM")?"Duration (s)":title.Contains("LIFE")?"Life recovered":"Mana recovered";
                 Expect(item!=null && Utility.Supports(item.Slot) && item.Matched>=2,"utility OCR "+title);
                 var pair=Comparison.Read(frame,mouse,model,b,true,true).Result;

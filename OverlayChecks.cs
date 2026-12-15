@@ -12,7 +12,7 @@ partial class Check {
         using(var frame=Sample(true)){
             var gameHeight=frame.Height;
             var card=Detect.Find(frame,new Point(1210,864),gameHeight);
-            var seen=Lens.Read(frame,card,model,build).Result;
+            var seen=WornReader.Read(frame,card,model,build).Result;
             var life=seen.Stats.Single(s=>s.Text.ToLowerInvariant().Contains("maximum life"));
             var read=Reference.Read(seen);
             Expect(read!=null && read.Get("Life")=="16","Windows OCR keeps the actual life roll in "+life.Text);
@@ -39,7 +39,7 @@ partial class Check {
             var one=Detect.Single(crowded,pointer,crowded.Height);
             Expect(wide.Top<147 && one.Top>=340 && one.Top<=352 && one.Bottom>=750 && one.Bottom<768,
                 "Alt isolates the nearest title without changing the comparison crop");
-            var gear=Lens.Read(crowded,one,model,build).Result;
+            var gear=WornReader.Read(crowded,one,model,build).Result;
             Expect(gear!=null && gear.Name=="Skull Wrap" && gear.Stats.Count==6 &&
                 Reference.Read(gear).Get("Life")=="16","read one crowded Alt tooltip through the last modifier");
         }
