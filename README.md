@@ -67,7 +67,7 @@ If Shift has already seen an Alt inspection but cannot match the item, it explai
 
 For named bows, advanced Alt can show two separate flat Accuracy bonuses where Shift shows one total. FrostLens matches +74 and +57 to +131 when both rows are distinct, aligned and on an exact bow base. Equal repeats, overlapping lines, percentages mixed with flat rolls and partial matches cannot confirm the item. Check.BowIdentityChecks covers both column orders and both comparison modes.
 
-This needs both Alt and equipped tracking. A saved match is session-only. When a quiver covers the Inventory title, Alt can check the dim title and retry unclear advanced rolls from the same image. A repeated physical damage roll on the spare can leave the total uncertain even after the worn quiver matches. **KEEP FOR NOW** means the swap is unproven. **CHECK REQUIREMENTS** means the spare may need a higher level or more attributes. On a trade-off, green **Gain** and red **Lose** show what would change if you swapped. A gain line shows up to two increases in readable shared stats. It is not a total damage estimate.
+This needs both Alt and equipped tracking. After a restart, press **I** to check saved icons before using an Alt match. When a quiver covers the Inventory title, Alt can check the dim title and retry unclear advanced rolls from the same image. A repeated physical damage roll on the spare can leave the total uncertain even after the worn quiver matches. **KEEP FOR NOW** means the swap is unproven. **CHECK REQUIREMENTS** means the spare may need a higher level or more attributes. On a trade-off, green **Gain** and red **Lose** show what would change if you swapped. A gain line shows up to two increases in readable shared stats. It is not a total damage estimate.
 
 An English “Equipped” or “Currently equipped” label takes priority. If both labels are absent, FrostLens can use the last confirmed Alt inspection for that slot on this preset. The item name, base and all stored comparison numbers must match one side exactly, with at least two numbers. Rings, matching names on both sides, changed icons and incomplete matches cannot establish a side automatically. Items saved manually, imported or tracked only through Shift cannot establish a side this way. An Alt match never overwrites your references.
 
@@ -79,9 +79,18 @@ The columns follow the tooltips on screen. Once the equipped side is known, the 
 
 Press **I** to open the inventory. No hover or long hold is needed. FrostLens waits at least 200 ms for the panel to appear, takes one crop of the right side and checks the ten supported positions, including both rings. A brief summary beside the panel counts visible slots and items with saved stats separately. Escaping the inventory before the capture can leave the panel unreadable.
 
-The first scan records visible icons for this session. Later checks flag changes only for slots with saved stats and exclude stale numbers from recommendations. Inventory art cannot reveal hidden rolls. To load all supported items without hovering, [import your equipped gear from PoB 2](#load-your-equipped-gear-together). Refresh that import after changes or inspect just the changed items. If two items use the same art, the icon check can miss a replacement.
+The first scan records visible icons. FrostLens keeps an icon signature for each saved position when available. Later checks flag changes only for slots with saved stats and exclude stale numbers from recommendations. Inventory art cannot reveal hidden rolls. To load all supported items without hovering, [import your equipped gear from PoB 2](#load-your-equipped-gear-together). Refresh that import after changes or inspect just the changed items. If two items use the same art, the icon check can miss a replacement.
 
 The shortcut listens for the physical **I** key while the game is in front and the pointer is inside it. It cannot tell in advance whether you're opening inventory, closing it or typing in chat. Any of those presses can cause a single local read. A missing Inventory heading leaves gear unchanged. Turn off **Check inventory on I** in the tray to keep only Alt and Shift.
+
+### Keep gear after restarting
+
+1. On the first run with saved gear support, hold **Alt** over each worn item once, releasing between items, or import your equipped gear. Older versions kept gear in memory and left no file to migrate.
+2. Right-click the snowflake to check the number of saved slots. The count excludes slots marked for review. Each built-in preset has its own gear.
+3. After restarting, press **I** to open inventory. A matching visible icon can recheck a saved slot. A detected change hides its old rolls, including after another restart. Inspect just the changed piece with **Alt**. Two items can share the same icon, so inspect a replacement even if there is no prompt.
+4. A stored comparison stays available in the guide. Before a restored item can identify the equipped column or support a Hybrid or Critical gear swap, FrostLens needs a matching icon from the original inspection, a fresh equipped reading or a new import. A hidden slot or missing original icon may require Alt.
+
+Windows protects `%LOCALAPPDATA%\FrostLens\profiles.gear` for your user account. It contains item names, bases, comparable rolls, requirements, small icon signatures, pending checks and the imported character and weapon set labels when applicable. It excludes images, raw OCR, credentials, PoB files and paths. Each change replaces the encrypted file after the new data is written. If the file cannot be read, the original stays intact and the tray warns that changes are temporary. Close FrostLens and move the unreadable file aside to start fresh.
 
 ### Inventory OCR and automatic gear updates
 
@@ -89,7 +98,7 @@ Hover an **equipped** item and hold **Alt** until the tooltip is read. A message
 
 A fresh Alt or Shift press can also spot changed icons in the same capture. When it detects a changed icon, FrostLens stops using its old numbers. The tray and gear guide tell you which item needs another Alt inspection. For example, if a chest changes, its old evasion can no longer support a Hybrid helmet recommendation. A Shift comparison with one clear equipped caption also refreshes that slot and shows **Equipped · tracked**. Shift alone can't identify ring positions.
 
-**Track equipped gear** enables all three tracking gestures by default. Right-click the snowflake to turn it off, discard automatic readings and icon data, and restore only unchanged manual and imported references. A changed slot stays pending until you confirm it, import again or clear the reference. Manually saving or clearing a slot replaces its automatic reading. A confirmed PoB import replaces that build's references. Gear and small icon fingerprints stay in memory until exit. Restart or import a fresh set when changing characters. Recheck your bow and quiver after switching weapon sets.
+**Track equipped gear** enables all three tracking gestures by default. Right-click the snowflake to turn it off, discard automatic readings and icon data, and restore only unchanged manual and imported references. A changed slot stays pending until you confirm it, import again or clear the reference. Manually saving or clearing a slot replaces its automatic reading. A confirmed PoB import replaces that build's references. Choose **Pause all item checks** to pause without clearing anything. When changing characters, use **Clear saved gear for this build** or import a fresh set. Recheck your bow and quiver after switching weapon sets.
 
 The icon check expects a right-aligned English desktop inventory, a visible gold title and red close button, and a client height of at least 720 pixels. A partial crop, a covered slot, a different UI scale or unreadable text can prevent updates. Similar icons can hide a swap. Highlights and other changes can prompt a recheck. Inspect the new item with Alt even if its art looks identical. A swap offscreen cannot update a reference on its own.
 
@@ -109,11 +118,11 @@ Hover an identified item and hold **Alt**. Read the short check by the tooltip f
 
 ### Load your equipped gear together
 
-The bundled PoB calculation engine does not download a character or create an import file. The desktop app handles the import. Gear references, the linked XML and manual confirmations last for this session. Pressing I checks icons and cannot read hidden rolls. The tray’s XML link is for calculations and does not write your rolls to disk.
+The bundled PoB calculation engine does not download a character or create an import file. The desktop app handles the import. Gear references persist. Link the XML and confirm character totals again after restarting. Pressing I checks icons and cannot read hidden rolls. The tray’s XML link is for calculations and does not write your rolls to disk.
 
 1. In [Path of Building Community for PoE 2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), import your character’s **items**. Selecting a character list alone won’t work.
 2. Right-click the FrostLens snowflake. Choose **Import equipped gear from PoB 2…**, pick weapon set 1 or 2 and select `poe_api_response.json` in Path of Building’s working folder. [PoB’s downloader](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dev/src/Classes/PoEAPI.lua) writes the latest response there when it has write access. Another request may replace it. Keep that file private.
-3. Verify the character, league, active build and matched positions before choosing **Yes**. This replaces the current build’s references for this session and clears unmatched positions. Choose **No** to keep your existing set. The selected weapon set determines the weapon and offhand. Both rings keep their own positions.
+3. Verify the character, league, active build and matched positions before choosing **Yes**. This replaces the current build’s saved references and clears unmatched positions. Choose **No** to keep your existing set. The selected weapon set determines the weapon and offhand. Both rings keep their own positions.
 4. Hover a candidate and hold **Alt**. The arrow goes from equipped to candidate. For boots, 20% → 30% means ten percentage points more movement speed. Click the snowflake for the full list of shared stats. Select Ring 1 or Ring 2 when comparing rings.
 
 Each preset keeps a separate loadout. The build menu and gear guide show its imported character and weapon set. Confirming a different character or set clears automatic readings from other presets and marks their old saved gear for review. Nothing is copied across presets. Import the same character and set into each preset you want to use.
@@ -126,7 +135,7 @@ This is a snapshot. Repeat the import to refresh all slots together or after res
 2. For rings, choose **Ring 1** or **Ring 2**. Select **Use as my …** and **Apply changes**.
 3. To remove a reference, select the gear type, choose **Clear**, then apply. **Undo** reverts a pending edit. **Cancel** exits without applying it.
 
-Each built-in Ice Shot profile can remember a bow, quiver, helmet, body armour, gloves, boots, belt, amulet and two rings. These references last until you close FrostLens. Shift refreshes supported slots when the equipped item is visible. Examples cannot replace real items.
+Each built-in Ice Shot profile can remember a bow, quiver, helmet, body armour, gloves, boots, belt, amulet and two rings. These ten positions are saved locally. Shift refreshes supported slots when the equipped item is visible. Examples cannot replace real items.
 
 Compare only the numbers shown. FrostLens keeps physical and elemental bow damage rates separate and compares added attack damage within the same element. It uses displayed evasion, armour and energy shield totals. Unreadable or missing values don't become zero. It can't measure total character damage, resistance caps or all unique effects. Custom rules still highlight stats. The [comparison mockups](concepts/README.md) are separate experiments.
 
@@ -158,6 +167,7 @@ From Git Bash on x64 Windows with .NET Framework 4.8 and the Windows 10 SDK inst
     bash build.sh test
     ./bin/Check.exe
     ./bin/Check.exe background
+    ./bin/Check.exe gear-store
     ./bin/Check.exe shift-preview bin/shift-sample.png
     ./bin/Check.exe shift-checklist bin/shift-hybrid.png
     ./bin/Check.exe shift-pick bin/helmet
@@ -168,6 +178,10 @@ From Git Bash on x64 Windows with .NET Framework 4.8 and the Windows 10 SDK inst
     ./bin/Check.exe guide-stage
 
 Use the background command for generated equipment, OCR and detached picker checks. The shift commands render PNGs offscreen. Other stages can open native test windows. No test requires PoE 2.
+
+## Saved gear checks, December 14, 2026
+
+The restart test originally lost tracked boots. A second test caught a matching Shift caption dropping the earlier Alt match after restart. GearStoreChecks covers all ten slots, per-preset isolation, imports, damaged files, overlapping writers, clearing and replacement. InventoryChecks uses generated tooltips and icons to exercise saving after Alt and Shift, including a changed chest and a canceled hold. Five separate test processes verified create, replace, clear, reopen and damaged-file handling under one Windows account. The native guide check used synthetic boots. These checks do not establish live icon recognition in PoE 2.
 
 ## Inventory key checks, December 14, 2026
 

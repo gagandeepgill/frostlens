@@ -78,7 +78,7 @@ class Picker:Form {
         heading.ForeColor=brass;heading.Font=new Font("Segoe UI",13,FontStyle.Bold,GraphicsUnit.Pixel);
         Add(heading,0,87,320,24,preset);
         comparison.BackColor=BackColor;comparison.ForeColor=ink;comparison.BorderStyle=BorderStyle.None;
-        comparison.Font=new Font("Cambria",16,GraphicsUnit.Pixel);comparison.IntegralHeight=false;
+        comparison.Font=new Font("Cambria",16,GraphicsUnit.Pixel);comparison.IntegralHeight=true;
         comparison.AccessibleName="Saved item to checked item";Add(comparison,0,112,319,71,preset);
         Add(ring1,0,186,155,33,preset);Add(ring2,162,186,155,33,preset);
         ring1.Text="Ring 1";ring2.Text="Ring 2";
@@ -121,8 +121,8 @@ class Picker:Form {
         avoid.Text=edit&&b!=null?b.Avoid:"";gear.Text=edit&&b!=null?b.Gear:"";
         ResetReference();
         info.Text=b==null?"Enter the stats you want. Low priority wins ties.":Guide.Stage(b);
-        source.Text=b==null || b.Source==null?"":(b.DifferentImport?"Recheck gear   /   ":"Imported   /   ")+b.Source;
-        source.ForeColor=b!=null && b.DifferentImport?brass:ice;
+        source.Text=profiles.GearError?"Gear file unavailable. Changes are temporary.":b==null || b.Source==null?"":(b.DifferentImport?"Recheck gear   /   ":"Imported   /   ")+b.Source;
+        source.ForeColor=profiles.GearError || b!=null && b.DifferentImport?brass:ice;
         apply.Text=edit?"Save and use build":"Use this build";
         loading=false;RefreshCard();
     }
@@ -158,9 +158,9 @@ class Picker:Form {
             reference.Text=Utility.Supports(i.Slot)?"Compare matching flasks or charms with Shift. These items aren't saved.":
                 !comparable?"Choose an Ice Shot gear slot for comparisons.":
                 clearing?"Apply to clear the saved "+slot+" for this build.":
-                pending!=null?"Apply to remember "+pending.Name+" for this session. "+pending.Summary:
+                pending!=null?"Apply to remember "+pending.Name+" for this build. "+pending.Summary:
                 b.NeedsCheck(i.Slot)?"Recheck this "+slot+" with Alt or import your current gear.":
-                saved!=null?(b.SeenOnAlt(i.Slot)?"Seen on Alt   ·   ":b.IsTracked(i.Slot)?"Seen on Shift   ·   ":"This session   ·   ")+saved.Name+Environment.NewLine+saved.Summary:
+                saved!=null?(b.Restored(i.Slot)?"Saved   ·   ":b.SeenOnAlt(i.Slot)?"Seen on Alt   ·   ":b.IsTracked(i.Slot)?"Seen on Shift   ·   ":"Saved   ·   ")+saved.Name+Environment.NewLine+saved.Summary:
                 value!=null?"Use this "+slot+" as your reference? Check the numbers before saving.":
                 index<0?"No clear values for this "+slot+". Check the item in game.":
                 isRing?"Use Alt on a ring, then select its position here.":"Hold Shift to compare two items and remember your equipped "+slot+".";

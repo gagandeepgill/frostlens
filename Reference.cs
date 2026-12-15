@@ -4,8 +4,8 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Globalization;
 
-// A session keeps only the item name, slot and unambiguous visible numbers.
-sealed class Reference {
+// A reference keeps the item identity, requirements and comparable values.
+sealed partial class Reference {
     public readonly string Name,Slot;
     public readonly Requirements Needs;
     readonly string baseName;
