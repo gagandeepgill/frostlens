@@ -292,6 +292,8 @@ class Model {
     }
     static string Clean(string s){
         s=s.Trim(' ','|','—','_','•',':').Replace("％","%").Replace("’","'").Replace("°/o","%").Replace("°/O","%");
+        // Windows OCR can drop the dash of a weapon's damage range ("Physical Damage: 65 122").
+        s=Regex.Replace(s,@"(?i)^((?:physical|fire|cold|lightning|chaos) damage:\s*)(\d{1,4})\s+(\d{1,4})$","$1$2-$3");
         // Windows OCR can add a stray quote after a row's last word ("DEXTERITY'").
         s=Regex.Replace(s,@"(?<=[A-Za-z])[""'`]+$","");
         s=Regex.Replace(s,@"(?i)^(a[h]|at)t?acks per second","attacks per second");

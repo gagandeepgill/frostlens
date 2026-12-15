@@ -277,6 +277,8 @@ static class ShiftFrameChecks {
             "OCR \"XITACKS\" reads as attacks");
         expect(slips!=null && slips.Stats.Any(t=>t.Text=="+24 to Dexterity" || t.Text.Equals("+24 TO DEXTERITY",StringComparison.OrdinalIgnoreCase)),
             "a stray quote after the last word is dropped");
+        var bow=read(new[]{"GALE WING","ADHERENT BOW","BOW","PHYSICAL DAMAGE: 65 122","ATTACKS PER SECOND: 1.40","+63 TO MAXIMUM LIFE"});
+        expect(bow!=null && bow.Properties.Any(p=>p.EndsWith("65-122")),"a damage range that lost its dash reads as 65-122 (1080 bow Alt \"Rolls unclear\")");
     }
     public static void Run(Model model,Action<bool,string> expect){
         OcrSlips(model,expect);
