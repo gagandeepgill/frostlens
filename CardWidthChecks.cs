@@ -33,7 +33,7 @@ static class CardWidthChecks {
     }
     public static void Run(Model model,Action<bool,string> expect){
         int h=1369;
-        var wide=Rectangle.FromLTRB(1640,200,2392,640);
+        var wide=Rectangle.FromLTRB(1330,200,2392,640);
         // Detect's fixed box for this card: center +- 0.253 h, narrower than the card.
         int center=(wide.Left+wide.Right)/2,half=(int)(h*.253);
         var fixedBox=Rectangle.FromLTRB(center-half,wide.Top,center+half,wide.Bottom);
