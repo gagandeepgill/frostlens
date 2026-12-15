@@ -73,7 +73,7 @@ bash build.sh test
 ./bin/Check.exe background
 ```
 
-The last release passed 156 focused checks and 3,068 background checks. The counts overlap. The native guide was also checked with synthetic data for partial display, Clear, Apply and reopen. There was no GitHub CI on #50. The [validation section](build.md) lists generated previews and native checks. For optional PoB integration use 64-bit Python 3.13 and the pinned dependencies from `bash setup-pob.sh`, then run `./bin/Check.exe gear-lab integration`, `python -B tests/new_candidate.py` and `python -I -B tests/greatbow.py`.
+The last release passed 156 focused checks and 3,068 background checks. The counts overlap. The native guide was also checked with synthetic data for partial display, Clear, Apply and reopen. There was no GitHub CI on #50; CI now runs on PRs (see AGENTS.md, CI). The [validation section](build.md) lists generated previews and native checks. For optional PoB integration use 64-bit Python 3.13 and the pinned dependencies from `bash setup-pob.sh`, then run `./bin/Check.exe gear-lab integration`, `python -B tests/new_candidate.py` and `python -I -B tests/greatbow.py`.
 
 The app is a singleton. Starting another copy can open the existing picker. To verify an authorized upgrade, check the running executable path, build hash and save state before and after restarting only that instance. Never infer a successful upgrade from the tray icon alone.
 
