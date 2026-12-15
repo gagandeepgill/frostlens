@@ -25,7 +25,7 @@ If the worn item is missing rolls from a previous reading of the same item, both
 Look for the green tag with a tick: it sits on the card to wear. FrostLens gives one of two answers and asks only when it has to (owner's call, 15 Dec 2026).
 
 - **Swap to this** (green tag **SWAP TO THIS · BETTER**): the spare is proven better on the readable build priorities. For bows, the drawback line shows any range and accuracy cost.
-- **Keep yours** (green tag **KEEP WEARING**, plus **· BETTER** when yours is proven better): anything else. A loss, a tie, an unclear roll, a requirement you may not meet or a build transition all keep what you wear, with one plain reason, for example *A trade, not an upgrade: swapping loses 12% fire resist, 3 Dex.* Keeping costs nothing, so this never hides an upgrade.
+- **Keep yours** (green tag **KEEP WEARING**, plus **· BETTER** when yours is proven better): anything else. A loss, a tie, an unclear roll, a requirement you may not meet or a build transition all keep what you wear, with one plain reason, for example *Not an upgrade: swapping loses 12% fire resist, 3 Dex.* Keeping costs nothing, so this never hides an upgrade.
 - **Which one do you wear?** or **Read your worn item again** (amber, question mark): FrostLens has not seen your worn item, or could not read all of it. The tags just say **Left card** and **Right card**; the banner gives the one Alt step.
 
 The other card's tag shows its first gain in green and first loss in red against the card to wear, for example **Spare · +78 evasion · −10% lightning resist**. The small line under the answer says how FrostLens knew which card is yours: the Equipped label, your Alt save, or **Taken as yours** from your usual side.

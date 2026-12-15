@@ -164,7 +164,7 @@ partial class Check {
                 Expect(pair.Verdict.Kind==expected[i] && pair.Verdict.Title==names[i] &&
                     flip.Verdict.Title==names[i] && !pair.Verdict.Question,"verdict follows caption "+names[i]);
                 Expect(pair.Verdict.Winner==(i==0?1:-1) && flip.Verdict.Winner==(i==0?-1:1),"tag the correct card "+names[i]);
-                if(i==2)Expect(pair.Verdict.Detail.StartsWith("A trade, not an upgrade") && pair.Verdict.Detail.Contains("12% fire resist") &&
+                if(i==2)Expect(pair.Verdict.Detail.StartsWith("Not an upgrade: swapping loses") && pair.Verdict.Detail.Contains("12% fire resist") &&
                     pair.Verdict.Detail.Contains("3 Dex"),"both swap costs, said once, no chore");
                 // Without measured cards the banner names the side in words.
                 Expect(pair.Verdict.Headline==(i==0?"Swap to the right card":"Keep yours: the left card"),"untagged headline names the card "+i);

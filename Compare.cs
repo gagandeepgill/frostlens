@@ -841,7 +841,7 @@ sealed class VerdictBanner {
         var trade=Regex.Match(r,@"^Gain (.+?)  ·  Give up (.+)$");
         if(trade.Success)return "A trade, not an upgrade: more "+Lower(trade.Groups[1].Value)+", but less "+Lower(trade.Groups[2].Value)+".";
         if(r.StartsWith("−") || r.Contains(" on equipped"))
-            return "A trade, not an upgrade: swapping loses "+Regex.Replace(r.Replace("−","").Replace(" on equipped","").Replace("  ·  ",", ").Replace(" · ",", "),
+            return "Not an upgrade: swapping loses "+Regex.Replace(r.Replace("−","").Replace(" on equipped","").Replace("  ·  ",", ").Replace(" · ",", "),
                 @"\b(Fire|Cold|Lightning|Chaos|All elemental|Spirit|Accuracy|Projectile levels|resist)\b",m=>m.Value.ToLowerInvariant())+".";
         if(r=="Overlapping or combined rolls"){
             if(spare.MultiplePhysical)return "The spare shows two physical damage lines, so its total can't be trusted.";
@@ -965,8 +965,11 @@ sealed class VerdictBanner {
     }
     const float Pad=9,Head=30,BodyRow=22,SmallRow=19,TextLeft=22,TextWidth=464;
     static Font Face(Style s){return new Font("Cambria",s==Style.Body?18f:15f,GraphicsUnit.Pixel);}
+    // Typographic measuring: Windows adds padding to the default format,
+    // which wrapped a line that fits (CI, 15 Dec 2026).
     static int Wraps(Graphics g,string text,Font font){
-        float h=g.MeasureString(text,font,(int)TextWidth).Height;
+        float h;
+        using(var fmt=new StringFormat(StringFormat.GenericTypographic))h=g.MeasureString(text,font,(int)TextWidth,fmt).Height;
         return Math.Max(1,Math.Min(2,(int)Math.Round(h/font.GetHeight(g))));
     }
     // Logical height at a width of 500. A reason may wrap once.
@@ -989,7 +992,7 @@ sealed class VerdictBanner {
         int height=Height;
         using(var bar=new SolidBrush(Tone))
         using(var title=new Font("Cambria",25f,FontStyle.Bold,GraphicsUnit.Pixel))
-        using(var fmt=new StringFormat{Trimming=StringTrimming.EllipsisCharacter})
+        using(var fmt=new StringFormat(StringFormat.GenericTypographic){Trimming=StringTrimming.EllipsisCharacter})
         using(var one=new StringFormat(fmt){FormatFlags=StringFormatFlags.NoWrap}){
             g.FillRectangle(bar,2,2,6,height-2);
             Symbol(g,Tone,TextLeft+9,Pad+Head/2-1,!Question && !(rings && Kind==GearVerdict.CheckFirst));
