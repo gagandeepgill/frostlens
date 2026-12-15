@@ -32,6 +32,19 @@ static class CardWidthChecks {
         }
     }
     public static void Run(Model model,Action<bool,string> expect){
+        // Every backpack column gives worn left and every stash column worn right,
+        // at both sizes, in window coordinates (Lens converts from the Shift crop).
+        foreach(var size in new[]{new Size(2560,1369),new Size(1920,1080)}){
+            int hh=size.Height;
+            for(int col=0;col<12;col++){
+                int x=(int)(size.Width-hh*.6+hh*.59*(col+.5)/12);
+                expect(Comparison.UsualSide(size,new Point(x,(int)(hh*.7)))==-1,size.Width+" backpack column "+(col+1)+" is worn left");
+            }
+            for(int col=0;col<12;col++){
+                int x=(int)(hh*.6*(col+.5)/12);
+                expect(Comparison.UsualSide(size,new Point(x,(int)(hh*.55)))==1,size.Width+" stash column "+(col+1)+" is worn right");
+            }
+        }
         int h=1369;
         var wide=Rectangle.FromLTRB(1330,200,2392,640);
         // Detect's fixed box for this card: center +- 0.253 h, narrower than the card.

@@ -548,7 +548,8 @@ partial class Lens : ApplicationContext {
                 }
                 if(shift){
                     var canInspect=altEnabled && trackEquipped;
-                    bool manual=guessSide && crop.Left==game.Left && crop.Right==game.Right;
+                    // From the window, not the crop: a crop near a window edge is narrower.
+                    int manual=guessSide?Comparison.UsualSide(game.Size,new Point(pos.X+crop.Left-game.Left,pos.Y+crop.Top-game.Top)):0;
                     string why=null;
                     var comparison=await Task.Run(()=>Comparison.Read(b,pos,model,build,canInspect,detailed,manual,w=>why=w));
                     if(revision!=version)return;

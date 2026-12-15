@@ -314,5 +314,23 @@ static class ReplayCards {
                 .I(panel,under).Expect("checked","10").Expect("pending","none").Seed(name).Step("Alt",alt,icon).Expect("saved",name+(i==0?" partial":""))
                 .Step("Shift",shift,p).Expect("read","yes").Expect("panel","shown").Expect("worn",ring?"unknown":"right").Expect("pending","none");
         }
+        // No Alt save, pointer at the window's edge columns: the Shift crop is
+        // narrower than the window there, and the usual side still applies.
+        int gloves=Slot("gloves");
+        var edges=new[]{
+            new{Name="bag-col10",At=new Point(2520,930),Spare=1890,Worn=1270,Side="left"},
+            new{Name="stash-col1",At=new Point(40,760),Spare=60,Worn=680,Side="right"}};
+        foreach(var e in edges){
+            var at=P(e.At.X,e.At.Y);string frame=tag+"-edge-"+e.Name+".png";
+            using(var s=new Scene(false)){
+                ShiftCard(s,new ShiftFrameChecks.Card{Left=e.Spare,Top=580,Width=600,Rows=StashSpare(gloves)});
+                ShiftCard(s,new ShiftFrameChecks.Card{Left=e.Worn,Top=580,Width=600,Rows=Plain(StashWorn(gloves))});
+                Pointer(s,at);Save(s,folder,frame);
+            }
+            yield return new CaseFile{Size=tag,Name="edge-"+e.Name+"-usual-side",
+                Note="Shift on spare gloves at the "+(e.Side=="left"?"backpack's right":"stash's left")+" edge, no Alt save: the usual side is "+e.Side+"."}
+                .I(panel,under).Expect("checked","10").Expect("pending","none").Seed("gloves")
+                .Step("Shift",frame,at).Expect("read","yes").Expect("panel","shown").Expect("worn",e.Side).Expect("pending","none");
+        }
     }
 }

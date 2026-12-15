@@ -237,7 +237,7 @@ sealed class Comparison {
             basis.Top-box.Bottom<=8*basis.Height &&
             Math.Abs(box.Left+box.Width/2-basis.Left-basis.Width/2)<=4*basis.Height;
     }
-    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true,bool detailed=false,bool guessSide=false,Action<string> why=null){
+    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true,bool detailed=false,int usualSide=0,Action<string> why=null){
         int h=frame.Height;
         var a=Detect.Find(frame,mouse,h);
         if(a.IsEmpty)return null;
@@ -298,8 +298,9 @@ sealed class Comparison {
         cards.Height=Math.Min(frame.Height,Math.Max(footer,Math.Min(cards.Bottom,bottom)))-cards.Top;
         // The owner's usual layout: the worn card is on the left in the
         // backpack and on the right in the stash or a shop. Never apply it
-        // elsewhere or when a caption is partially readable.
-        int usual=guessSide && noMarker?UsualSide(frame.Size,mouse):0;
+        // elsewhere or when a caption is partially readable. The caller works
+        // it out from the whole window: a Shift crop near an edge is narrower.
+        int usual=noMarker?usualSide:0;
         var pair=Match(l,r,Caption(first,l),Caption(second,r),build,cards,noMarker && altEnabled,detailed,usual);
         // Windows OCR can drop a leading "20%". When that leaves the pair with
         // no shared stat, re-read the unclear values of each card from this
@@ -353,7 +354,7 @@ sealed class Comparison {
         return a;
     }
     // Left (-1) over the backpack, right (+1) over the stash or shop panel
-    // on the left of the window, otherwise none. The frame is the whole window.
+    // on the left of the window, otherwise none. Window size and window coordinates.
     public static int UsualSide(Size frame,Point mouse){
         int h=frame.Height;
         if(Backpack(frame,mouse))return -1;
