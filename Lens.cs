@@ -361,7 +361,8 @@ class Lens : ApplicationContext {
                     build.FilterChanges();
                 }
                 if(shift){
-                    var comparison=await Task.Run(()=>Comparison.Read(b,pos,model,build));
+                    var canInspect=altEnabled && trackEquipped;
+                    var comparison=await Task.Run(()=>Comparison.Read(b,pos,model,build,canInspect));
                     if(!Valid(revision,requested) || active!=profiles.Selected)return;
                     if(inventory)active.Inventory=build.Inventory;
                     if(comparison==null){Status("Need two readable items of the same type");return;}

@@ -49,9 +49,15 @@ class Build {
     public bool NeedsCheck(string slot){return Inventory.Pending.Contains(Key(slot));}
     public bool SeenOnAlt(string slot){return !NeedsCheck(slot) && Inventory.Inspected.Contains(Key(slot));}
     public void ClearTracked(){tracked.Clear();Inventory=new Inventory();}
+    bool AcceptReading(string key,Reference next){
+        if(next!=null && next.CanTrackOver(Stored(key)))return true;
+        // An incomplete new reading cannot confirm the older Alt identity.
+        if(Inventory.Inspected.Remove(key))Inventory.Pending.Add(key);
+        return false;
+    }
     public bool Track(Reference item){
         // The equipped caption doesn't say which ring position it belongs to.
-        if(Custom || item==null || item.Slot=="rings" || !item.CanTrackOver(Stored(item.Slot)))return false;
+        if(Custom || item==null || item.Slot=="rings" || !AcceptReading(item.Slot,item))return false;
         Inventory.Pending.Remove(item.Slot);
         Inventory.Inspected.Remove(item.Slot);
         tracked[item.Slot]=item;
@@ -60,7 +66,7 @@ class Build {
     public bool Inspect(string position,Item item){
         if(Custom || position==null || item==null || (position=="rings2"?"rings":position)!=item.Slot)return false;
         var read=Reference.Read(item,forChecklist:true);
-        if(read==null || !read.CanTrackOver(Stored(position)))return false;
+        if(!AcceptReading(position,read))return false;
         tracked[position]=read;
         Inventory.Pending.Remove(position);
         Inventory.Inspected.Add(position);

@@ -147,6 +147,9 @@ class Check {
             Expect(!result.TrackEquipped(build) && build.SeenOnAlt("boots") && build.Saved("boots")==saved,
                 "an inferred side never writes back or replaces Alt confirmation");
         }
+        var disabled=Comparison.Match(worn,faster,false,false,build,Rectangle.Empty,false);
+        Expect(disabled.Checklist.Pick==null && !disabled.Verdict.Detail.Contains("Alt"),
+            "disabled tracking gives no Alt prompt or inferred side");
         using(var misplaced=Boots(true,20,false,false,441)){
             var result=Comparison.Read(misplaced,new Point(1550,636),model,build).Result;
             Expect(result!=null && result.Checklist.Pick==null,"a misplaced caption blocks an Alt match");
@@ -168,6 +171,18 @@ class Check {
         neutral(read(rows.Select(x=>x.Replace("+63","+64")).ToArray()),faster,"a changed roll breaks the match");
         neutral(read(rows.Take(rows.Length-1).ToArray()),faster,"a partial reread cannot identify a side");
         neutral(worn,read(rows.Select(x=>x.Replace("+63","+64")).ToArray()),"two cards with the same name are uncertain");
+        var uncertain=read(new[]{"Fleet March","Bound Boots","30% increased Movement Speed",
+            "+105 to maximum Life","+85 to maximum Life"});
+        var conflict=Comparison.Match(worn,uncertain,false,true,build,Rectangle.Empty);
+        Expect(conflict!=null && !conflict.TrackEquipped(build) && !build.SeenOnAlt("boots"),
+            "a rejected captioned item revokes the previous Alt match");
+        neutral(worn,faster,"a rejected equipped reading cannot reverse the next verdict");
+        Expect(build.Inspect("boots",worn),"repeat a full inspection");
+        var changed=read(rows.Take(rows.Length-1).Select(x=>x.Replace("+63","+64")).ToArray());
+        Expect(!build.Inspect("boots",changed) && !build.SeenOnAlt("boots"),
+            "a changed roll cannot excuse a missing roll on the same named item");
+        neutral(worn,faster,"a rejected Alt inspection revokes the previous match");
+        Expect(build.Inspect("boots",worn),"a full reread restores the match");
         build.Inventory.Pending.Add("boots");
         neutral(worn,faster,"a pending slot blocks a previous Alt match");
         var partial=read(rows.Take(rows.Length-1).ToArray());

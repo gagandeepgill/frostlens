@@ -120,8 +120,9 @@ sealed class Reference {
         // A checklist can match without a usable number. Also reject an
         // incomplete reread of an item we already know in more detail.
         if(Ambiguous || numbers.Count==0)return false;
-        return previous==null || previous.Name!=Name || numbers.Count>=previous.numbers.Count ||
-            numbers.Any(p=>previous.Get(p.Key)!=p.Value);
+        if(previous==null || previous.Name!=Name || previous.baseName!=baseName)return true;
+        if(Name!=baseName)return previous.numbers.Keys.All(numbers.ContainsKey);
+        return numbers.Count>=previous.numbers.Count || numbers.Any(p=>previous.Get(p.Key)!=p.Value);
     }
     public bool MatchesAlt(Reference other){
         return other!=null && !Ambiguous && !other.Ambiguous && numbers.Count>=2 &&

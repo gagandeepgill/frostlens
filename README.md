@@ -26,7 +26,7 @@ The recommendation uses readable build stats on both cards. Each target can be g
 
 A trade-off means you gain one priority and lose another. More targets can still come with weaker rolls. These counts cover the visible items alone. FrostLens cannot determine your character’s resistance caps or total damage. A target can appear without a numerical comparison, for example when only one item has movement speed. Check the tooltips if text is obscured or unclear.
 
-If you see **CHECK FIRST** because FrostLens can't tell which item you're wearing, hold **Alt** over the equipped item until it's tracked. Release Alt, then hold **Shift** over the spare item. Check that **Worn · Alt match** points to the item you still have on. Recheck with Alt after swapping gear.
+If **CHECK FIRST** asks for Alt, hold **Alt** over the named item you are wearing. Make sure Alt and tracking are enabled. Release Alt, then hold **Shift** over the spare item. Check that **Worn · Alt match** points to the item you still have on. Recheck with Alt after swapping gear.
 
 An English “Equipped” or “Currently equipped” label takes priority. If both labels are absent, FrostLens can use the last confirmed Alt inspection for that slot on this preset. The item name, base and all stored comparison numbers must match one side exactly, with at least two numbers. Rings, matching names on both sides, changed icons and incomplete matches stay undirected. Items saved manually, imported or tracked only through Shift cannot establish a side this way. An Alt match never overwrites your references.
 
@@ -42,9 +42,9 @@ The shortcut listens for the physical **I** key while the game is in front and t
 
 ### Inventory OCR and automatic gear updates
 
-Hover an **equipped** item and hold **Alt** still until the tooltip is read. **Equipped · Tracked** means the item is now the reference for the active Ice Shot preset. No save button is needed. The guide shows **Seen on Alt**. In the desktop layout FrostLens calls the left ring Ring 1 and the right ring Ring 2. Check the selected position when comparing a ring from your backpack.
+Hover an **equipped** item and hold **Alt** still until the tooltip is read. A message like **Equipped boots · Tracked** means the item is now the reference for the active Ice Shot preset. No save button is needed. If the tooltip is crowded, look for **Seen on Alt** in the gear guide. In the desktop layout FrostLens calls the left ring Ring 1 and the right ring Ring 2. Check the selected position when comparing a ring from your backpack.
 
-A fresh Alt or Shift press can also spot changed icons in the same capture. When a slot changes, FrostLens stops using its old numbers. The tray and gear guide tell you which item needs another Alt inspection. For example, if a chest changes, its old evasion can no longer support a Hybrid helmet recommendation. A Shift comparison with one clear equipped caption also refreshes that slot and shows **Equipped · tracked**. Shift alone can't identify ring positions.
+A fresh Alt or Shift press can also spot changed icons in the same capture. When it detects a changed icon, FrostLens stops using its old numbers. The tray and gear guide tell you which item needs another Alt inspection. For example, if a chest changes, its old evasion can no longer support a Hybrid helmet recommendation. A Shift comparison with one clear equipped caption also refreshes that slot and shows **Equipped · tracked**. Shift alone can't identify ring positions.
 
 **Track equipped gear** enables all three tracking gestures by default. Right-click the snowflake to turn it off, discard automatic readings and restore manual and imported references. Manually saving or clearing a slot replaces its automatic reading. A confirmed PoB import replaces that build's references. Gear and small icon fingerprints stay in memory until exit. Restart or import a fresh set when changing characters. Recheck your bow and quiver after switching weapon sets.
 
@@ -143,7 +143,7 @@ The previous Shift card failed the amber banner check for a 12-point fire resist
 
 ## Shift recommendations, December 14, 2026
 
-Check.PickChecks uses the same two helmets for both previews. A 90-life helmet wins before Hybrid. The 212-energy-shield candidate pairs with a saved 279-evasion chest for Ghost Dance. The shift-pick command writes helmet-before.png and helmet-ready.png. The extra Dexterity loss case used to hide the stage choice. It now keeps the pre-switch advice. Reversing the equipped marker reverses the comparison. No marker means no pick.
+Check.PickChecks uses the same two helmets for both previews. A 90-life helmet wins before Hybrid. The 212-energy-shield candidate pairs with a saved 279-evasion chest for Ghost Dance. The shift-pick command writes helmet-before.png and helmet-ready.png. The extra Dexterity loss case used to hide the stage choice. It now keeps the pre-switch advice. Reversing the equipped marker reverses the comparison. Without a readable caption or a unique confirmed Alt match, Shift gives no directional pick.
 
 Check.CompareChecks and Check.ChecklistChecks exercise the recommendation on generated frames through Windows OCR. These checks use sample values. They cannot establish actual equipment, passive allocation, complete character stats or live overlay placement.
 
