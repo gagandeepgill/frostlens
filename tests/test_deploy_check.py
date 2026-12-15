@@ -124,6 +124,8 @@ class DeployCheckTest(unittest.TestCase):
                 {'id': 5, 'name': 'OCR and timing checks (known runner differences)', 'status': 'completed',
                  'conclusion': ocr},
                 {'id': 6, 'name': 'Docs check', 'status': 'completed', 'conclusion': 'success'}]
+        if ocr is None:
+            runs = [r for r in runs if r['id'] != 5]
         for r in runs:
             r['app'] = {'slug': 'github-actions'}
         runs_file = self.api / 'repos' / OWNER_REPO / 'commits' / sha / 'check-runs'
@@ -235,6 +237,12 @@ class DeployCheckTest(unittest.TestCase):
         code, text = self.deploy('check', self.new[:7])
         self.assertEqual(code, 3, text)
         self.assertFalse((self.top / 'work').exists())
+
+    def test_build_job_runs_ocr_checks(self):
+        self.set_ci(self.new, ocr=None)
+        code, text = self.deploy('check', self.new[:7])
+        self.assertEqual(code, 0, text)
+        self.assertIn('since PR 99 the build job runs', self.row(text, 'CI OCR job'))
 
     def test_new_ocr_failure_fails(self):
         self.set_ci(self.new, ocr='failure', log='x Failed: belt\nx Failed: inventory OCR started\n')

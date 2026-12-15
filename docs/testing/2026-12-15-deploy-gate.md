@@ -13,7 +13,7 @@ Run in Git Bash on the PC, game closed, from any checkout at or past this script
 | clean clone | `Projects\frostlens-deploy-<short>` (or `--work DIR`) is a new clone, or an existing clean one at that commit. A folder that is anything else is left alone and the row fails |
 | CI build job | "Build and stable checks" succeeded on that exact commit. A docs-only commit runs no Windows checks: run the workflow by hand or deploy the commit that ran it. A cancelled run (a newer push to main) fails too |
 | CI PoB job | success or skipped |
-| CI OCR job | success, or failed only on the known runner case (`advanced ranged percent recovery for belt`). If the log can't be read, the PC rows judge |
+| CI OCR job | from PR 99 there is none: the build job runs gear-store, Check.exe and background (info row). For an older commit: success, or failed only on the known runner case (`advanced ranged percent recovery for belt`); if the log can't be read, the PC rows judge |
 | new build, new stamp | `bash build.sh` prints `Build <short> (<date>)` with no "local changes" and the exe's Product version says the same |
 | PC gear-store, Check.exe, background, gear-lab | each exits 0 on this PC with real Windows OCR |
 | replay | `bin/Check.exe replay Documents\FrostLensReplay` (or `--replay DIR`) exits 0: no WRONG, no broken |
