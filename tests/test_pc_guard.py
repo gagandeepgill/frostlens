@@ -88,6 +88,8 @@ class GuardTest(unittest.TestCase):
                         '(cd bin && ./Check.exe background)', './bin/Check.exe gear-store > out.txt 2>&1',
                         './bin/Check.exe gear-lab integration', 'bin\\Check.exe background',
                         './bin/Check.exe gear-store && ./bin/Check.exe background',
+                        './bin/Check.exe replay ~/Documents/FrostLensReplay',
+                        'bin\\Check.exe replay "%USERPROFILE%\\Documents\\FrostLensReplay"',
                         'python -B tests/new_candidate.py', 'python -I -B tests/greatbow.py',
                         'python -I -B tests/test_pc_guard.py'):
             self.allowed(command)

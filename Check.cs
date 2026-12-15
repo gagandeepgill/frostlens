@@ -20,6 +20,7 @@ partial class Check {
         "gear-store                 saved-gear checks",
         "gear-lab [integration]     PoB helper checks",
         "slots                      which worn slot the pointer is on (no OCR)",
+        "replay <folder>            whole-app replay of private game frames (.case files)",
         "shift-preview <frame>      Shift comparison on a saved frame",
         "shift-checklist <frame>    Shift checklist on a saved frame",
         "shift-pick <folder>        picks on saved frames",
@@ -42,6 +43,11 @@ partial class Check {
             WornRetryChecks.Run(new Model(),Expect);
             Console.WriteLine(checks+" gear storage checks passed");
             return;
+        }
+        if(args.Length>0 && args[0]=="replay"){
+            if(args.Length!=2)UnknownMode("replay");
+            Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
+            Environment.Exit(ReplayChecks.Run(args[1]));
         }
         if(args.Length>0 && args[0]=="slots"){
             SlotHoverChecks.Run(Expect);
@@ -399,6 +405,7 @@ partial class Check {
         CenteredSlotChecks.Run(Expect);
         InventoryChecks.Run(m,Expect);
         AltSlotChecks.Run(Expect);
+        ReplayChecks.SelfCheck(Expect);
         ShiftFrameChecks.Run(m,Expect);
         AdvancedChecks(m);
         MotionChecks();
