@@ -10,6 +10,7 @@ enum GearVerdict { CheckFirst, Keep, Replace }
 // tell whether another point of speed is worth giving up 100 life.
 sealed class GearPick {
     public readonly string Action,Reason,Before,Drawback,Requirement;
+    public string Eligibility {get;private set;}
     public readonly GearVerdict Verdict;
     public bool Upgrade {get{return Verdict==GearVerdict.Replace;}}
     GearPick(string action,string reason,GearVerdict verdict=GearVerdict.CheckFirst,string before=null,string drawback=null,string requirement=null){
@@ -120,15 +121,19 @@ sealed class GearPick {
     static string Cost(Reference a,Reference b,out bool missing){
         missing=false;
         var costs=new List<string>();
-        foreach(string key in resources){
+        var protectedStats=a.Slot=="quivers"?new[]{"Accuracy","Projectile levels"}.Concat(resources):resources;
+        foreach(string key in protectedStats){
             string x=a.Get(key),y=b.Get(key);
             if(x==null || Change(x,y)>=0)continue;
             string name=key=="Dexterity"?"Dex":key=="Strength"?"Str":key=="Intelligence"?"Int":key;
             if(y==null)missing=true;
             string loss=y==null?x:(Number(x)-Number(y)).ToString("0.##",CultureInfo.InvariantCulture)+(x.EndsWith("%")?"%":"");
-            costs.Add(y==null?loss+" "+name+" on equipped":"−"+loss+" "+name);
+            costs.Add(y==null && a.Slot!="quivers"?loss+" "+name+" on equipped":"−"+loss+" "+name);
         }
-        return string.Join("  ·  ",costs);
+        string text=string.Join("  ·  ",costs);
+        if(a.Slot=="quivers" && text.Length>48 && costs.Count>2)
+            return string.Join(" · ",costs.Take(2))+" +"+(costs.Count-2)+" more";
+        return text;
     }
 
     // Only gear in other slots can support a transition. Saved gear is
@@ -214,13 +219,31 @@ sealed class GearPick {
 
     public static GearPick Choose(Item worn,Item next,Reference a,Reference b,Build build){
         if(build.Custom)return null;
+        bool block;
+        string eligibility=Requirements.Check(worn,a,b,build,out block);
+        var pick=Score(worn,next,a,b,build,block);
+        if(block && pick.Upgrade){
+            pick=new GearPick("Check candidate requirements first",pick.Reason,before:pick.Before,
+                drawback:pick.Drawback,requirement:pick.Requirement);
+        }
+        pick.Eligibility=eligibility;
+        return pick;
+    }
+    static GearPick Score(Item worn,Item next,Reference a,Reference b,Build build,bool blocked){
+        if(a.UnclearBonus!=null || b.UnclearBonus!=null)
+            return new GearPick("Check both items","Recheck "+(a.UnclearBonus??b.UnclearBonus)+" on both quivers");
         if(a.Ambiguous || b.Ambiguous || worn.Stats.Concat(next.Stats).Any(s=>
             Regex.IsMatch(s.Text,@"\band (fire|lightning|cold) resistances?",RegexOptions.IgnoreCase)))
             return new GearPick("Check both items","Overlapping or combined rolls");
-        var active=Compare(worn,next,a,b);
-        if(active.Unknown!=null)return new GearPick("No clear pick","Compare "+active.Unknown+" on both items");
         bool missing;
         string cost=Cost(a,b,out missing);
+        // These rolls aren't counted as targets. Keep their cost visible
+        // even if another pair of targets already makes this a trade-off.
+        if(a.Slot=="quivers" && (Change(a.Get("Accuracy"),b.Get("Accuracy"))<0 ||
+            Change(a.Get("Projectile levels"),b.Get("Projectile levels"))<0))
+            return new GearPick("Check quiver losses",cost);
+        var active=Compare(worn,next,a,b);
+        if(active.Unknown!=null)return new GearPick("No clear pick","Compare "+active.Unknown+" on both items");
         var penalties=next.Stats.Where(s=>Targets.Penalty(s.Text)).ToArray();
         bool penalty=penalties.Length>0;
         if(a.Slot=="bows"){
@@ -252,16 +275,38 @@ sealed class GearPick {
         if(staged && (active.Wins || active.Loses)){
             var early=Build.Defaults()[0];
             var before=Compare(Examples.Regrade(worn,early),Examples.Regrade(next,early),a,b);
+            // A shared improvement can hide a lost Early stat, for example
+            // faster boots with no Life. Check the current setup separately.
+            if(active.Wins && before.Better!=null && before.Worse!=null && !Resource(before.Worse)){
+                string key=before.Worse;
+                string value=a.Get(key);
+                string loss=(value==null?"":value+" ")+key;
+                string interim="Equipped  ·  "+loss;
+                string partner=Partner(build,b);
+                string need=build.Hybrid?"Ghost Dance":"optional crit swap";
+                if(partner==null)need=build.Hybrid?"ES helmet + evasion chest":"crit on other gear";
+                if(cost!="" || penalty)
+                    return new GearPick("Keep equipped  ·  Check "+loss,
+                        penalty || cost.Length>48?"Check penalties and requirements":cost,before:interim);
+                if(!build.StageConfirmed || partner==null)
+                    return new GearPick("Keep equipped  ·  Check "+need,
+                        "Save candidate  ·  Equipped has "+loss,before:interim);
+                return new GearPick("Check before swapping",
+                    (build.Hybrid?"Hybrid":"Critical")+" active  ·  Equipped has "+loss,before:interim);
+            }
             if(active.Wins && before.Loses || active.Loses && before.Wins){
                 string stage=build.Hybrid?"Hybrid":"Critical";
                 string partner=Partner(build,active.Wins?b:a);
                 string key=before.Wins?before.Better:before.Worse;
                 string value=(before.Wins?b:a).Get(key);
                 string interim=(before.Wins?"Candidate":"Equipped")+"  ·  "+key+(value==null?"":"  "+value);
-                bool swap=partner!=null?active.Wins:before.Wins;
+                bool ready=partner!=null && build.StageConfirmed;
+                bool swap=ready?active.Wins:before.Wins;
+                if(swap && blocked)
+                    return new GearPick("Check candidate requirements first","Keep equipped until eligibility is clear",before:interim);
                 if(swap && (penalty || cost!=""))
                     return new GearPick("Check before swapping",penalty || cost.Length>48?"Check losses and requirements on both items":cost,before:interim);
-                if(partner!=null)return new GearPick((active.Wins?"Use candidate":"Keep equipped")+" for "+stage,
+                if(ready)return new GearPick((active.Wins?"Use candidate":"Keep equipped")+" for "+stage,
                     partner+"  ·  Check "+(build.Hybrid?"Ghost Dance":"crit investment"),before:interim);
                 return new GearPick((before.Wins?"Use candidate":"Keep equipped")+" before "+stage,
                     (active.Wins?"Save candidate":"Switch back")+" for "+(build.Hybrid?"Ghost Dance + evasion chest":"the crit swap"),before:interim);

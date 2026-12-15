@@ -15,6 +15,7 @@ class Stat {
 }
 class Item {
     public string Name, Slot, Base, Summary, Focus, Why, Comparison;
+    public Requirements Needs;
     public string State;
     public string[] Changes=new string[0];
     public int Matched,TitleTop;
@@ -144,6 +145,7 @@ class Model {
         if(slot==null || a.Any(t=>Key(t).Contains("unidentified")))return null;
 
         var item=new Item{Slot=slot,Base=data==null?Title(slot):Title(data[1])};
+        item.Needs=Requirements.Tooltip(a.Skip(index+1));
         item.BaseBox=parts[index].Box;
         item.TextBoxes=raw.Select(l=>l.Box).Where(box=>!box.IsEmpty).ToArray();
         item.Name=item.Base;
@@ -162,9 +164,10 @@ class Model {
             if(Has(k,"unidentified|unldentified"))return null;
             if(Has(k,"inspect|pricecheck|compare|merchant|inventory|equipped|^corrupted$|sellvalue"))break;
             if(k.Length<3)continue;
-            // A missing bow cost must not disappear and turn an unreadable swap green.
-            bool bowCost=slot=="bows" && Has(k,"projectilerange|accuracyrating");
-            if(!bowCost && !Regex.IsMatch(s,"[0-9]") && !Has(k,"reducedattributerequirements|additionalarrow|resistance|maximumlife|increasedmovement|increasedattack|increasedphys|increaseddamage|increasedprojectile|tos[p]irit|toevasionrating|criticalhit|levelofallprojectile|maximumenergyshield|stunthreshold|reducedrequirements"))continue;
+            // Keep a cost label even when OCR dropped the number.
+            bool cost=slot=="bows" && Has(k,"projectilerange|accuracyrating") ||
+                slot=="quivers" && Has(k,"accuracy|level.*projectile");
+            if(!cost && !Regex.IsMatch(s,"[0-9]") && !Has(k,"reducedattributerequirements|additionalarrow|resistance|maximumlife|increasedmovement|increasedattack|increasedphys|increaseddamage|increasedprojectile|tos[p]irit|toevasionrating|criticalhit|levelofallprojectile|maximumenergyshield|stunthreshold|reducedrequirements"))continue;
             if(Has(k,"^(requires|requirement|level[0-9]|quality|itemlevel|sockets|durability|prefix|suffix)"))continue;
             if(Has(k,"^(evasionrating|energyshield|armour|physicaldamage|elementaldamage|attackspersecond|criticalhitchance|spirit)$") && !Regex.IsMatch(s,@"^[+\d]")){
                 summary.Add(Title(s));continue;

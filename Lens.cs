@@ -49,7 +49,7 @@ class Lens : ApplicationContext {
         }
     }
     void SelectBuild(Build b){
-        Reset();profiles.Selected=b;
+        Reset();profiles.Selected.ConfirmedStats=null;profiles.Selected=b;
         try{profiles.Save();}catch(Exception){MessageBox.Show("The profile is active for this session. Windows could not save it.","FrostLens");}
         MenuBuilds();
     }
@@ -57,7 +57,8 @@ class Lens : ApplicationContext {
         builds.Text="Switch build    /    "+profiles.Selected.Name;
         builds.DropDownItems.Clear();
         foreach(var b in profiles.All){
-            var li=new ToolStripMenuItem(b.Name){Checked=b==profiles.Selected};
+            string label=b.Name+(b.Source==null?"":"   /   "+b.LoadoutLabel);
+            var li=new ToolStripMenuItem(label.Replace("&","&&")){Checked=b==profiles.Selected};
             li.Click+=(s,e)=>SelectBuild(b);builds.DropDownItems.Add(li);
         }
         builds.DropDownItems.Add("Manage custom builds…",null,(s,e)=>Choose());
@@ -119,9 +120,20 @@ class Lens : ApplicationContext {
         var menu=new ContextMenuStrip();
         menu.Items.Add("FrostLens   /   Gear highlights").Enabled=false;
         menu.Items.Add(status);
-        menu.Items.Add("Import equipped gear from PoB 2…",null,(s,e)=>ImportGear());
+        var import=new ToolStripMenuItem("Import equipped gear from PoB 2…");
+        import.DropDownItems.Add("Weapon set 1…",null,(s,e)=>ImportGear(1));
+        import.DropDownItems.Add("Weapon set 2…",null,(s,e)=>ImportGear(2));
+        menu.Items.Add(import);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Show sample for 12 seconds",null,(s,e)=>Preview());
+        var stats=new ToolStripMenuItem("Confirm totals for next comparison…");
+        menu.Items.Add(stats);
+        stats.Click+=(s,e)=>{
+            if(choosing || closing)return;
+            choosing=true;Reset();
+            try{Requirements.Confirm(profiles.Selected);}
+            finally{choosing=false;}
+        };
         var alt=new ToolStripMenuItem("Check one item on Alt"){Checked=true,CheckOnClick=true};
         alt.Click+=(s,e)=>{altEnabled=alt.Checked;Reset();};
         menu.Items.Add(alt);
@@ -156,6 +168,17 @@ class Lens : ApplicationContext {
         compact.Click+=(s,e)=>{panel.Compact=compact.Checked;Reset();};
         menu.Items.Add(compact);
         builds=new ToolStripMenuItem();MenuBuilds();menu.Items.Add(builds);
+        var stage=new ToolStripMenuItem{CheckOnClick=true};
+        menu.Opening+=(s,e)=>{
+            var b=profiles.Selected;
+            stats.Enabled=!b.Custom && shiftEnabled;
+            stats.Text=b.ConfirmedStats==null?"Confirm totals for next comparison…":"Update confirmed totals for next comparison…";
+            stage.Visible=!b.Custom && (b.Hybrid || b.Crit);
+            stage.Text=b.Hybrid?"I use Ghost Dance now":"I use critical hits now";
+            stage.Checked=b.StageConfirmed;
+        };
+        stage.Click+=(s,e)=>{Reset();profiles.Selected.StageConfirmed=stage.Checked;};
+        menu.Items.Add(stage);
         var market=new ToolStripMenuItem("Greatbow prices • Conquerors of Wraeclast");
         market.DropDownItems.Add("Compare +3 Greatbows on Trade",null,(s,e)=>OpenLink(Market.Greatbows));
         market.DropDownItems.Add("Compare +3 bows with an extra arrow",null,(s,e)=>OpenLink(Market.ArrowBows));
@@ -179,7 +202,7 @@ class Lens : ApplicationContext {
         trackEquipped=enabled;
         if(!enabled)foreach(var build in profiles.All)build.ClearTracked();
     }
-    void ImportGear(){
+    void ImportGear(int weaponSet){
         if(choosing||closing)return;
         if(profiles.Selected.Custom){
             MessageBox.Show("Select an Ice Shot build to compare equipped items.","FrostLens");
@@ -192,11 +215,13 @@ class Lens : ApplicationContext {
                 Filter="Character response (*.json)|*.json",FileName="poe_api_response.json",RestoreDirectory=true}){
                 if(dialog.ShowDialog()!=DialogResult.OK)return;
                 Equipment gear;
-                using(var file=File.OpenRead(dialog.FileName))gear=Equipment.Read(file,model);
+                using(var file=File.OpenRead(dialog.FileName))gear=Equipment.Read(file,model,weaponSet);
                 var build=profiles.Selected;
                 if(MessageBox.Show(gear.Preview(build),"FrostLens   /   Check your gear",MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
                 gear.Apply(build);
+                latest=null;
+                MenuBuilds();
                 Status(gear.Count+" positions loaded");
             }
         }catch(Exception){
@@ -212,7 +237,7 @@ class Lens : ApplicationContext {
         using(var stream=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("license"))){
             f.Controls.Add(new TextBox{Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
                 Font=new Font("Segoe UI",11),BackColor=Color.FromArgb(18,29,42),ForeColor=Color.AliceBlue,
-                Text="FrostLens is independent and has no affiliation with or endorsement from Grinding Gear Games.\r\n\r\nPress I once to open inventory. After a short delay FrostLens checks the ten supported slots on the right. It uses saved stats and flags icon changes. Hidden modifiers require a PoB import or a tooltip. Pressing I in chat or to close inventory can also trigger one local capture. Disable Check inventory on I in the tray to stop it.\r\n\r\nHold Shift over an item to compare two visible English tooltips. Hold Shift + Alt for a detailed comparison with both checks enabled. Adding the second key starts a new comparison if the first check already ran. Release either key or click to clear details. Release both before checking again. Each new hold can read one local screen crop, even if no items are visible. Turn this off in the tray menu. Alt and Shift check visible equipment icons in that same crop. Changed icons flag old stats for review. Hold Alt over the equipped item to refresh it. The left ring is Ring 1 and the right is Ring 2. Shift can remember a marked equipped item outside the ring slots. Turn off Track equipped gear to restore manual and imported references.\r\n\r\nHover an identified item and hold Alt alone. Each hold reads at most one local screen crop, including outside inventory. Keep the pointer still. Release Alt to clear, then hold again for another item. Movement or an eight-second timeout also clears the highlights. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Import equipped gear from the tray using Path of Building 2, or check one equipped item by holding Alt. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to remember the item for this build until exit. Future checks compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Shift can refresh the reference on your next comparison.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nNo images are stored. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
+                Text="FrostLens is independent and has no affiliation with or endorsement from Grinding Gear Games.\r\n\r\nPress I once to open inventory. After a short delay FrostLens checks the ten supported slots on the right. It uses saved stats and flags icon changes. Hidden modifiers require a PoB import or a tooltip. Pressing I in chat or to close inventory can also trigger one local capture. Disable Check inventory on I in the tray to stop it.\r\n\r\nHold Shift over an item to compare two visible English tooltips. Hold Shift + Alt for a detailed comparison with both checks enabled. Adding the second key starts a new comparison if the first check already ran. Release either key or click to clear details. Release both before checking again. Each new hold can read one local screen crop, even if no items are visible. Turn this off in the tray menu. Alt and Shift check visible equipment icons in that same crop. Changed icons flag old stats for review. Hold Alt over the equipped item to refresh it. The left ring is Ring 1 and the right is Ring 2. Shift can remember a marked equipped item outside the ring slots. Turning tracking off restores only unchanged manual and imported references.\r\n\r\nHover an identified item and hold Alt alone. Each hold reads at most one local screen crop, including outside inventory. Keep the pointer still. Release Alt to clear, then hold again for another item. Movement or an eight-second timeout also clears the highlights. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Import equipped gear from the tray using Path of Building 2, or check one equipped item by holding Alt. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to remember the item for this build until exit. Future checks compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Shift can refresh the reference on your next comparison.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nNo images are stored. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
             f.ShowDialog();
         }
     }
@@ -349,6 +374,7 @@ class Lens : ApplicationContext {
                 var pos=new Point(anchor.X-crop.X,anchor.Y-crop.Y);
                 var active=profiles.Selected;
                 var build=active.Snapshot();
+                if(requested==Hold.Shift || requested==Hold.Detail)active.ConfirmedStats=null;
                 if(requested==Hold.Inventory){
                     int count=await Task.Run(()=>build.Inventory.ScanPanel(b));
                     if(!Valid(revision,requested) || active!=profiles.Selected)return;

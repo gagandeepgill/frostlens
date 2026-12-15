@@ -9,11 +9,39 @@ using System.Text.RegularExpressions;
 class Build {
     public string Name, Want="", Avoid="", Gear="";
     public bool Crit, Hybrid, Custom, Mid;
+    // Explicit confirmation for this session. Gear alone cannot prove a passive.
+    public bool StageConfirmed;
     Dictionary<string,Reference> references=new Dictionary<string,Reference>();
     // A fresh observation takes precedence while tracking is on. Keep the
     // user's original manual or PoB reference available when they turn it off.
     Dictionary<string,Reference> tracked=new Dictionary<string,Reference>();
+    // Keep invalidation of the fallback separate from the current automatic read.
+    HashSet<string> stale=new HashSet<string>();
     public Inventory Inventory=new Inventory();
+    // Session only. Presets share a change notification, never another preset's gear.
+    List<Build> presets;
+    string sourceKey;
+    public string LastImportKey {get;private set;}
+    public static string ImportLabel(string key){
+        return key==null?null:string.Join("   /   ",key.Split('\t').Where(s=>s.Length>0));
+    }
+    public string Source {get{return ImportLabel(sourceKey);}}
+    public bool DifferentImport {get{return sourceKey!=null && sourceKey!=LastImportKey;}}
+    public string LoadoutLabel {get{
+        return Source==null?"":(DifferentImport?"Different import   /   ":"")+Source;
+    }}
+    public void SetImport(string source){
+        sourceKey=source;
+        LastImportKey=source;
+        if(presets==null)return;
+        foreach(var other in presets){
+            if(other==this || other.Custom || other.LastImportKey==source)continue;
+            other.LastImportKey=source;
+            other.Inventory.Pending.UnionWith(other.references.Keys);
+            other.ClearTracked();
+        }
+    }
+    public Requirements ConfirmedStats;
     public int Ring=1;
     string Key(string slot){return slot=="rings" && Ring==2?"rings2":slot;}
     public Build ForRing(int n){
@@ -25,6 +53,8 @@ class Build {
         var draft=(Build)MemberwiseClone();
         draft.references=new Dictionary<string,Reference>(references);
         draft.Inventory=Inventory.Snapshot();
+        draft.presets=null;
+        draft.stale=new HashSet<string>(stale);
         draft.tracked=new Dictionary<string,Reference>(tracked);
         return draft;
     }
@@ -48,7 +78,6 @@ class Build {
     public bool IsTracked(string slot){return !NeedsCheck(slot) && tracked.ContainsKey(Key(slot));}
     public bool NeedsCheck(string slot){return Inventory.Pending.Contains(Key(slot));}
     public bool SeenOnAlt(string slot){return !NeedsCheck(slot) && Inventory.Inspected.Contains(Key(slot));}
-    public void ClearTracked(){tracked.Clear();Inventory=new Inventory();}
     // Check the snapshot without invalidating a live reference during OCR.
     public bool IncompleteCaption(Reference next){
         if(Custom)return false;
@@ -57,6 +86,20 @@ class Build {
         // A caption establishes a worn ring, never its position.
         var second=next.Slot=="rings"?Stored("rings2"):null;
         return second!=null && !next.CanTrackOver(second);
+    }
+    public void ClearTracked(){
+        StageConfirmed=false;
+        ConfirmedStats=null;
+        stale.UnionWith(Inventory.Pending.Where(references.ContainsKey));
+        tracked.Clear();
+        Inventory=new Inventory();
+        Inventory.Pending.UnionWith(stale);
+    }
+    void CheckFallback(string key,Reference next){
+        Reference original;
+        if(!references.TryGetValue(key,out original))return;
+        if(next.Same(original))stale.Remove(key);
+        else stale.Add(key);
     }
     bool AcceptReading(string key,Reference next){
         if(next!=null && next.CanTrackOver(Stored(key)))return true;
@@ -67,6 +110,8 @@ class Build {
     public bool Track(Reference item){
         // The equipped caption doesn't say which ring position it belongs to.
         if(Custom || item==null || item.Slot=="rings" || !AcceptReading(item.Slot,item))return false;
+        if(!item.Same(Stored(item.Slot)))ConfirmedStats=null;
+        CheckFallback(item.Slot,item);
         Inventory.Confirm(item.Slot,!item.Same(Stored(item.Slot)));
         Inventory.Inspected.Remove(item.Slot);
         tracked[item.Slot]=item;
@@ -76,6 +121,8 @@ class Build {
         if(Custom || position==null || item==null || (position=="rings2"?"rings":position)!=item.Slot)return false;
         var read=Reference.Read(item,forChecklist:true);
         if(!AcceptReading(position,read))return false;
+        if(!read.Same(Stored(position)))ConfirmedStats=null;
+        CheckFallback(position,read);
         tracked[position]=read;
         Inventory.Confirm(position);
         Inventory.Inspected.Add(position);
@@ -86,7 +133,9 @@ class Build {
     }
     public void Remember(Reference r){
         string key=Key(r.Slot);
+        ConfirmedStats=null;
         Inventory.Reset(key);
+        stale.Remove(key);
         tracked.Remove(key);
         references[key]=r;
     }
@@ -95,24 +144,31 @@ class Build {
         if(first!=null)next["rings"]=first;
         if(second!=null)next["rings2"]=second;
         ClearTracked();
+        stale.Clear();
+        Inventory.Pending.Clear();
         references=next;
+        sourceKey=null;
         if(first==null && second!=null)Ring=2;
         else if(second==null)Ring=1;
     }
     public void Forget(string slot){
         string key=Key(slot);
+        ConfirmedStats=null;
         Inventory.Reset(key);
+        stale.Remove(key);
         tracked.Remove(key);
         references.Remove(key);
     }
     public Build(string name){Name=name;}
     public static List<Build> Defaults(){
-        return new List<Build>{
+        var presets=new List<Build>{
             new Build("Ice Shot · Early"),
             new Build("Ice Shot · Midgame"){Mid=true},
             new Build("Ice Shot · Hybrid"){Hybrid=true},
             new Build("Ice Shot · Critical"){Crit=true}
         };
+        foreach(var build in presets)build.presets=presets;
+        return presets;
     }
     static bool Includes(string text,string csv){
         string key=Regex.Replace(text.ToLowerInvariant(),"[^a-z]","");
