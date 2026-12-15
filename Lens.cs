@@ -223,6 +223,11 @@ class Lens : ApplicationContext {
         }catch(Exception){Status("Could not link build");}
         finally{choosing=false;}
     }
+    // The initial comparison is already visible. Only a linked swap needs
+    // more time, and a late result must never revive an expired hold.
+    internal static long SwapDeadline(long expires,long now,ShiftChecklist check){
+        return check.SwapRequest!=null && now<expires?expires+12000:expires;
+    }
     async void Simulate(Comparison pair,Build active,Rectangle box,int revision){
         var request=pair.Checklist.SwapRequest;
         if(request==null)return;
@@ -241,6 +246,7 @@ class Lens : ApplicationContext {
             finally{if(simulation==source)simulation=null;}
             if(source.IsCancellationRequested || !Valid(revision,Hold.Detail) ||
                 active!=profiles.Selected || path!=active.PobPath || hash!=active.PobRevision)return;
+            expires=Math.Min(expires,time.ElapsedMilliseconds+8000);
             pair.Checklist.Simulation=result;
             try{using(var layer=pair.Render(box.Size))marks.ShowLayer(layer,box.Location);}
             catch(Exception){Reset();}
@@ -485,6 +491,7 @@ class Lens : ApplicationContext {
                     if(trackEquipped)comparison.TrackEquipped(active);
                     var box=comparison.Place(b,pos);
                     if(box.IsEmpty){Status("No space for comparison");return;}
+                    if(detailed)expires=SwapDeadline(expires,time.ElapsedMilliseconds,comparison.Checklist);
 #if TEST
                     if(Game.Mock){Showing=true;return;}
 #endif
