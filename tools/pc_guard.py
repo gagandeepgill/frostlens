@@ -17,8 +17,8 @@ Refused whether or not the game runs:
 Refused while the game runs:
 - starting any FrostLens.exe (a second copy or a test build);
 - stopping FrostLens (taskkill, Stop-Process, kill);
-- Check.exe in any mode but gear-store, background and gear-lab: the others open windows or are
-  not known to be offline;
+- Check.exe in any mode but gear-store, background, gear-lab and replay (saved frames, mocked
+  keys and screen): the others open windows or are not known to be offline;
 - the game's name on a line with a process tool (Get-Process, tasklist, wmic and the like);
 - a screen capture, input or memory call (CopyFromScreen, SendInput, ReadProcessMemory...);
 - tools/record.sh, the one capture allowed beside the game, unless it is this checkout's own copy
@@ -44,7 +44,7 @@ SHELLS = {'Bash', 'PowerShell'}
 GAME_PREFIX = 'pathofexile'
 APP = ('frostlens.exe', 'frostlens')
 CHECK = ('check.exe', 'check')
-OFFLINE_CHECKS = ('gear-store', 'background', 'gear-lab')
+OFFLINE_CHECKS = ('gear-store', 'background', 'gear-lab', 'replay')
 # Commands that only read, copy or report: a name in them is not a start.
 READERS = {'git', 'gh', 'cat', 'type', 'get-content', 'gc', 'head', 'tail', 'less', 'more', 'grep', 'rg',
            'findstr', 'select-string', 'sls', 'ls', 'dir', 'get-childitem', 'gci', 'echo', 'write-output',

@@ -88,6 +88,8 @@ class GuardTest(unittest.TestCase):
                         '(cd bin && ./Check.exe background)', './bin/Check.exe gear-store > out.txt 2>&1',
                         './bin/Check.exe gear-lab integration', 'bin\\Check.exe background',
                         './bin/Check.exe gear-store && ./bin/Check.exe background',
+                        './bin/Check.exe replay ~/Documents/FrostLensReplay',
+                        'bin\\Check.exe replay "%USERPROFILE%\\Documents\\FrostLensReplay"',
                         'python -B tests/new_candidate.py', 'python -I -B tests/greatbow.py',
                         'python -I -B tests/test_pc_guard.py'):
             self.allowed(command)
@@ -129,9 +131,13 @@ class GuardTest(unittest.TestCase):
                 ('bash tools/record.sh start 10 --fps 60', 'arguments other than'),
                 ('bash tools/record.sh', 'arguments other than'),
                 ('bash tools/record.sh begin', 'arguments other than'),
+                ('bash tools/record.sh stop --force', 'arguments other than'),
                 ('FROSTLENS_FFMPEG=/tmp/x bash tools/record.sh start', 'NAME=value'),
                 ('env FROSTLENS_RECORD_OUT=. bash tools/record.sh start', 'NAME=value'),
                 ('export FROSTLENS_RECORD_OUT=.; bash tools/record.sh start', "record.sh's settings"),
+                # Test-only settings from issue 75: a fake grabber and a shorter wait before a forced stop.
+                ('FROSTLENS_RECORD_GRAB=testsrc bash tools/record.sh start', 'NAME=value'),
+                ('export FROSTLENS_RECORD_STOP_WAIT=0; bash tools/record.sh stop', "record.sh's settings"),
                 (f'bash {copy} start', "not this checkout's tools/record.sh"),
                 ('bash "$X/record.sh" start', "not this checkout's tools/record.sh")):
             self.refused(command, holds, cwd=ROOT)
