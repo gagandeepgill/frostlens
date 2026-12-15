@@ -96,9 +96,14 @@ static class GearLabChecks {
             using(var bold=new Font("Arial",13,FontStyle.Bold,GraphicsUnit.Pixel)){
                 g.Clear(Color.Black);
                 g.TranslateTransform(crop.X,crop.Y);
-                // The game draws the rare name in a heavier face than the rows.
-                foreach(var r in shown)
+                // The game draws the rare name in a heavier face than the rows. Draw it
+                // without antialiasing: Windows' grey edge pixels otherwise outnumber the
+                // solid yellow ones on short names (the check frame, not game pixels).
+                foreach(var r in shown){
+                    g.TextRenderingHint=r==shown[0]?System.Drawing.Text.TextRenderingHint.SingleBitPerPixelGridFit:
+                        System.Drawing.Text.TextRenderingHint.SystemDefault;
                     g.DrawString(r.Text,r==shown[0]?bold:font,yellow && r==shown[0]?Brushes.Yellow:Brushes.White,r.Box);
+                }
                 if(missed)g.FillRectangle(Brushes.White,80,91,70,4);
             }
             Item item=model.Read(rows,Build.Defaults()[0]);
