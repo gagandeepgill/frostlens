@@ -789,7 +789,7 @@ class Check {
         Expect(Comparison.Match(worn,boots(30,45,38,24),true,false,build,area).Verdict.Title=="CHECK FIRST",
             "a life loss and speed gain need a check");
         Expect(unknown.Verdict.Title=="WORN ITEM UNKNOWN" && unknown.Checklist.Pick==null &&
-            unknown.Verdict.Detail.Contains("Hold Alt") && unknown.Verdict.Detail.Contains("release") && unknown.Verdict.Detail.Contains("Worn item found") &&
+            unknown.Verdict.Detail.Contains("Hold Alt") && unknown.Verdict.Detail.Contains("release") && unknown.Verdict.Detail.Contains("Saved") &&
             unknown.Verdict.Next.Contains("spare") && unknown.Verdict.Next.Contains("Shift"),"name both items and release between keys");
         Expect(Comparison.Match(worn,worn,true,false,build,area).Verdict.Title=="CHECK FIRST","tie cannot imply a downgrade");
         var custom=new Build("Test"){Custom=true,Want="movement speed"};
@@ -1745,6 +1745,7 @@ class Check {
     [STAThread] public static void Main(string[] args){
         if(args.Length>0 && args[0]=="gear-store"){
             GearStoreChecks.Run(new Model(),Expect);
+            PartialGearChecks.Run(new Model(),Expect);
             Console.WriteLine(checks+" gear storage checks passed");
             return;
         }
@@ -2088,7 +2089,9 @@ class Check {
         FlippedQuivers(m);
         TrackingChecks(m);
         GearStoreChecks.Run(m,Expect);
+        PartialGearChecks.Run(m,Expect);
         InventoryChecks.Run(m,Expect);
+        AltSlotChecks.Run(Expect);
         AdvancedChecks(m);
         MotionChecks();
         Console.WriteLine(checks+" checks passed");

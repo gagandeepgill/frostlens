@@ -34,8 +34,12 @@ sealed partial class Inventory {
         string key=Pending.OrderBy(k=>k).First();
         return "Alt over equipped "+Label(key)+(Pending.Count>1?"  +"+(Pending.Count-1)+" more":"");
     }
+    // Session-only icon shapes from a verified inventory. A tooltip can cover
+    // the heading on the next Alt press. Require corroboration in that frame.
+    readonly Dictionary<string,Icon> panel=new Dictionary<string,Icon>();
     public Inventory Snapshot(){
         var next=new Inventory();
+        foreach(var pair in panel)next.panel.Add(pair.Key,pair.Value);
         foreach(var pair in icons)next.icons.Add(pair.Key,pair.Value);
         next.Pending.UnionWith(Pending);
         next.Inspected.UnionWith(Inspected);
@@ -64,6 +68,12 @@ sealed partial class Inventory {
         double unit=frame.Height/973.0;
         return new Rectangle(frame.Width-(int)((600-r.X)*unit),(int)(r.Y*unit),
             (int)(r.Width*unit),(int)(r.Height*unit));
+    }
+    public static string AtSlot(Size size,Point mouse){
+        if(size.Height<720 || size.Width<size.Height*.62)return null;
+        foreach(var slot in slots)
+            if(Scale(size,slot.Value).Contains(mouse))return slot.Key;
+        return null;
     }
     // A hold is fixed to its original slot. Never sample the screen again to
     // extend it. A one-cell fallback cannot walk into the next backpack item.
@@ -184,14 +194,21 @@ sealed partial class Inventory {
     // An equipped tooltip can darken the title underneath it. Still require
     // the close button and an exact inventory heading in this same image.
     public static bool DimTitle(Bitmap frame,Rectangle card,Point mouse){
-        return CloseButton(frame) && card.Contains(Scale(frame,new Rectangle(232,48,132,31))) &&
-            slots.Values.Any(slot=>Scale(frame,slot).Contains(mouse));
+        if(card.IsEmpty || AtSlot(frame.Size,mouse)==null || !CloseButton(frame))return false;
+        // The stat rows can be narrower than the tooltip's dark edge.
+        return PanelEdges(frame) || card.IntersectsWith(Scale(frame,new Rectangle(232,48,132,31)));
     }
     static async Task<bool> ReadDimTitle(Bitmap frame){
         var title=Scale(frame,new Rectangle(232,48,132,31));
         using(var roi=frame.Clone(title,PixelFormat.Format32bppArgb)){
-            for(int y=0;y<roi.Height;y++)for(int x=0;x<roi.Width;x++)
-                roi.SetPixel(x,y,roi.GetPixel(x,y).G>=32?Color.White:Color.Black);
+            // A chest or helmet can shade only the first letter. Contrast
+            // then varies by column. The middle half avoids bright borders.
+            for(int x=0;x<roi.Width;x++){
+                int green=0;
+                for(int y=roi.Height/4;y<3*roi.Height/4;y++)green=Math.Max(green,roi.GetPixel(x,y).G);
+                int threshold=Math.Max(32,green/2);
+                for(int y=0;y<roi.Height;y++)roi.SetPixel(x,y,roi.GetPixel(x,y).G>=threshold?Color.White:Color.Black);
+            }
             using(var heading=new Bitmap(roi,300,300*roi.Height/roi.Width)){
                 var rows=await Reader.Heading(heading).ConfigureAwait(false);
                 return rows.Length==1 && rows[0].Text.Trim().Equals("Inventory",StringComparison.OrdinalIgnoreCase);
@@ -241,14 +258,38 @@ sealed partial class Inventory {
         return bits>=14;
     }
 
+    static int Bits(ulong mask){
+        int count=0;
+        for(;mask!=0;mask&=mask-1)count++;
+        return count;
+    }
+    bool MatchesIcon(Bitmap frame,string key){
+        Icon old;
+        if(!panel.TryGetValue(key,out old) || Bits(old.Shape)<7 || Bits(old.Shape)>56)return false;
+        var current=Fingerprint(frame,Scale(frame,slots[key]));
+        return current.Shape!=0 && Bits(old.Shape^current.Shape)<=6 && Bits(old.Dim^current.Dim)<=8;
+    }
+    public bool KnownPanel(Bitmap frame,Rectangle card,Point mouse){
+        string key=AtSlot(frame.Size,mouse);
+        if(key==null || card.IsEmpty || panel.Count<3)return false;
+        // Do not use a saved profile or a single hovered icon as panel evidence.
+        var shapes=new HashSet<ulong>();
+        foreach(var entry in panel){
+            if(entry.Key==key || card.IntersectsWith(Scale(frame,slots[entry.Key])))continue;
+            if(MatchesIcon(frame,entry.Key))shapes.Add(entry.Value.Shape);
+            if(shapes.Count>=3)return true;
+        }
+        return false;
+    }
     // Work only on a draft. Lens validates the gesture and the active build
     // before publishing any observations.
     public async Task<string> Read(Bitmap frame,Point mouse,Rectangle card,bool shift){
-        if(!await Open(frame).ConfigureAwait(false) &&
-            (shift || !DimTitle(frame,card,mouse) || !await ReadDimTitle(frame).ConfigureAwait(false)))return null;
+        bool verified=await Open(frame).ConfigureAwait(false) ||
+            !shift && DimTitle(frame,card,mouse) && await ReadDimTitle(frame).ConfigureAwait(false);
+        if(!verified && (shift || !KnownPanel(frame,card,mouse)))return null;
         if(shift)card=Detect.Find(frame,mouse,frame.Height);
         string hovered;
-        Observe(frame,mouse,card,!shift,out hovered);
+        Observe(frame,mouse,card,!shift,out hovered,rememberPanel:verified);
         return hovered;
     }
     // An inventory tap doesn't depend on the pointer. A covered slot cannot
@@ -285,7 +326,37 @@ sealed partial class Inventory {
         var card=Detect.Find(frame,center,frame.Height);
         return Observe(frame,center,card,false,out unused,ClippedCard(frame));
     }
-    int Observe(Bitmap frame,Point mouse,Rectangle card,bool inspect,out string hovered,Rectangle clipped=default(Rectangle)){
+    // A short slot can sit under the padded bottom of the advanced tooltip.
+    // Resolve position from the previous visible slot and this frame's other
+    // icons. The caller must still verify the item class before saving.
+    bool AboveSmallSlot(Bitmap frame,Point mouse,Rectangle card,string key,Rectangle rect,bool verifiedTitle){
+        if(key!="rings" && key!="rings2" && key!="amulets" && key!="belts")return false;
+        int h=frame.Height;
+        int center=card.Right==frame.Width?card.Left+(int)(h*.253):card.Left+card.Width/2;
+        bool separated=card.Bottom+h/200<=rect.Top && card.Left<=rect.Left && card.Right>=rect.Right;
+        if((!separated && Math.Abs(center-rect.Left-rect.Width/2)>h/38) ||
+            card.Top>rect.Top-h/8 || Math.Abs(card.Bottom-rect.Top)>h/14)return false;
+        // A centered belt tooltip can cover all nine neighbors. Only a
+        // visible heading can substitute for the three independent matches.
+        if(MatchesIcon(frame,key))return verifiedTitle || KnownPanel(frame,card,mouse);
+        // A centered ring card can shade part of the icon. Require three
+        // independent neighbors and a shared pattern across multiple rows.
+        // This proves the slot only. Never learn the shaded icon as a baseline.
+        Icon old;
+        if((key!="rings" && key!="rings2") || Math.Abs(center-rect.Left-rect.Width/2)>h/100 ||
+            !panel.TryGetValue(key,out old) || !KnownPanel(frame,card,mouse))return false;
+        var current=Fingerprint(frame,rect);
+        ulong shared=old.Shape & current.Shape;
+        int common=Bits(shared);
+        if(common<7 || common*2<Math.Max(Bits(old.Shape),Bits(current.Shape))-2)return false;
+        int rows=0;
+        for(int i=0;i<8;i++){
+            ulong row=(shared>>(i*8))&255;
+            if(row!=0 && row!=255)rows++;
+        }
+        return rows>=3;
+    }
+    int Observe(Bitmap frame,Point mouse,Rectangle card,bool inspect,out string hovered,Rectangle clipped=default(Rectangle),bool rememberPanel=true){
         observed.Clear();
         hovered=null;
         var other=card.IsEmpty?Rectangle.Empty:Detect.Find(frame,mouse,frame.Height,card);
@@ -299,10 +370,15 @@ sealed partial class Inventory {
             // larger guard for passive scans, stacked cards and vertical edges.
             bool target=inspect && !card.IsEmpty && other.IsEmpty && rect.Contains(mouse);
             int gap=Math.Max(rect.Left-card.Right,card.Left-rect.Right);
-            bool adjacent=target && gap>=frame.Height/200;
+            bool adjacent=target && (gap>=frame.Height/200 || WornBounds.Beside(frame,card,rect));
+            if(target && !adjacent && safe.IntersectsWith(card) && AboveSmallSlot(frame,mouse,card,slot.Key,rect,rememberPanel)){
+                hovered=slot.Key;
+                continue;
+            }
             if(!adjacent && (safe.IntersectsWith(card) || safe.IntersectsWith(other)))continue;
             var key=slot.Key;
             Icon old,current=Fingerprint(frame,rect);
+            if(rememberPanel)panel[key]=current;
             observed[key]=current;
             // Small changes must not move the baseline between confirmations.
             if(!icons.TryGetValue(key,out old)){

@@ -161,6 +161,8 @@ static class InventoryChecks {
             var inventory=new Inventory();
             expect(inventory.Read(scene,pointer,card(10),false).Result=="bows" && inventory.Pending.Count==0,
                 "nearby Alt establishes a clean bow baseline");
+            expect(inventory.Read(scene,pointer,card(-4),false).Result==null,
+                "a previously seen bow cannot bypass four pixels of side overlap");
             var crop=Inventory.Crop(new Rectangle(Point.Empty,scene.Size));
             using(var panel=scene.Clone(crop,scene.PixelFormat))
             using(var extra=Check.Sample(true)){
@@ -372,6 +374,57 @@ static class InventoryChecks {
                 "dim heading cannot trigger inventory scanning or Shift tracking");
             using(var g=Graphics.FromImage(scene))g.FillRectangle(Brushes.Black,1980,67,315,44);
             expect(inv.Read(scene,pointer,around,false).Result==null,"no inspection without a readable title");
+        }
+        using(var scene=Scene()){
+            var card=new Rectangle(1320,0,692,427);
+            var pointer=new Point(2138,394);
+            using(var g=Graphics.FromImage(scene))
+            using(var dim=new SolidBrush(Color.FromArgb(201,0,0,0))){
+                g.FillRectangle(Brushes.Black,0,0,1700,1369);
+                g.FillRectangle(dim,1900,60,170,54);
+            }
+            var inv=new Inventory();
+            expect(Inventory.PanelEdges(scene) && inv.Read(scene,pointer,card,false).Result=="body armours",
+                "a tooltip can darken the first letter beyond the detected stat rows");
+            expect(Inventory.AtSlot(scene.Size,new Point(2000,390))=="rings" &&
+                Inventory.AtSlot(scene.Size,new Point(2267,390))=="rings2" &&
+                Inventory.AtSlot(scene.Size,new Point(2138,910))==null,
+                "equipped positions keep both rings separate and exclude the backpack");
+            expect(!Inventory.DimTitle(scene,card,new Point(2138,910)) &&
+                inv.Read(scene,pointer,card,true).Result==null,
+                "mixed heading fallback only applies to Alt over a worn slot");
+            using(var g=Graphics.FromImage(scene))g.FillRectangle(Brushes.Black,2490,60,60,65);
+            expect(inv.Read(scene,pointer,card,false).Result==null,"partial title still requires the close button");
+        }
+        using(var scene=Scene()){
+            var inv=new Inventory();
+            var ring=new Point(2268,390);
+            var card=new Rectangle(1840,0,692,330);
+            using(var g=Graphics.FromImage(scene)){
+                g.FillRectangle(Brushes.Black,0,0,1700,1369);
+                g.FillRectangle(Brushes.Gold,1910,455,106,48);
+                g.FillRectangle(Brushes.Gold,2260,449,53,104);
+                g.FillRectangle(Brushes.Gold,2075,516,122,20);
+            }
+            expect(inv.ScanPanel(scene).Result==10,"I establishes a verified inventory for jewelry");
+            var belt=new Point(2130,533);
+            var above=new Rectangle(1791,0,692,539);
+            expect(inv.Snapshot().Read(scene,belt,above,false).Result=="belts" &&
+                new Inventory().Read(scene,belt,above,false).Result==null,
+                "vertical tooltip padding requires a matching belt icon");
+            using(var covered=new Bitmap(scene)){
+                using(var g=Graphics.FromImage(covered))g.FillRectangle(Brushes.Black,2072,515,130,58);
+                expect(inv.Snapshot().Read(covered,belt,above,false).Result==null,"a covered belt cannot be adopted");
+            }
+            using(var g=Graphics.FromImage(scene))g.FillRectangle(Brushes.Black,1840,0,720,330);
+            expect(!Inventory.PanelEdges(scene) && new Inventory().Read(scene,ring,card,false).Result==null,
+                "hidden close button alone cannot prove a worn ring");
+            expect(inv.Snapshot().Read(scene,ring,card,false).Result=="rings2",
+                "an obscured title needs three other distinct visible icons");
+            expect(inv.Read(scene,new Point(2270,920),card,false).Result==null,
+                "known inventory never turns a backpack hover into an equipped item");
+            using(var g=Graphics.FromImage(scene))g.FillRectangle(Brushes.Black,1850,436,600,180);
+            expect(!inv.KnownPanel(scene,card,ring),"one matching neighbor is insufficient");
         }
         HoldAreas(expect);
         CompareMotion(expect);

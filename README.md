@@ -60,7 +60,7 @@ A trade-off means you gain one priority and lose another. More targets can still
 
 **Hold Shift over the spare item.** The item you wear can appear on either side as the tooltips move. If the banner says **WORN ITEM UNKNOWN**, the two columns still show visible stats. The first line highlights a difference on each side when available. It does not rank the items.
 
-1. Release Shift. In the equipment slots above your backpack, hover the item you wear and hold **Alt**. Look for **Worn item found** in the checklist.
+1. Release Shift. In the equipment slots above your backpack, hover the item you wear and hold **Alt**. Look for **Saved** and the slot count. A **Partial** result cannot confirm which side is equipped.
 2. Release Alt. Move to the spare in your backpack or stash and hold **Shift**. **Worn · Alt match** identifies the equipped column. Repeat after a swap.
 
 If Shift has already seen an Alt inspection but cannot match the item, it explains the problem. Check the two names and rolls before swapping. An unchanged Equipped caption preserves an earlier Alt match. A changed item needs a new inspection.
@@ -94,13 +94,19 @@ Windows protects `%LOCALAPPDATA%\FrostLens\profiles.gear` for your user account.
 
 ### Inventory OCR and automatic gear updates
 
-Hover an **equipped** item and hold **Alt** until the tooltip is read. A message like **Equipped boots · Tracked** means the item is now the reference for the active Ice Shot preset. No save button is needed. If the tooltip is crowded, look for **Seen on Alt** in the gear guide. In the desktop layout FrostLens calls the left ring Ring 1 and the right ring Ring 2. Check the selected position when comparing a ring from your backpack.
+Open inventory with **I** and let the panel appear. Hold **Alt** over the center of each worn item, releasing between items. Right-click the snowflake for the last equipped Alt result if the tooltip has no room.
+
+- **Saved** means the slot was confirmed and the readable comparison values were saved. The count includes partial slots.
+- **Partial** keeps only unambiguous numbers. Duplicate labels and missing rolls stay unknown. A partial item cannot identify a Shift side, justify a change of build stage or replace a fuller reference. Try a fresh Alt hold for a better read.
+- **Not saved** gives a reason. A missing Inventory heading or covered icon may need another inventory check. If rolls were unclear, try again with the full tooltip visible. An inconclusive read can mark an older item for review while keeping the original data.
+
+The two ring positions are independent. In the desktop layout FrostLens calls the left ring Ring 1 and the right ring Ring 2. Check the selected position when comparing a ring from your backpack.
 
 A fresh Alt or Shift press can also spot changed icons in the same capture. When it detects a changed icon, FrostLens stops using its old numbers. The tray and gear guide tell you which item needs another Alt inspection. For example, if a chest changes, its old evasion can no longer support a Hybrid helmet recommendation. A Shift comparison with one clear equipped caption also refreshes that slot and shows **Equipped · tracked**. Shift alone can't identify ring positions.
 
 **Track equipped gear** enables all three tracking gestures by default. Right-click the snowflake to turn it off, discard automatic readings and icon data, and restore only unchanged manual and imported references. A changed slot stays pending until you confirm it, import again or clear the reference. Manually saving or clearing a slot replaces its automatic reading. A confirmed PoB import replaces that build's references. Choose **Pause all item checks** to pause without clearing anything. When changing characters, use **Clear saved gear for this build** or import a fresh set. Recheck your bow and quiver after switching weapon sets.
 
-The icon check expects a right-aligned English desktop inventory, a visible gold title and red close button, and a client height of at least 720 pixels. A partial crop, a covered slot, a different UI scale or unreadable text can prevent updates. Similar icons can hide a swap. Highlights and other changes can prompt a recheck. Inspect the new item with Alt even if its art looks identical. A swap offscreen cannot update a reference on its own.
+The icon check expects a right-aligned English desktop inventory at least 720 pixels high. The initial check needs the Inventory heading and red close button. If a tooltip later obscures the heading, Alt can confirm the panel against three distinct uncovered slot shapes from a verified inventory in this session. Restarting clears this panel evidence. A narrow tooltip needs matching title edges to separate it from nearby equipment. A partial crop, a covered slot, a different UI scale or unreadable text can prevent updates. Similar icons can hide a swap. Highlights and other changes can prompt a recheck. Inspect the new item with Alt even if its art looks identical. A swap offscreen cannot update a reference on its own.
 
 ### Screen reading policy
 
@@ -178,6 +184,12 @@ From Git Bash on x64 Windows with .NET Framework 4.8 and the Windows 10 SDK inst
     ./bin/Check.exe guide-stage
 
 Use the background command for generated equipment, OCR and detached picker checks. The shift commands render PNGs offscreen. Other stages can open native test windows. No test requires PoE 2.
+
+## Worn Alt checks, December 14, 2026
+
+Before #48, the live check recognized the bow but missed the Inventory heading over gloves, chest, boots and helmet. A single unclear number or a repeated stat could also reject the whole item. On eight previously saved frames, the revised heading check recognized all eight slots, up from four. The combined reader accepted all eight items, including partial reads. These frames cover four types of gear.
+
+AltSlotChecks runs the real Alt path on generated tooltips at 2560 × 1369. With narrower tooltips on the other nine items, only the bow saved before the fix. The regression checks all ten saved positions after reopening the file, distinct rings and a backpack hover. PartialGearChecks covers encrypted file upgrades, partial reads and clear operations. A file containing partial items requires the newer reader. A previous version will report the file unavailable and leave it alone.
 
 ## Saved gear checks, December 14, 2026
 

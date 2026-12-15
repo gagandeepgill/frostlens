@@ -177,6 +177,8 @@ sealed class Comparison {
         if(allowAlt && !build.Custom && a.Slot!="rings" && (side==0 || incomplete)){
             if(build.Inventory.FailedAlt.Contains(a.Slot))problem="Alt couldn't read all the worn item's stats.";
             else if(build.NeedsCheck(a.Slot))problem="Your equipped item may have changed.";
+            else if(build.Saved(a.Slot)!=null && build.Saved(a.Slot).Partial)
+                problem="Alt saved partial stats. Some rolls are unclear.";
             else if(build.Restored(a.Slot) && build.Inventory.Inspected.Contains(a.Slot) &&
                 build.Saved(a.Slot)!=null && build.Saved(a.Slot).CanIdentify)problem=VerdictBanner.RecheckIcon;
             else if(build.SeenOnAlt(a.Slot)){
@@ -543,7 +545,7 @@ sealed class VerdictBanner {
                 Detail=altProblem;
                 Next=altProblem==RecheckIcon?"Retry Shift or hold Alt on the worn "+name+".":"Keep yours. Check both names and rolls.";
             }else if(altEnabled){
-                Detail="Hold Alt on worn "+name+", release at ‘Worn item found’.";
+                Detail="Hold Alt on worn "+name+", release at ‘Saved’.";
                 Next="Hold Shift on the spare "+name+" in your bag or stash.";
             }else{
                 Detail="Check the "+name+" names against what you wear.";

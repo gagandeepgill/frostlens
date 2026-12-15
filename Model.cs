@@ -17,7 +17,9 @@ class Stat {
 class Item {
     public string Name, Slot, Base, Summary, Focus, Why, Comparison;
     public Requirements Needs;
-    public bool ExactBase,ReadyToCompare;
+    public bool ExactBase,RecognizedBase,ReadyToCompare;
+    public string SaveTitle,SaveDetail;
+    public bool SaveConfirmed;
     public string VerifiedRingLevel,GreatbowQuality;
     public string State;
     public string[] Changes=new string[0];
@@ -195,6 +197,7 @@ class Model {
         if(slot==null || a.Any(t=>Key(t).Contains("unidentified")))return null;
 
         var item=new Item{Slot=slot,Base=utility ?? (data==null?Title(slot):Title(data[1]))};
+        item.RecognizedBase=data!=null && !classes.Contains(data[1]);
         item.ExactBase=data!=null && !classes.Contains(data[1]) && Same(parts[index].Text,item.Base);
         item.Needs=Requirements.Tooltip(a.Skip(index+1));
         if(item.Base=="Greatbow" && item.ExactBase){

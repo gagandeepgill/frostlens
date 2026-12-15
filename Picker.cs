@@ -160,7 +160,7 @@ class Picker:Form {
                 clearing?"Apply to clear the saved "+slot+" for this build.":
                 pending!=null?"Apply to remember "+pending.Name+" for this build. "+pending.Summary:
                 b.NeedsCheck(i.Slot)?"Recheck this "+slot+" with Alt or import your current gear.":
-                saved!=null?(b.Restored(i.Slot)?"Saved   ·   ":b.SeenOnAlt(i.Slot)?"Seen on Alt   ·   ":b.IsTracked(i.Slot)?"Seen on Shift   ·   ":"Saved   ·   ")+saved.Name+Environment.NewLine+saved.Summary:
+                saved!=null?(saved.Partial?"Partial   ·   ":b.Restored(i.Slot)?"Saved   ·   ":b.SeenOnAlt(i.Slot)?"Seen on Alt   ·   ":b.IsTracked(i.Slot)?"Seen on Shift   ·   ":"Saved   ·   ")+saved.Name+Environment.NewLine+saved.Summary:
                 value!=null?"Use this "+slot+" as your reference? Check the numbers before saving.":
                 index<0?"No clear values for this "+slot+". Check the item in game.":
                 isRing?"Use Alt on a ring, then select its position here.":"Hold Shift to compare two items and remember your equipped "+slot+".";
