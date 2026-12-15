@@ -223,10 +223,10 @@ static class InventoryChecks {
         // Pointer on helmet, body armour and belt: the hint lands on the
         // amulet, Ring 2 and boots in turn.
         var cases=new[]{
-            new{Slot="helmets",Pointer=new Point(2150,250),Card=new Rectangle(1369,0,694,300)},
-            new{Slot="body armours",Pointer=new Point(2150,380),Card=new Rectangle(1369,0,694,452)},
-            new{Slot="body armours",Pointer=new Point(2150,430),Card=new Rectangle(1369,0,694,452)},
-            new{Slot="belts",Pointer=new Point(2150,530),Card=new Rectangle(1369,120,694,452)}};
+            new{Slot="helmets",Pointer=new Point(2150,250)},
+            new{Slot="body armours",Pointer=new Point(2150,380)},
+            new{Slot="body armours",Pointer=new Point(2150,430)},
+            new{Slot="belts",Pointer=new Point(2150,530)}};
         Func<Bitmap> panel=()=>{
             var scene=Scene();
             using(var g=Graphics.FromImage(scene)){
@@ -247,7 +247,9 @@ static class InventoryChecks {
                 expect(inv.ScanPanel(frame).Result==10 && inv.Pending.Count==0,"I sees a clean panel before the hint");
                 KeyHint(scene,c.Pointer);
                 string label=c.Slot+" at "+c.Pointer.Y;
-                expect(inv.Read(scene,c.Pointer,c.Card,false).Result==c.Slot,"Alt on "+label+" beside its card");
+                // The fixture's own card sits left of the panel, like the game's.
+                var card=Detect.Single(scene,c.Pointer,scene.Height);
+                expect(!card.IsEmpty && inv.Read(scene,c.Pointer,card,false).Result==c.Slot,"Alt on "+label+" beside its card");
                 expect(inv.Pending.Count==0,"["+string.Join(",",inv.Pending)+"] the game's key hint and pointer flag no other slot (Alt on "+label+")");
                 inv.Confirm(c.Slot);
                 using(var clean=panel())
