@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -170,6 +171,193 @@ class RingTest(unittest.TestCase):
             target[field] = value
             self.assertEqual(self.evaluate(), swap.UNVERIFIED)
             target[field] = old
+
+
+class CardTest(unittest.TestCase):
+    """card-v1: any supported rare proven from one Shift + Alt capture."""
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "build.xml"
+        self.worn = ["Old Stride", "Laced Boots", "+90 to maximum Life", "+30% to Fire Resistance"]
+        self.worn_text = "\n".join(["Rarity: RARE", *self.worn])
+        self.candidate = ["Gale Stride", "Laced Boots", "+110 to maximum Life",
+                          "+38% to Cold Resistance", "+150 to Evasion Rating"]
+        self.proof = ["card-v1", "boots", "65", "0", "17", "0", "20", "0", "310", "0",
+                      "100-119:t", "36-40:t", "147-176:t"]
+        self.engine = Mock()
+        self.save("")
+        self.implicits = []
+        self.described = dict(implicit=[], explicit=None, rune=[], enchant=[], corrupted=False)
+        self.engine._call.side_effect = self.call
+        self.item = dict(type="Boots", rarity="RARE", base_name="Laced Boots", level_req=65, quality=20,
+                         req_str=0, req_dex=17, req_int=0, identified=True, unparsed_mod_lines=0)
+        self.engine.parse_item.return_value = dict(parse_ok=True, item=self.item, compatible_slots=["Boots"])
+        self.equipped = [dict(slot="Boots", raw=self.worn_text, equipped=True)]
+        self.engine.get_equipment.return_value = dict(equipment=self.equipped)
+        self.metrics = dict(Str=50, Dex=80, Int=40, ReqDex=17)
+        self.result = dict(slot="Boots", context="MAP", restore={"pass": True},
+                           candidate=dict(item_present=True, primary_skill_changed=False, metrics=self.metrics,
+                                          primary_skill={"display_label": "Ice Shot"}),
+                           delta=dict(offense={"primary_dps": dict(current=100, candidate=100)},
+                                      defense={"ehp": dict(current=50, candidate=55)}))
+        self.engine.evaluate_candidate.return_value = self.result
+        self.seen = dict(quality=20, armour=0, evasion=310, energy_shield=0, ward=0)
+        computed = unittest.mock.patch.object(swap, "computed", lambda engine, raw: dict(self.seen))
+        computed.start()
+        self.addCleanup(computed.stop)
+
+    def call(self, method, params):
+        if method == "get_base_implicits":
+            return {"lines": self.implicits}
+        if method == "describe_item":
+            count = len(self.implicits)
+            rows = self.candidate[2:]
+            explicit = self.described["explicit"]
+            return dict(self.described, implicit=[{"line": x} for x in rows[:count]],
+                        explicit=[{"line": x} for x in (rows[count:] if explicit is None else explicit)])
+        raise AssertionError(method)
+
+    def save(self, extra, level="85"):
+        data = ('<PathOfBuilding2><Build level="' + level + '"/><Items><Item>' + self.worn_text +
+                '</Item>' + extra + '</Items></PathOfBuilding2>').encode()
+        self.path.write_bytes(data)
+        self.engine.loaded_source.data = data
+
+    def evaluate(self):
+        return swap.evaluate(self.engine, self.path, self.worn, self.candidate, self.proof)
+
+    def refused(self, message=None):
+        self.assertEqual(self.evaluate(), swap.UNVERIFIED, message)
+
+    def test_complete_armour_card(self):
+        self.assertEqual(self.evaluate(), "PoB map · new item · Ice Shot DPS +0.0% · EHP +10.0%")
+        slot, raw = self.engine.evaluate_candidate.call_args.args
+        self.assertEqual(slot, "Boots")
+        self.assertEqual(raw.splitlines(), ["Rarity: RARE", "Gale Stride", "Laced Boots", "Quality: 20",
+                                            "LevelReq: 65", "Implicits: 0", *self.candidate[2:]])
+
+    def test_jewellery_implicit_comes_from_pob_base(self):
+        self.worn = ["Old Charm", "Jade Amulet", "+8 to Dexterity", "+90 to maximum Life"]
+        self.worn_text = "\n".join(["Rarity: RARE", *self.worn])
+        self.save("")
+        self.equipped[:] = [dict(slot="Amulet", raw=self.worn_text, equipped=True)]
+        self.result["slot"] = "Amulet"
+        self.engine.parse_item.return_value["compatible_slots"] = ["Amulet"]
+        self.item.update(type="Amulet", base_name="Jade Amulet", quality=None, req_dex=0)
+        self.seen.update(quality=0, evasion=0)
+        self.implicits = ["+(7-10) to Dexterity"]
+        self.candidate = ["Grim Charm", "Jade Amulet", "+9 to Dexterity", "+110 to maximum Life"]
+        self.proof = ["card-v1", "amulets", "65", "0", "0", "0", "0", "0", "0", "0", "7-10:?", "100-119:t"]
+        self.assertIn("new item · Ice Shot DPS", self.evaluate())
+        raw = self.engine.evaluate_candidate.call_args.args[1]
+        self.assertEqual(raw.splitlines(), ["Rarity: RARE", "Grim Charm", "Jade Amulet", "LevelReq: 65",
+                                            "Implicits: 1", "+9 to Dexterity", "+110 to maximum Life"])
+        for lines in ([], ["+(7-11) to Dexterity"], ["+(7-10) to Strength"],
+                      ["+(7-10) to Dexterity", "+(5-8)% to Cold Resistance"]):
+            self.implicits = lines
+            self.refused(lines)
+        self.implicits = ["+(7-10) to Dexterity"]
+        self.proof[6] = "20"
+        self.refused("quality on jewellery")
+        self.proof[6] = "0"
+        self.proof[11] = "100-119:?"
+        self.refused("a second unproven row")
+        self.proof[11] = "100-119:t"
+        self.candidate.insert(3, "+38% to Cold Resistance")
+        self.proof.insert(11, "36-40:t")
+        self.implicits = ["+(7-10) to Dexterity", "+(36-40)% to Cold Resistance"]
+        self.refused("bases with two implicit lines stay refused")
+
+    def test_printed_numbers_must_equal_pob(self):
+        for field, value in [("evasion", 311), ("armour", 5), ("energy_shield", 4), ("quality", 0), ("ward", 3)]:
+            old = self.seen[field]
+            self.seen[field] = value
+            self.refused(field)
+            self.seen[field] = old
+        for field, value in [("req_dex", 18), ("req_str", 1), ("level_req", 66), ("quality", 10),
+                             ("type", "Gloves"), ("rarity", "MAGIC"), ("base_name", "Bound Boots"),
+                             ("corrupted", True), ("unparsed_mod_lines", 1), ("identified", False)]:
+            old = self.item.get(field)
+            self.item[field] = value
+            self.refused(field)
+            self.item[field] = old
+        self.assertIn("new item", self.evaluate())
+        for field, value in [("rune", [{"line": "+10% to Cold Resistance"}]), ("corrupted", True),
+                             ("explicit", ["+110 to maximum Life", "+38% to Cold Resistance"])]:
+            old = self.described[field]
+            self.described[field] = value
+            self.refused(field)
+            self.described[field] = old
+        self.engine.evaluate_candidate.reset_mock()
+        self.implicits = ["+(20-30)% to Cold Resistance"]
+        self.refused("implicit count from the PoB base")
+        self.engine.evaluate_candidate.assert_not_called()
+
+    def test_card_rows_and_fields(self):
+        original, proof = self.candidate, self.proof
+        for i, bad in [(0, "Gale"), (1, "Laced Boots 2"), (2, "110 to maximum Life"), (2, "+120 to maximum Life"),
+                       (3, "+110 to maximum Life"), (4, "Sockets: S"), (4, "-150 to Evasion Rating"),
+                       (3, "+38% (36-40) to Cold Resistance")]:
+            self.candidate = original.copy()
+            self.candidate[i] = bad
+            self.refused(bad)
+        self.candidate = original
+        for i, bad in [(1, "bows"), (1, "quivers"), (2, "86"), (2, "0"), (4, "17 Dex"), (6, "21"),
+                       (8, "-5"), (11, "36-40"), (12, "36-40:t"), (12, "147-176:x")]:
+            self.proof = proof.copy()
+            self.proof[i] = bad
+            self.refused(bad)
+        for self.proof in (None, proof[:-1], proof + ["1-2:t"], ["ring-v1", "65"], ["card-v1"]):
+            self.refused(self.proof)
+        self.proof = proof
+        self.candidate = original[:2]
+        self.proof = proof[:10]
+        self.refused("no modifier")
+        self.engine.load_build.assert_not_called()
+        self.candidate, self.proof = original, proof.copy()
+        self.proof[10] = "100-119:?"
+        self.refused("an unproven roll claimed as an implicit the base does not have")
+        self.engine.evaluate_candidate.assert_not_called()
+
+    def test_seven_explicit_rows_are_refused(self):
+        self.candidate += ["+30% to Fire Resistance", "+30% to Lightning Resistance",
+                           "+20 to Dexterity", "+20 to Strength"]
+        self.proof += ["26-30:t", "26-30:t", "18-21:t", "18-21:t"]
+        self.refused()
+
+    def test_level_and_attributes_after_swap(self):
+        self.save("", level="64")
+        self.refused("level above the saved character")
+        self.engine.load_build.assert_not_called()
+        self.save("")
+        self.metrics["Dex"] = 16
+        self.refused("attributes after the swap")
+        del self.metrics["Dex"]
+        self.refused("an unmeasured attribute the card needs")
+        self.metrics.update(Dex=17, Str=0, Int=None)
+        self.assertIn("new item", self.evaluate(), "attributes the card does not need are not checked")
+
+    def test_saved_name_and_restore(self):
+        self.save("<Item>Rarity: RARE\nGale Stride\nBound Boots</Item>")
+        self.refused("name already in the XML")
+        self.engine.load_build.assert_not_called()
+        self.save("")
+        self.result["restore"]["pass"] = False
+        self.refused("restore")
+        self.engine.invalidate_build.assert_called_once()
+
+    def test_reader_reason_for_a_new_item(self):
+        self.proof = ["card-none", "1 row not proven"]
+        self.assertEqual(self.evaluate(), "PoB unavailable · 1 row not proven · Save it in PoB to compare")
+        self.proof = ["card-none", "card not fully read"]
+        self.assertIn("card not fully read", self.evaluate())
+        for self.proof in (["card-none", "anything"], ["card-none", "10 rows not proven"], ["card-none"]):
+            self.refused(self.proof)
+        self.engine.load_build.assert_not_called()
+        self.save("<Item>" + "\n".join(["Rarity: RARE", *self.candidate]) + "</Item>")
+        self.proof = ["card-none", "1 row not proven"]
+        self.assertIn("PoB map · Ice Shot DPS", self.evaluate())
 
 
 if __name__ == "__main__":

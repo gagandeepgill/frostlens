@@ -23,7 +23,10 @@ class Item {
     public bool ExactBase,RecognizedBase,ReadyToCompare;
     public string SaveTitle,SaveDetail;
     public bool SaveConfirmed;
-    public string VerifiedRingLevel,GreatbowQuality;
+    public string GreatbowQuality;
+    // card-v1 proof for a new rare, or the reason it has none. See docs/pob-new-candidates.md.
+    public string[] CardProof;
+    public string CardRefusal;
     public string State;
     public string[] Changes=new string[0];
     public int Matched,TitleTop;
@@ -119,38 +122,97 @@ class Model {
     }
     static readonly Regex advanced=new Regex(
         @"^(?<sign>\+?)(?<value>[1-9]\d{0,2})(?<pct>%?)\s*\((?<low>\d{1,3})[-–](?<high>\d{1,3})\)(?<tail>%?) (?<label>[a-zA-Z ]+)$");
-    public void VerifyRing(Item item,Fragment[] rows,Bitmap frame,Rectangle crop){
+    // Step 1 slots and the class caption the card may show under the base.
+    static readonly Dictionary<string,string> cardSlots=new Dictionary<string,string>{
+        {"rings","Ring"},{"amulets","Amulet"},{"belts","Belt"},{"helmets","Helmet"},
+        {"body armours","Body Armour"},{"gloves","Gloves"},{"boots","Boots"}};
+    static readonly Regex cardQuality=new Regex(@"^Quality: \+([1-9]|1[0-9]|20)%$");
+    static readonly Regex cardDefence=new Regex(@"^(Armour|Evasion Rating|Energy Shield): ([1-9][0-9]{0,4})$");
+    static readonly Regex cardItemLevel=new Regex(@"^Item Level: ([1-9][0-9]?|100)$",RegexOptions.IgnoreCase);
+    static readonly Regex cardNeeds=new Regex(@"^Requires:? Level ([1-9][0-9]?|100)((?:, [1-9][0-9]{0,2} (?:Str|Dex|Int))*)$",RegexOptions.IgnoreCase);
+    // card-v1: prove a named rare from the one capture. Every row must be the
+    // title, base, class caption, a property, the item level, the requirement
+    // or a modifier with its advanced range. Explicit rolls must match exactly
+    // one tier in rolls.tsv. A leading row without a tier is the claimed implicit
+    // (at most one); the worker checks it against the pinned PoB base. Nothing is filled in.
+    public void VerifyCandidate(Item item,Fragment[] rows,Bitmap frame,Rectangle crop){
         if(item==null)return;
-        item.VerifiedRingLevel=null;
-        if(item.Slot!="rings" || item.Name==item.Base || !item.ExactBase ||
-            item.Stats.Count!=7 || item.Needs==null || rows.Length<10 || rows.Length>12)return;
+        item.CardProof=null;
+        item.CardRefusal="unsupported item";
+        string caption;
+        string[] data;
+        if(rows==null || !cardSlots.TryGetValue(item.Slot ?? "",out caption) || item.Name==item.Base ||
+            !item.ExactBase || !bases.TryGetValue(Key(item.Base),out data))return;
+        item.CardRefusal="card not fully read";
+        if(item.Needs==null || rows.Length<4 || rows.Length>20)return;
         int n=0;
         if(!Same(rows[n++].Text,item.Name) || !Same(rows[n++].Text,item.Base))return;
-        if(Same(rows[n].Text,"Ring"))n++;
-        var ilvl=Regex.Match(rows[n].Text,@"^Item Level: ([1-9]\d?|100)$",RegexOptions.IgnoreCase);
-        int itemLevel=ilvl.Success?int.Parse(ilvl.Groups[1].Value):100;
-        if(ilvl.Success)n++;
-        var level=Regex.Match(rows[n++].Text,@"^Requires:? Level ([1-9]\d?|100)$",RegexOptions.IgnoreCase);
-        if(!level.Success || n+7!=rows.Length || item.Needs.Summary!="Level "+level.Groups[1].Value)return;
-        for(int i=0;i<7;i++){
-            var row=rows[n+i];
-            var stat=item.Stats[i];
+        if(Same(rows[n].Text,caption))n++;
+        bool armour=item.Slot!="rings" && item.Slot!="amulets" && item.Slot!="belts";
+        int quality=-1,itemLevel=-1,level=-1;
+        var needs=new int[3];
+        var defences=new int[3];
+        var head=rows.Skip(n).TakeWhile(r=>!advanced.IsMatch(r.Text)).ToArray();
+        var mods=rows.Skip(n+head.Length).ToArray();
+        int bad=0;
+        foreach(var row in head){
+            var t=row.Text.Trim();
+            Match m;
+            if((m=cardQuality.Match(t)).Success && armour && quality<0)quality=int.Parse(m.Groups[1].Value);
+            else if((m=cardDefence.Match(t)).Success && armour){
+                int i=Array.IndexOf(new[]{"Armour","Evasion Rating","Energy Shield"},m.Groups[1].Value);
+                if(defences[i]!=0)bad++;
+                else defences[i]=int.Parse(m.Groups[2].Value);
+            }
+            else if((m=cardItemLevel.Match(t)).Success && itemLevel<0)itemLevel=int.Parse(m.Groups[1].Value);
+            else if((m=cardNeeds.Match(t)).Success && level<0){
+                level=int.Parse(m.Groups[1].Value);
+                foreach(var part in m.Groups[2].Value.Split(new[]{", "},StringSplitOptions.RemoveEmptyEntries)){
+                    var pair=part.Split(' ');
+                    int i=Array.IndexOf(new[]{"str","dex","int"},pair[1].ToLowerInvariant());
+                    if(needs[i]!=0)bad++;
+                    else needs[i]=int.Parse(pair[0]);
+                }
+            }
+            else bad++;
+        }
+        if(level<0)return;
+        string summary=string.Join(", ",new[]{"Level "+level}.Concat(
+            new[]{"Str","Dex","Int"}.Select((label,i)=>needs[i]==0?null:label+" "+needs[i]).Where(s=>s!=null)));
+        if(item.Needs.Summary!=summary)return;
+        // No item level row: only tiers that roll at any level can prove a roll.
+        if(itemLevel<0)itemLevel=100;
+        var tags=new List<string>();
+        int claimed=0,matched=0;
+        bool proven=false;
+        foreach(var row in mods){
             var match=advanced.Match(row.Text);
-            if(!match.Success || stat.Box!=row.Box || !Same(StatText(row.Text),stat.Text) ||
-                match.Groups["pct"].Value+match.Groups["tail"].Value=="%%")return;
+            var stat=item.Stats.FirstOrDefault(s=>s.Box==row.Box && !row.Box.IsEmpty);
+            if(stat!=null)matched++;
+            if(!match.Success || stat==null || !Same(StatText(row.Text),stat.Text) ||
+                match.Groups["pct"].Value+match.Groups["tail"].Value=="%%"){bad++;continue;}
             int lo=int.Parse(match.Groups["low"].Value),hi=int.Parse(match.Groups["high"].Value);
             int value=int.Parse(match.Groups["value"].Value);
-            if(value<lo || value>hi)return;
-            if(i==0){
-                bool chaos=Same(item.Base,"Amethyst Ring");
-                if(lo!=(chaos?7:20) || hi!=(chaos?13:30))return;
-            }else{
-                List<string[]> pool;
-                if(!rolls.TryGetValue("180/"+Key(stat.Text),out pool) ||
-                    pool.Count(r=>r[4]==lo.ToString() && r[5]==hi.ToString() && r[8]=="1" && int.Parse(r[6])<=itemLevel)!=1)return;
-            }
+            if(value<lo || value>hi || lo>=hi){bad++;continue;}
+            List<string[]> pool;
+            bool tier=rolls.TryGetValue(data[3]+"/"+Key(stat.Text),out pool) &&
+                pool.Count(r=>r[4]==lo.ToString() && r[5]==hi.ToString() && r[8]=="1" && int.Parse(r[6])<=itemLevel)==1;
+            if(tier)proven=true;
+            else if(proven || claimed>0){bad++;continue;}
+            else claimed++;
+            tags.Add(lo+"-"+hi+(tier?":t":":?"));
         }
-        if(PobSwap.Covered(frame,crop,rows))item.VerifiedRingLevel=level.Groups[1].Value;
+        if(bad>0){
+            item.CardRefusal=bad>9?"card not fully read":bad+(bad==1?" row":" rows")+" not proven";
+            return;
+        }
+        // One stat per modifier row: a row Read() dropped or merged is unproven.
+        if(matched!=item.Stats.Count || item.Stats.Count!=mods.Length || !proven ||
+            mods.Length-claimed>6 || !PobSwap.Covered(frame,crop,rows,n+head.Length+mods.Length))return;
+        item.CardProof=new[]{"card-v1",item.Slot,level.ToString(),needs[0].ToString(),needs[1].ToString(),needs[2].ToString(),
+            Math.Max(0,quality).ToString(),defences[0].ToString(),defences[1].ToString(),defences[2].ToString()}
+            .Concat(tags).ToArray();
+        item.CardRefusal=null;
     }
     static string Clean(string s){
         s=s.Trim(' ','|','—','_','•',':').Replace("％","%").Replace("’","'").Replace("°/o","%").Replace("°/O","%");

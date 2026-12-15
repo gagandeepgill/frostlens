@@ -1,0 +1,46 @@
+# PoB numbers for new drops (card-v1)
+
+Issue [#34](https://github.com/gagandeepgill/frostlens/issues/34), step 1. A named rare that is not saved in the linked PoB XML can get a PoB line in Shift + Alt when its whole card is proven from the one capture. Anything less keeps the refusal. No paste, no second screen read, no input, nothing new on a timer.
+
+## What step 1 covers
+
+Rings, amulets, belts, helmets, body armour, gloves and boots. One to six explicit modifiers, each a single value with its advanced range. At most one implicit. Quality and printed Armour, Evasion Rating and Energy Shield on armour.
+
+Still refused: bows, quivers, two-value rows ("Adds 10 to 20"), hybrid and other modifiers missing from `rolls.tsv`, sockets and rune rows, corrupted, magic and unique items, bases with two or more implicit lines (most belts, through their charm slot line), penalty rows.
+
+## The five gates
+
+| Gate | Where | What fails it |
+| --- | --- | --- |
+| 1. Whole card | `PobSwap.Covered` | Card touches the frame edge, title not rare colour, text pixels between or under the rows that were read, row count differs from the grammar's |
+| 2. Every row named | `Model.VerifyCandidate` | A row that is not the name, exact base, class caption, Quality, a defence, Item Level, the requirement or a modifier with its range |
+| 3. Every roll in range | `Model.VerifyCandidate` | Value outside the printed range, or the range is not exactly one `rolls.tsv` tier for that base at that item level. Only the first modifier may lack a tier: it is the claimed implicit |
+| 4. PoB agrees with the card | `pob_swap.card_raw`, `card_matches`, `frostCard` in `pob_range.lua` | Implicit count or range differs from PoB's base; PoB's type, base, level, Str, Dex, Int, quality, armour, evasion or energy shield differs from the card; PoB re-reads any row differently or finds runes, enchants or corruption |
+| 5. Swap and restore | `pob_swap.evaluate` | Not exactly one worn match, level above the saved character, the character short of the card's Str, Dex or Int with the item worn, restore failed, XML bytes changed |
+
+The item text sent to PoB is built from the card rows only, always with `Quality: N` on armour (PoB otherwise assumes 20). No number comes from the save.
+
+## The request
+
+`PobSwap.Request` sends `[worn rows, candidate rows, proof]`. The card-v1 proof is:
+
+```
+["card-v1", slot, level, str, dex, int, quality, armour, evasion, energy_shield, tag, ...]
+```
+
+One tag per modifier row, in card order: `lo-hi:t` when the range is exactly one tier, `lo-hi:?` for the claimed implicit. A missing number is `0`. A new item the reader could not prove sends `["card-none", reason]`, and the PoB line reads `PoB unavailable · <reason> · Save it in PoB to compare`. The reason comes from a fixed list: `unsupported item`, `card not fully read`, `N row(s) not proven`. A proven new item reads `PoB map · new item · <skill> DPS … · EHP …`.
+
+`ring-v1` requests from older builds still work in the worker.
+
+## Known limits
+
+- With 1 to 6 modifiers a dropped row is caught by gate 1 (leftover pixels) and gate 4 only, not by a count of six.
+- A digit misread inside the same roll range passes unless it changes quality or a defence.
+- Checked on generated frames and mocked engine replies. No real Shift + Alt card has been run through this path, and real tooltips may place Item Level or the class caption differently. A wrong guess refuses; it does not invent.
+- Saved worn armour carries Quality, defence and socket lines that the saved-item match does not accept yet, so a new armour card has no worn partner to swap with until that match is widened.
+
+## Checks
+
+- `python -B tests/new_candidate.py`: worker refusals and the exact item text (`CardTest`), ring-v1 unchanged (`RingTest`). Runs in the cloud.
+- `bash build.sh test`, `GearLabChecks.NewCandidate`: one generated card per slot accepted, then each OCR-dropped row, extra row, out-of-range roll, penalty row, non-rare title, clipped card and stray pixels rejected, and the request carries the proof or the reason. Runs on the owner's PC.
+- `./bin/Check.exe gear-lab integration`: real PoB 0.26.0, new ring absent from the XML, one row dropped gets none, XML hash unchanged. Runs on the owner's PC.

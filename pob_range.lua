@@ -46,3 +46,16 @@ function frostEnd()
     history = nil
     return result
 end
+
+-- card-v1: what PoB itself computes for an item built from the card rows.
+-- The worker compares these with the numbers printed on the same card.
+function frostCard(raw)
+    local item = new("Item")
+    item:ParseRaw(raw)
+    local data = item.base and item.base.armour and item.armourData or {}
+    return require("dkjson").encode({
+        quality = item.quality or 0,
+        armour = data.Armour or 0, evasion = data.Evasion or 0,
+        energy_shield = data.EnergyShield or 0, ward = data.Ward or 0,
+    })
+end

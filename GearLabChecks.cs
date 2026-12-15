@@ -43,7 +43,7 @@ static class GearLabChecks {
         early.PobPath="linked.xml";
         var scan=Captured(model,early);
         expect(scan!=null && scan.Checklist.SwapRequest!=null &&
-            scan.Checklist.SwapRequest.Contains("ring-v1"),"single generated frame through Windows OCR");
+            scan.Checklist.SwapRequest.Contains("card-v1"),"single generated frame through Windows OCR");
         var compact=Comparison.Match(old,next,true,false,early,Rectangle.Empty);
         var detail=Comparison.Match(next,old,false,true,early,Rectangle.Empty,true,true);
         expect(compact.Checklist.Fit!=null && compact.Checklist.SwapRequest==null,"compact fit without PoB");
@@ -75,21 +75,34 @@ static class GearLabChecks {
         "+45 (41-45)% to Fire Resistance","69 (60-69)% increased Mana Regeneration Rate",
         "+27 (24-27)% to Chaos Resistance"
     };
-    static Item Detailed(Model model,string[] text,bool yellow=true,bool missed=false,bool clipped=false){
-        var crop=new Rectangle(12,clipped?0:10,480,400);
-        using(var frame=new Bitmap(510,430)){
-            var rows=text.Select((s,i)=>new Fragment{Text=s,
-                Box=new Rectangle(45,10+i*30,390,18)}).ToArray();
+    // drawn is what the frame shows; text is what OCR returned. A row that
+    // OCR dropped still leaves its pixels on the card.
+    static Item Detailed(Model model,string[] text,bool yellow=true,bool missed=false,bool clipped=false,string[] drawn=null){
+        var crop=new Rectangle(12,clipped?0:10,480,500);
+        drawn=drawn ?? text;
+        using(var frame=new Bitmap(510,530)){
+            Func<string[],Fragment[]> boxes=lines=>{
+                var used=new bool[drawn.Length];
+                return lines.Select(s=>{
+                    int i=Enumerable.Range(0,drawn.Length).First(k=>!used[k] && drawn[k]==s);
+                    used[i]=true;
+                    return new Fragment{Text=s,Box=new Rectangle(45,10+i*30,390,18)};
+                }).ToArray();
+            };
+            var rows=boxes(text);
+            var shown=boxes(drawn);
             using(var g=Graphics.FromImage(frame))
-            using(var font=new Font("Arial",13,GraphicsUnit.Pixel)){
+            using(var font=new Font("Arial",13,GraphicsUnit.Pixel))
+            using(var bold=new Font("Arial",13,FontStyle.Bold,GraphicsUnit.Pixel)){
                 g.Clear(Color.Black);
                 g.TranslateTransform(crop.X,crop.Y);
-                foreach(var r in rows)
-                    g.DrawString(r.Text,font,yellow && r==rows[0]?Brushes.Yellow:Brushes.White,r.Box);
+                // The game draws the rare name in a heavier face than the rows.
+                foreach(var r in shown)
+                    g.DrawString(r.Text,r==shown[0]?bold:font,yellow && r==shown[0]?Brushes.Yellow:Brushes.White,r.Box);
                 if(missed)g.FillRectangle(Brushes.White,80,91,70,4);
             }
             Item item=model.Read(rows,Build.Defaults()[0]);
-            model.VerifyRing(item,rows,frame,crop);
+            model.VerifyCandidate(item,rows,frame,crop);
             return item;
         }
     }
@@ -124,22 +137,75 @@ static class GearLabChecks {
             return Comparison.Read(frame,new Point(1260,530),model,build,true,true).GetAwaiter().GetResult();
         }
     }
+    // One complete generated card per step 1 slot. Rolls are real tiers from rolls.tsv.
+    static readonly string[][] cards={
+        advanced,
+        new[]{"Grim Torc","Jade Amulet","Amulet","Requires Level 65",
+            "+9 (7-10) to Dexterity","+110 (100-119) to maximum Life","+38 (36-40)% to Cold Resistance"},
+        new[]{"Doom Cord","Heavy Belt","Belt","Requires Level 65",
+            "+160 (150-174) to maximum Life","+38 (36-40)% to Fire Resistance","+32 (31-33) to Strength"},
+        new[]{"Storm Brow","Felt Cap","Helmet","Quality: +20%","Evasion Rating: 310","Requires: Level 65, 40 Dex",
+            "+160 (150-174) to maximum Life","+190 (177-207) to Evasion Rating","95 (92-100)% increased Evasion Rating"},
+        new[]{"Gale Hide","Leather Vest","Body Armour","Quality: +20%","Evasion Rating: 800","Item Level: 82",
+            "Requires: Level 75, 80 Dex","+205 (200-214) to maximum Life","+43 (41-45)% to Lightning Resistance"},
+        new[]{"Rift Grip","Suede Bracers","Gloves","Evasion Rating: 150","Requires: Level 60, 50 Dex",
+            "15 (14-16)% increased Attack Speed","+500 (451-550) to Accuracy Rating"},
+        new[]{"Gale Stride","Laced Boots","Boots","Quality: +12%","Evasion Rating: 260","Requires: Level 65, 17 Dex",
+            "+110 (100-119) to maximum Life","+38 (36-40)% to Cold Resistance","+150 (147-176) to Evasion Rating"},
+    };
+    static int FirstModifier(string[] card){
+        return Array.FindIndex(card,s=>s.Contains("(") && !s.StartsWith("Requires"));
+    }
     static void NewCandidate(Model model,Action<bool,string> expect){
-        Func<Item,bool> rejected=i=>i==null || i.VerifiedRingLevel==null;
+        Func<Item,bool> rejected=i=>i==null || i.CardProof==null;
         var fresh=Detailed(model,advanced);
-        expect(!rejected(fresh) && fresh.VerifiedRingLevel=="65","complete advanced rare ring");
-        for(int drop=0;drop<advanced.Length;drop++){
-            if(drop==2)continue; // Optional class caption. The exact base is mandatory.
-            expect(rejected(Detailed(model,advanced.Where((s,i)=>i!=drop).ToArray())),"missing ring row "+drop);
+        expect(!rejected(fresh) && string.Join("|",fresh.CardProof)==
+            "card-v1|rings|65|0|0|0|0|0|0|0|20-30:?|100-119:t|165-179:t|27-30:t|41-45:t|60-69:t|24-27:t","complete advanced rare ring");
+        foreach(var card in cards){
+            string slot=card[2];
+            var item=Detailed(model,card);
+            expect(!rejected(item) && item.CardRefusal==null,"complete card "+slot);
+            if(rejected(item))continue;
+            int first=FirstModifier(card);
+            for(int drop=0;drop<card.Length;drop++){
+                if(drop==2)continue; // Optional class caption. The exact base is mandatory.
+                expect(rejected(Detailed(model,card.Where((s,i)=>i!=drop).ToArray(),drawn:card)),slot+" OCR dropped row "+drop);
+            }
+            foreach(var extra in new[]{"Quality: +20%","Sockets: S","Rune: cold","-15% to Fire Resistance","Corrupted","Unidentified",
+                "+10 (1-2) to Dexterity"})
+                expect(rejected(Detailed(model,card.Concat(new[]{extra}).ToArray())),slot+" unexpected row "+extra);
+            var rows=(string[])card.Clone();
+            rows[card.Length-1]=System.Text.RegularExpressions.Regex.Replace(card.Last(),@"^\+?(\d+)",m=>"+"+(int.Parse(m.Groups[1].Value)+400));
+            var outside=Detailed(model,rows);
+            expect(rejected(outside) && outside.CardRefusal=="1 row not proven",slot+" out-of-range roll names the row");
+            expect(rejected(Detailed(model,card,false)),slot+" non-rare title");
+            expect(rejected(Detailed(model,card,clipped:true)),slot+" clipped card");
+            var stray=Detailed(model,card,missed:true);
+            expect(rejected(stray),slot+" stray text pixels");
+            rows=(string[])card.Clone();
+            rows[first]="-"+card[first].TrimStart('+');
+            expect(rejected(Detailed(model,rows)),slot+" a penalty row refuses the item, never dropped");
         }
-        foreach(var extra in new[]{"Quality: +20%","Sockets: S","Rune: cold","-15% to Fire Resistance","Corrupted","Unidentified"})
-            expect(rejected(Detailed(model,advanced.Concat(new[]{extra}).ToArray())),"unexpected candidate row "+extra);
+        // Armour rows only on armour, each property once.
+        var ring=advanced.Take(3).Concat(new[]{"Quality: +20%"}).Concat(advanced.Skip(3)).ToArray();
+        expect(rejected(Detailed(model,ring)),"quality on a ring");
+        var boots=cards.Last();
+        var twice=boots.Take(5).Concat(new[]{"Evasion Rating: 261"}).Concat(boots.Skip(5)).ToArray();
+        expect(rejected(Detailed(model,twice)),"defence printed twice");
+        var guarded=boots.Take(5).Concat(new[]{"Energy Shield: 40"}).Concat(boots.Skip(5)).ToArray();
+        var hybrid=Detailed(model,guarded);
+        expect(!rejected(hybrid) && hybrid.CardProof[9]=="40","each printed defence goes to PoB");
+        var needs=(string[])boots.Clone();
+        needs[5]="Requires: Level 65, 17 Dex, 9 Str";
+        expect(!rejected(Detailed(model,needs)) && Detailed(model,needs).CardProof[3]=="9","requirements in any order go to PoB");
         foreach(var change in new[]{"-110 (100-119) to maximum Life","+120 (100-119) to maximum Life",
             "+110 (90-120) to maximum Life","+110 to maximum Life"}){
             var rows=(string[])advanced.Clone();
             rows[5]=change;
             expect(rejected(Detailed(model,rows)),"uncertain explicit "+change);
         }
+        var seven=advanced.Concat(new[]{"+20 (18-21) to Strength"}).ToArray();
+        expect(rejected(Detailed(model,seven)),"seven explicit rows");
         var low=advanced.Take(3).Concat(new[]{"Item Level: 15"}).Concat(advanced.Skip(3)).ToArray();
         expect(rejected(Detailed(model,low)),"item level below roll tier");
         expect(rejected(Detailed(model,advanced,false)),"non-rare title");
@@ -147,13 +213,20 @@ static class GearLabChecks {
         expect(rejected(Detailed(model,advanced,clipped:true)),"clipped tooltip");
         var generic=model.Read(new[]{"Winter Branch","Bow","+20% to Maximum Quality",
             "150% increased Physical Damage","Adds 20 to 40 Physical Damage","15% increased Attack Speed"},false);
-        expect(generic!=null && !generic.ExactBase && generic.VerifiedRingLevel==null,"generic Bow cannot identify a Greatbow");
+        expect(generic!=null && !generic.ExactBase && generic.CardProof==null,"generic Bow cannot identify a Greatbow");
         var build=Build.Defaults()[0];
         build.PobPath="build.xml";
         var worn=model.Read(new[]{"Storm Branch","Snakewood Shortbow","60% increased Physical Damage",
             "Adds 10 to 20 Physical Damage","10% increased Attack Speed"},build);
         var pair=Comparison.Match(worn,generic,true,false,build,Rectangle.Empty,true,true);
         expect(pair==null || pair.Checklist.SwapRequest==null,"no PoB request for an omitted base");
+        // The request carries the proof, or the reader's reason, never a filled value.
+        var oldBoots=model.Read(new[]{"Old Stride","Laced Boots","+90 to maximum Life","+30% to Fire Resistance"},build);
+        var newBoots=Detailed(model,boots);
+        var request=PobSwap.Request("build.xml",oldBoots,newBoots);
+        expect(request.Contains("\"card-v1\",\"boots\",\"65\",\"0\",\"17\",\"0\",\"12\",\"0\",\"260\",\"0\""),"boots proof reaches the request");
+        var refused=Detailed(model,boots.Where((s,i)=>i!=boots.Length-1).ToArray(),drawn:boots);
+        expect(PobSwap.Request("build.xml",oldBoots,refused).Contains("\"card-none\",\"card not fully read\""),"refusal reason reaches the request");
     }
     static Item Ring(string text){
         var lines=text.Split(new[]{'\n','\r'},StringSplitOptions.RemoveEmptyEntries);
@@ -173,7 +246,7 @@ static class GearLabChecks {
         var old=model.Read(lines.Take(3).Concat(new[]{"Requires Level 80"}).Concat(lines.Skip(5)),build);
         var detail=Captured(model,build);
         expect(detail!=null && detail.Checklist.SwapRequest!=null &&
-            detail.Checklist.SwapRequest.Contains("ring-v1"),"verified new ring reaches worker");
+            detail.Checklist.SwapRequest.Contains("card-v1"),"verified new ring reaches worker");
         string result,scratch;
         using(var session=new PobSession(build.PobPath,hash)){
             var warm=Task.Run(()=>session.Warm());
@@ -193,14 +266,14 @@ static class GearLabChecks {
             var repeat=session.Run(detail.Checklist.SwapRequest,CancellationToken.None);
             Console.WriteLine("Prepared swap "+first+" ms, repeat "+sw.ElapsedMilliseconds+" ms");
             expect(repeat==result,"identical evidence gives the verified result again");
-            var different=detail.Checklist.SwapRequest.Replace("ring-v1","unknown");
+            var different=detail.Checklist.SwapRequest.Replace("card-v1","unknown");
             expect(session.Run(different,CancellationToken.None).Contains("unavailable"),"different proof cannot reuse the result");
         }
         expect(!Directory.Exists(scratch),"worker retirement removes interrupted XML snapshots");
         Console.WriteLine(result);
         expect(result.Contains("Spark") && result.Contains("EHP -2.1%"),"new ring absent from saved XML");
         expect(PobSwap.Fingerprint(build.PobPath)==hash,"saved file unchanged");
-        var partial=Detailed(model,advanced.Take(advanced.Length-1).ToArray());
+        var partial=Detailed(model,advanced.Take(advanced.Length-1).ToArray(),drawn:advanced);
         expect(PobSwap.Run(PobSwap.Request(build.PobPath,old,partial),CancellationToken.None)
             .Contains("unavailable"),"no fallback for incomplete new ring");
         string path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".xml");
