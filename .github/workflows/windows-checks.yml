@@ -78,8 +78,11 @@ jobs:
       - name: Check.exe rejects an unknown mode
         run: |
           if ./bin/Check.exe gear-stor 2> unknown-mode.err; then echo "a mistyped mode exited 0"; exit 1; fi
-          grep -q "Valid modes" unknown-mode.err && head -n 1 unknown-mode.err
-          ./bin/Check.exe bin/preview.png && test -s bin/preview.png && echo "preview export still works"
+          head -n 1 unknown-mode.err
+          grep -q "Valid modes" unknown-mode.err
+          ./bin/Check.exe bin/preview.png
+          test -s bin/preview.png
+          echo "preview export still works"
 
       - name: Check.exe gear-lab
         run: ./bin/Check.exe gear-lab 2>&1 | tee gear-lab.out
