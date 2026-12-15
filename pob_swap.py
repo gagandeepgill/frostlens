@@ -620,7 +620,12 @@ def serve():
     # the caller's nonce, and keep the XML path out of process arguments.
     with create_engine() as engine:
         session = Session(engine)
-        for raw in sys.stdin.buffer:
+        for index, raw in enumerate(sys.stdin.buffer):
+            # A .NET Framework console host whose code page is UTF-8 (the
+            # GitHub Windows runner) writes a byte order mark before its
+            # first request. Accept it there only.
+            if index == 0:
+                raw = raw.removeprefix(b"\xef\xbb\xbf")
             tag, revision, payload = raw.decode("ascii").split()
             if len(payload) > 87384 or not re.fullmatch("[0-9a-f]{32}", tag):
                 return

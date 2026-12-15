@@ -3,6 +3,16 @@ using System.Drawing;
 using System.Linq;
 
 static class WornRetryChecks {
+    // On failure, show what Windows OCR read, so a difference on another
+    // machine can be diagnosed from the log alone.
+    static void Explain(Bitmap screen,Item initial,Item full){
+        Console.WriteLine("  first read: "+initial.State);
+        foreach(var s in initial.Stats)Console.WriteLine("    ["+s.Text+"] "+s.Detail);
+        var gaps=initial.Stats.Where(s=>s.Detail=="value unclear").ToArray();
+        using(var roi=screen.Clone(new Rectangle(Point.Empty,screen.Size),System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+            foreach(var f in Reader.Advanced(roi,gaps).Result)Console.WriteLine("  advanced OCR: ["+f.Text+"]");
+        Console.WriteLine("  retry "+(full==initial?"rejected":"accepted: "+full.State));
+    }
     static void NumberColumns(Model model,Build build,Action<bool,string> expect){
         const string label="TO FIRE RESISTANCE";
         expect(Reader.RangePrefix("+31(30-35) "+label,label)=="+31(30-35)" &&
@@ -33,9 +43,10 @@ static class WornRetryChecks {
                 var initial=model.Read(fragments,build);
                 var full=WornReader.WornRead(screen,new Rectangle(Point.Empty,screen.Size),model,build,initial).Result;
                 var saved=Reference.Read(full,true);
-                expect(initial.State=="Check reading" && saved!=null && !saved.Ambiguous &&
-                    (belt?saved.Get("Life")=="90" && saved.Get("Fire resist")=="31%":saved.Get("Attack crit increase")=="10%"),
-                    "advanced ranged percent recovery for "+(belt?"belt":"gloves"));
+                bool ok=initial.State=="Check reading" && saved!=null && !saved.Ambiguous &&
+                    (belt?saved.Get("Life")=="90" && saved.Get("Fire resist")=="31%":saved.Get("Attack crit increase")=="10%");
+                if(!ok)Explain(screen,initial,full);
+                expect(ok,"advanced ranged percent recovery for "+(belt?"belt":"gloves"));
             }
         }
     }

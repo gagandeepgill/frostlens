@@ -34,7 +34,17 @@ partial class Check {
             var first=lens.TestItem;
             alt(false);
             Expect(!lens.Showing && first!=null && first==lens.TestItem,"release clears marks but keeps last checked item");
-            alt(true);settle();alt(false);finish();
+            // Hold OCR so Alt is released while recognition is running. The
+            // same frame's cached read can otherwise finish inside the tick.
+            using(var hold=new ManualResetEventSlim(false)){
+                Reader.TestHold=hold;
+                try{
+                    alt(true);settle();
+                    Expect(lens.Reading && Game.Shots==2,"recognition running at Alt release");
+                    alt(false);
+                }finally{Reader.TestHold=null;hold.Set();}
+                finish();
+            }
             Expect(!lens.Showing && Game.Shots==2 && lens.TestItem==first,"release during recognition discards late result");
             alt(true);settle();finish();lens.TestExpire();settle();
             Expect(!lens.Showing && Game.Shots==3,"Alt timeout never rearms");
