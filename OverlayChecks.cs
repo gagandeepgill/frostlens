@@ -53,7 +53,9 @@ partial class Check {
                 detail.Checklist.Rows.Any(r=>r.Key=="Lose" && r.Value.Contains("Elemental resist") && r.Value.Contains("38%")),"explain each gain and loss");
             Expect(detail.Delta("Life")=="+42","compare actual life on both advanced cards");
             var panel=detail.Place(scene,pointer);
-            Expect(!panel.IsEmpty && !panel.IntersectsWith(detail.Cards) && !panel.Contains(pointer),"detail clears both cards and cursor");
+            Expect(!panel.IsEmpty && !detail.BannerBox.IntersectsWith(detail.Cards) && !panel.Contains(pointer) &&
+                !detail.LeftTagBox.IntersectsWith(detail.LeftCard) && !detail.RightTagBox.IntersectsWith(detail.RightCard),
+                "detail clears both cards and cursor");
             using(var layer=detail.Render(panel.Size))Expect(layer.GetPixel(10,10).A>0,"detail panel paints");
         }
         var box=new Rectangle(126,170,300,20);
