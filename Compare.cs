@@ -236,15 +236,20 @@ sealed class Comparison {
         var b=Detect.Find(frame,mouse,h,a);
         if(b.IsEmpty || !Detect.Find(frame,mouse,h,a,b).IsEmpty)return null;
         if(a.Left>b.Left){var swap=a;a=b;b=swap;}
-        if(a.Width<h*.30 || b.Width<h*.30 || b.Left-a.Right>h*.16 ||
+        // Detect gives every card one fixed width. Cards sized to a long
+        // line (a bow) are wider, so measure the gap and crop each card
+        // from its measured body, never across into the other card.
+        var bodyA=Detect.Body(frame,a,b);
+        var bodyB=Detect.Body(frame,b,a);
+        if(a.Width<h*.30 || b.Width<h*.30 || bodyB.Left-bodyA.Right>h*.16 ||
             Math.Min(a.Bottom,b.Bottom)-Math.Max(a.Top,b.Top)<h*.055)return null;
         // Separate adjacent cards before OCR. Keep room for the equipped caption.
-        int split=(a.Right+b.Left)/2;
+        int split=bodyA.Right<=bodyB.Left?(bodyA.Right+bodyB.Left)/2:(a.Right+b.Left)/2;
         var foundA=a;
         var foundB=b;
         var bounds=new Rectangle(Point.Empty,frame.Size);
-        a=Rectangle.Intersect(bounds,Rectangle.FromLTRB(a.Left,a.Top-h/18,Math.Min(split,a.Right),a.Bottom+h/23));
-        b=Rectangle.Intersect(bounds,Rectangle.FromLTRB(Math.Max(split,b.Left),b.Top-h/18,b.Right,b.Bottom+h/23));
+        a=Rectangle.Intersect(bounds,Rectangle.FromLTRB(bodyA.Left,a.Top-h/18,Math.Min(split,bodyA.Right),a.Bottom+h/23));
+        b=Rectangle.Intersect(bounds,Rectangle.FromLTRB(Math.Max(split,bodyB.Left),b.Top-h/18,bodyB.Right,b.Bottom+h/23));
         Fragment[][] cardsText;
         // Clone both crops from the one capture before either reader starts.
         // WhenAll preserves card order even if the right side finishes first.
@@ -259,8 +264,8 @@ sealed class Comparison {
         // A card sized to a long line can run past the fixed-width crop.
         // Re-read cut rows from each card's measured width, same capture.
         if(l!=null && r!=null){
-            l=await WornReader.Edges(frame,a,Detect.Body(frame,foundA,foundB),0,split,first,l,model,build,f=>!Equipped(f)).ConfigureAwait(false);
-            r=await WornReader.Edges(frame,b,Detect.Body(frame,foundB,foundA),split,frame.Width,second,r,model,build,f=>!Equipped(f)).ConfigureAwait(false);
+            l=await WornReader.Edges(frame,a,bodyA,0,split,first,l,model,build,f=>!Equipped(f)).ConfigureAwait(false);
+            r=await WornReader.Edges(frame,b,bodyB,split,frame.Width,second,r,model,build,f=>!Equipped(f)).ConfigureAwait(false);
         }
         if(detailed && build.PobPath!=null){
             if(Caption(first,l))model.VerifyCandidate(r,second,frame,b);

@@ -51,6 +51,34 @@ static class CardWidthChecks {
             expect(Detect.Body(dark,fixedBox)==fixedBox,"dark on both sides keeps Detect's box");
             expect(Detect.Body(dark,Rectangle.Empty).IsEmpty,"no card, no body");
         }
+        // A pair of wide cards at 1080: Detect's fixed boxes leave a gap past
+        // Comparison.Read's 0.16 h limit; the measured bodies don't.
+        using(var pair=new Bitmap(1920,1080)){
+            int h2=pair.Height,w2=(int)(h2*.71);
+            using(var g=Graphics.FromImage(pair)){
+                g.Clear(Color.FromArgb(92,84,70));
+                g.FillRectangle(Brushes.Black,183,230,w2,300);
+                g.FillRectangle(Brushes.Black,183+w2+16,230,w2,900-230);
+            }
+            Func<int,Rectangle> box=c=>Rectangle.FromLTRB(c-(int)(h2*.253),230,c+(int)(h2*.253),530);
+            var a=box(183+w2/2);
+            var b=box(183+w2+16+w2/2);
+            expect(b.Left-a.Right>h2*.16,"fixed boxes: gap "+(b.Left-a.Right)+" over the pair limit");
+            var ba=Detect.Body(pair,a,b);
+            var bb=Detect.Body(pair,b,a);
+            expect(bb.Left-ba.Right<=h2*.16 && bb.Left>=ba.Right && Math.Abs(ba.Left-183)<=8,
+                "measured bodies "+ba.Left+".."+ba.Right+" and "+bb.Left+".."+bb.Right+" pass the pair limit");
+        }
+        // An empty dark backpack grid beside a card gives no edge: keep Detect's.
+        using(var grid=new Bitmap(2560,h)){
+            using(var g=Graphics.FromImage(grid)){
+                g.Clear(Color.FromArgb(92,84,70));
+                g.FillRectangle(new SolidBrush(Color.FromArgb(6,8,20)),fixedBox.Left-60,0,2560-(fixedBox.Left-60),h);
+                g.FillRectangle(Brushes.Black,fixedBox.Left-40,fixedBox.Top,fixedBox.Width+40,fixedBox.Height);
+            }
+            var measured=Detect.Body(grid,fixedBox);
+            expect(measured.Right==fixedBox.Right,"dark grid to the frame edge keeps the right edge ("+measured.Right+")");
+        }
         // Covered slots: the amulet and boots lie under the card's real right
         // edge but outside Detect's box. They must not read as changed.
         expect(fixedBox.Right<2245-h/40,"the amulet is outside Detect's box with its padding");
