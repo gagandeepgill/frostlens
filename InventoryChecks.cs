@@ -23,6 +23,52 @@ static class InventoryChecks {
         }
         return frame;
     }
+    static void NearbyTooltip(Action<bool,string> expect){
+        using(var scene=Scene()){
+            // At 2560 x 1369 the bow starts at x=1811. The observed Alt card ended at x=1801.
+            var pointer=new Point(1873,283);
+            Func<int,Rectangle> card=gap=>new Rectangle(1811-gap-692,0,692,656);
+            using(var g=Graphics.FromImage(scene)){
+                g.FillRectangle(Brushes.Black,0,0,1740,scene.Height);
+                g.FillRectangle(Brushes.Black,1811,163,125,256);
+                g.FillRectangle(Brushes.Silver,1813,166,59,248);
+            }
+            foreach(int gap in new[]{10,33,34}){
+                var slot=new Inventory().Read(scene,pointer,card(gap),false).Result;
+                expect(slot=="bows","Alt recognizes a visible bow with a "+gap+" px gap");
+            }
+            expect(new Inventory().Read(scene,pointer,card(-4),false).Result==null,
+                "four pixels of actual overlap prevent bow tracking");
+            expect(new Inventory().Read(scene,new Point(1873,910),card(10),false).Result==null,
+                "a nearby card cannot identify a backpack hover as equipped");
+
+            using(var pair=new Bitmap(scene))
+            using(var extra=Check.Sample(true)){
+                using(var g=Graphics.FromImage(pair))g.DrawImageUnscaled(extra,-440,0);
+                expect(!Detect.Find(pair,pointer,pair.Height,card(10)).IsEmpty,"fixture has a second tooltip");
+                expect(new Inventory().Read(pair,pointer,card(10),false).Result==null,
+                    "a second tooltip prevents nearby Alt tracking");
+            }
+
+            // Start without an earlier inventory scan. This Alt must seed the change detector.
+            var inventory=new Inventory();
+            expect(inventory.Read(scene,pointer,card(10),false).Result=="bows" && inventory.Pending.Count==0,
+                "nearby Alt establishes a clean bow baseline");
+            using(var g=Graphics.FromImage(scene)){
+                g.FillRectangle(Brushes.Black,1811,163,125,256);
+                g.FillRectangle(Brushes.Silver,1875,166,59,248);
+            }
+            var crop=Inventory.Crop(new Rectangle(Point.Empty,scene.Size));
+            using(var panel=scene.Clone(crop,scene.PixelFormat)){
+                expect(inventory.ScanPanel(panel).Result==10 && inventory.Pending.Count==1 && inventory.Pending.Contains("bows"),
+                    "the first inventory scan after nearby Alt detects only the changed bow");
+            }
+            using(var g=Graphics.FromImage(scene))g.FillRectangle(Brushes.Black,1811,163,125,256);
+            expect(new Inventory().Read(scene,pointer,card(10),false).Result==null,
+                "nearby Alt ignores a blank bow slot");
+        }
+    }
+
     static void InventoryKey(Model model,Action<bool,string> expect){
         using(var scene=Scene())
         using(var lens=new Lens(false,true)){
@@ -57,6 +103,8 @@ static class InventoryChecks {
             using(var g=Graphics.FromImage(scene)){
                 g.FillRectangle(Brushes.Black,2065,290,141,206);
                 g.FillRectangle(Brushes.Silver,2138,293,64,198);
+                // A change to an icon without a saved reference needs no warning.
+                g.FillRectangle(Brushes.Silver,2077,516,62,53);
             }
             // A fast down/up edge between normal timer ticks must still count.
             lens.TestPulse();Game.InventoryDown=true;lens.TestPulse();
@@ -64,6 +112,8 @@ static class InventoryChecks {
             expect(Game.Shots==3 && lens.TestSummary.Checked==10 && lens.TestSummary.Saved==1 &&
                 lens.TestSummary.Detail.Contains("body armour") && profile.Saved("body armours")==null &&
                 profile.Saved("boots")==boots,"I invalidates only changed gear after a quick tap");
+            expect(profile.Inventory.Pending.SetEquals(new[]{"body armours"}) && !lens.TestSummary.Detail.Contains("belt"),
+                "I only prompts for slots with a reference to refresh");
             using(var closed=new Bitmap(scene.Width,scene.Height)){
                 Game.Fixture=closed;key(true);key(false);settle();settle();
                 expect(Game.Shots==4 && !lens.Showing && profile.Saved("boots")==boots,"closed panel cannot update slots or retry");
@@ -100,6 +150,7 @@ static class InventoryChecks {
         }
     }
     public static void Run(Model model,Action<bool,string> expect){
+        NearbyTooltip(expect);
         InventoryKey(model,expect);
         using(var scene=Scene())
         using(var lens=new Lens(false,true)){
@@ -132,12 +183,15 @@ static class InventoryChecks {
             using(var g=Graphics.FromImage(scene)){
                 g.FillRectangle(Brushes.Black,2065,290,141,206);
                 g.FillRectangle(Brushes.Silver,2138,293,64,198);
+                // A change to an icon without a saved reference needs no warning.
+                g.FillRectangle(Brushes.Silver,2077,516,62,53);
             }
             begin();Game.AltDown=false;lens.TestTick();finish();
             expect(Game.Shots==3 && original==build.Saved(chest),"discard changed icon on canceled Alt");
             begin();finish();
             expect(Game.Shots==4 && build.NeedsCheck(chest) && build.Saved(chest)==null &&
                 lens.TestItem.Changes.Length==0 && lens.TestItem.Focus.Contains("Gear changed"),"hide old stats until inspection");
+            expect(!build.NeedsCheck("belts"),"Alt ignores icon changes for unknown gear");
             expect(!build.IsTracked(chest) && build.Inventory.Reminder().Contains("body armour"),"pending slot is named and no longer confirmed");
             Func<Build,string> helmet=profile=>{
                 var life=model.Read(new[]{"Stone Guard","Ancestral Tiara","Evasion Rating: 121","+90 to maximum Life","+22 to Intelligence"},profile);

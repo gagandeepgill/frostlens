@@ -26,21 +26,25 @@ The recommendation uses readable build stats on both cards. Each target can be g
 
 A trade-off means you gain one priority and lose another. More targets can still come with weaker rolls. These counts cover the visible items alone. FrostLens cannot determine your character’s resistance caps or total damage. A target can appear without a numerical comparison, for example when only one item has movement speed. Check the tooltips if text is obscured or unclear.
 
-The columns follow the tooltips on screen. When exactly one card has a readable English “Equipped” or “Currently equipped” label, the other column shows the change from equipped to candidate. For example, 20% to 30% shows +10%, a gain of ten percentage points. Ranges keep both endpoints. Without that label, use **Left only** and **Right only**. FrostLens skips directional advice. When space is tight, the verdict and reason take priority over the checklist and shared rows. If even the banner cannot fit outside the tooltips and cursor, it stays hidden. The panel skips unknown values, mixed slots, ambiguous pairs and layouts with no space.
+If **CHECK FIRST** asks for Alt, hold **Alt** over the named item you are wearing. Make sure Alt and tracking are enabled. Release Alt, then hold **Shift** over the spare item. Check that **Worn · Alt match** points to the item you still have on. Recheck with Alt after swapping gear.
+
+An English “Equipped” or “Currently equipped” label takes priority. If both labels are absent, FrostLens can use the last confirmed Alt inspection for that slot on this preset. The item name, base and all stored comparison numbers must match one side exactly, with at least two numbers. Rings, matching names on both sides, changed icons and incomplete matches stay undirected. Items saved manually, imported or tracked only through Shift cannot establish a side this way. An Alt match never overwrites your references.
+
+The columns follow the tooltips on screen. Once the equipped side is known, the other column shows the change. For example, 20% to 30% shows +10%, a gain of ten percentage points. Ranges keep both endpoints. Otherwise compare **Left only** and **Right only**. When space is tight, the verdict and reason take priority over the checklist and shared rows. If even the banner cannot fit outside the tooltips and cursor, it stays hidden. The panel skips unknown values, mixed slots, ambiguous pairs and layouts with no space.
 
 ### Check equipment with I
 
 Press **I** to open the inventory. No hover or long hold is needed. FrostLens waits at least 200 ms for the panel to appear, takes one crop of the right side and checks the ten supported positions, including both rings. A brief summary beside the panel counts visible slots and items with saved stats separately. Escaping the inventory before the capture can leave the panel unreadable.
 
-The first scan records visible icons for this session. Later checks flag changes and exclude stale numbers from recommendations. Inventory art cannot reveal hidden rolls. To load all supported items without hovering, [import your equipped gear from PoB 2](#load-your-equipped-gear-together). Refresh that import after changes or inspect just the changed items. If two items use the same art, the icon check can miss a replacement.
+The first scan records visible icons for this session. Later checks flag changes only for slots with saved stats and exclude stale numbers from recommendations. Inventory art cannot reveal hidden rolls. To load all supported items without hovering, [import your equipped gear from PoB 2](#load-your-equipped-gear-together). Refresh that import after changes or inspect just the changed items. If two items use the same art, the icon check can miss a replacement.
 
 The shortcut listens for the physical **I** key while the game is in front and the pointer is inside it. It cannot tell in advance whether you're opening inventory, closing it or typing in chat. Any of those presses can cause a single local read. A missing Inventory heading leaves gear unchanged. Turn off **Check inventory on I** in the tray to keep only Alt and Shift.
 
 ### Inventory OCR and automatic gear updates
 
-Hover an **equipped** item and hold **Alt** still until the tooltip is read. **Equipped · Tracked** means the item is now the reference for the active Ice Shot preset. No save button is needed. The guide shows **Seen on Alt**. In the desktop layout FrostLens calls the left ring Ring 1 and the right ring Ring 2. Check the selected position when comparing a ring from your backpack.
+Hover an **equipped** item and hold **Alt** still until the tooltip is read. A message like **Equipped boots · Tracked** means the item is now the reference for the active Ice Shot preset. No save button is needed. If the tooltip is crowded, look for **Seen on Alt** in the gear guide. In the desktop layout FrostLens calls the left ring Ring 1 and the right ring Ring 2. Check the selected position when comparing a ring from your backpack.
 
-A fresh Alt or Shift press can also spot changed icons in the same capture. When a slot changes, FrostLens stops using its old numbers. The tray and gear guide tell you which item needs another Alt inspection. For example, if a chest changes, its old evasion can no longer support a Hybrid helmet recommendation. A Shift comparison with one clear equipped caption also refreshes that slot and shows **Equipped · tracked**. Shift alone can't identify ring positions.
+A fresh Alt or Shift press can also spot changed icons in the same capture. When it detects a changed icon, FrostLens stops using its old numbers. The tray and gear guide tell you which item needs another Alt inspection. For example, if a chest changes, its old evasion can no longer support a Hybrid helmet recommendation. A Shift comparison with one clear equipped caption also refreshes that slot and shows **Equipped · tracked**. Shift alone can't identify ring positions.
 
 **Track equipped gear** enables all three tracking gestures by default. Right-click the snowflake to turn it off, discard automatic readings and restore manual and imported references. Manually saving or clearing a slot replaces its automatic reading. A confirmed PoB import replaces that build's references. Gear and small icon fingerprints stay in memory until exit. Restart or import a fresh set when changing characters. Recheck your bow and quiver after switching weapon sets.
 
@@ -123,6 +127,8 @@ InventoryChecks.InventoryKey originally failed to produce a capture after a shor
 
 ## Inventory OCR checks, December 14, 2026
 
+The live check in [#16](https://github.com/gagandeepgill/frostlens/issues/16#issuecomment-7718071570) found two Shift comparisons without readable equipped labels and a bow tooltip ending 10 pixels from its slot. At a client height of 1369, the previous 34-pixel margin blocked a generated Alt inspection with the same gap. InventoryChecks.cs covers that gap, actual overlap, and the next icon change. Check.cs exercises unlabelled comparisons with and without a confirmed Alt reference. These are offline checks. Live alignment and recognition still need verification.
+
 InventoryChecks.Run first failed to remember a generated chest on Alt. It now checks one capture per hold, canceled reads, backpack hovers, changed and obscured icons, both ring positions and turning tracking off. A changed chest masks the previous 279 evasion until the slot is inspected again.
 
 The default tooltip OCR contrast missed the heading in the [equipment layout reference](https://www.poe2wiki.net/images/thumb/3/33/Sampleequipmentinventory.png/600px-Sampleequipmentinventory.png). An offscreen check with a separate title threshold recognized it at 720, 800, 973, 1080, 1369, 1440 and 2160 pixels high. The saved Shoreline frame showed the inventory heading, a backpack bow and a tooltip covering the equipment area. No covered slot was sampled. These are image checks. They don't establish live placement, ring ordering in an imported character or reliable detection of every icon change.
@@ -137,7 +143,7 @@ The previous Shift card failed the amber banner check for a 12-point fire resist
 
 ## Shift recommendations, December 14, 2026
 
-Check.PickChecks uses the same two helmets for both previews. A 90-life helmet wins before Hybrid. The 212-energy-shield candidate pairs with a saved 279-evasion chest for Ghost Dance. The shift-pick command writes helmet-before.png and helmet-ready.png. The extra Dexterity loss case used to hide the stage choice. It now keeps the pre-switch advice. Reversing the equipped marker reverses the comparison. No marker means no pick.
+Check.PickChecks uses the same two helmets for both previews. A 90-life helmet wins before Hybrid. The 212-energy-shield candidate pairs with a saved 279-evasion chest for Ghost Dance. The shift-pick command writes helmet-before.png and helmet-ready.png. The extra Dexterity loss case used to hide the stage choice. It now keeps the pre-switch advice. Reversing the equipped marker reverses the comparison. Without a readable caption or a unique confirmed Alt match, Shift gives no directional pick.
 
 Check.CompareChecks and Check.ChecklistChecks exercise the recommendation on generated frames through Windows OCR. These checks use sample values. They cannot establish actual equipment, passive allocation, complete character stats or live overlay placement.
 

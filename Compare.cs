@@ -82,7 +82,8 @@ sealed class ShiftChecklist {
 // Both cards and their placement come from the same immutable frame.
 sealed class Comparison {
     readonly Reference left,right;
-    readonly int equipped; // -1 left, +1 right, 0 no readable marker
+    readonly int equipped; // -1 left, +1 right, 0 unknown
+    readonly bool altMatch;
     public readonly string[] Keys;
     public readonly Rectangle Cards;
 
@@ -91,24 +92,31 @@ sealed class Comparison {
     bool tracked;
     // Called on the UI thread only after the originating hold is still valid.
     public bool TrackEquipped(Build build){
-        tracked=equipped!=0 && build.Track(equipped<0?left:right);
+        tracked=!altMatch && equipped!=0 && build.Track(equipped<0?left:right);
         return tracked;
     }
-    Comparison(Reference a,Reference b,int side,string[] keys,Rectangle cards,ShiftChecklist checklist){
+    Comparison(Reference a,Reference b,int side,string[] keys,Rectangle cards,ShiftChecklist checklist,bool fromAlt,bool altEnabled){
+        altMatch=fromAlt;
         left=a;right=b;equipped=side;Keys=keys;Cards=cards;Checklist=checklist;
         if(checklist.Pick!=null || (side==0 && checklist.Total>0))
-            Verdict=new VerdictBanner(checklist.Pick,side);
+            Verdict=new VerdictBanner(checklist.Pick,side,a.Slot,altEnabled);
     }
-    public static Comparison Match(Item a,Item b,bool wornLeft,bool wornRight,Build build,Rectangle cards){
+    public static Comparison Match(Item a,Item b,bool wornLeft,bool wornRight,Build build,Rectangle cards,bool allowAlt=true){
         if(a==null || b==null || a.Slot!=b.Slot || wornLeft&&wornRight)return null;
         var l=Reference.Read(a,forChecklist:true);
         var r=Reference.Read(b,forChecklist:true);
         if(l==null || r==null)return null;
         int side=wornLeft?-1:wornRight?1:0;
+        // A saved Alt reading may identify a side but is never a new observation.
+        if(side==0 && allowAlt && !build.Custom && a.Slot!="rings" && build.SeenOnAlt(a.Slot) &&
+            l.Name!=r.Name && !l.Ambiguous && !r.Ambiguous){
+            var saved=build.Saved(a.Slot);
+            if(saved!=null)side=saved.MatchesAlt(l)?-1:saved.MatchesAlt(r)?1:0;
+        }
         var keys=l.Shared(r,build).ToArray();
         var checklist=new ShiftChecklist(a,b,l,r,side,build);
         if(keys.Length==0 && checklist.Total==0)return null;
-        return new Comparison(l,r,side,keys,cards,checklist);
+        return new Comparison(l,r,side,keys,cards,checklist,side!=0 && !wornLeft && !wornRight,allowAlt && !build.Custom);
     }
 
     static bool Equipped(Fragment line){
@@ -127,7 +135,7 @@ sealed class Comparison {
         using(var roi=frame.Clone(rect,PixelFormat.Format32bppArgb))
             return await Reader.Scan(roi).ConfigureAwait(false);
     }
-    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build){
+    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true){
         int h=frame.Height;
         var a=Detect.Find(frame,mouse,h);
         if(a.IsEmpty)return null;
@@ -146,10 +154,12 @@ sealed class Comparison {
         var l=model.Read(first.Where(line=>!Equipped(line)),build);
         var r=model.Read(second.Where(line=>!Equipped(line)),build);
         if(first.Any(Equipped) && second.Any(Equipped))return null;
-        return Match(l,r,Caption(first,l),Caption(second,r),build,Rectangle.Union(a,b));
+        // A partial, misplaced or duplicated marker cannot be repaired with an older reference.
+        bool noMarker=!first.Concat(second).Any(line=>line.Text.IndexOf("equip",StringComparison.OrdinalIgnoreCase)>=0);
+        return Match(l,r,Caption(first,l),Caption(second,r),build,Rectangle.Union(a,b),noMarker && altEnabled);
     }
 
-    // No inferred direction from mouse position, equipment icons or saved gear.
+    // Cursor position and icon shape never determine the direction.
     public string Delta(string key){
         if(equipped==0 || left.Get(key)==null || right.Get(key)==null)return "";
         decimal a,b;
@@ -221,7 +231,7 @@ sealed class Comparison {
             int banner=offset+(goals?65:42);
             using(var bg=new LinearGradientBrush(new RectangleF(0,0,500,banner+1),Color.FromArgb(62,47,32),Color.FromArgb(18,15,15),90f))
                 g.FillRectangle(bg,1,1,498,banner);
-            if(Verdict!=null)Verdict.Draw(g,fmt);
+            if(Verdict!=null)Verdict.Draw(g,fmt,onlyVerdict && altMatch);
             g.DrawRectangle(border,1,1,498,h-2);
             g.DrawRectangle(inset,4,4,492,h-8);
             if(onlyVerdict)return layer;
@@ -234,7 +244,7 @@ sealed class Comparison {
                 if(g.MeasureString(text,f,1000,fmt).Width>w)f=small;
                 using(var ink=new SolidBrush(c))g.DrawString(text,f,ink,new RectangleF(x-w/2,y-14,w,28),fmt);
             };
-            string worn=tracked?"Equipped · tracked":"Equipped";
+            string worn=altMatch?"Worn · Alt match":tracked?"Equipped · tracked":"Equipped";
             label(equipped<0?worn:equipped>0?"Candidate":"Left item",title,Ivory,89,23+offset,152);
             label(goals?Checklist.Profile:Reference.Label(left.Slot).ToUpperInvariant(),title,Ivory,250,23+offset,195);
             label(equipped>0?worn:equipped<0?"Candidate":"Right item",title,Ivory,411,23+offset,152);
@@ -280,11 +290,12 @@ sealed class VerdictBanner {
     public readonly GearVerdict Kind;
     public readonly string Title,Detail,Condition;
     public int Height {get{return Condition==null?76:98;}}
-    public VerdictBanner(GearPick pick,int equipped){
+    public VerdictBanner(GearPick pick,int equipped,string slot,bool altEnabled){
         Kind=pick==null?GearVerdict.CheckFirst:pick.Verdict;
         if(Kind==GearVerdict.CheckFirst){
             Title="CHECK FIRST";
-            Detail=pick==null?"Cannot tell which item is equipped":pick.Reason;
+            Detail=pick!=null?pick.Reason:slot=="rings"?"Cannot tell which ring is equipped":
+                altEnabled?"Hold Alt on worn gear, then retry Shift":"Cannot tell which item is equipped";
             if(pick!=null && pick.Before!=null)Condition=pick.Action;
         }else{
             bool replace=Kind==GearVerdict.Replace;
@@ -294,7 +305,7 @@ sealed class VerdictBanner {
         }
     }
 
-    public void Draw(Graphics g,StringFormat fmt){
+    public void Draw(Graphics g,StringFormat fmt,bool compactAlt){
         bool keep=Kind==GearVerdict.Keep,swap=Kind==GearVerdict.Replace;
         var bright=keep?Color.FromArgb(255,159,141):swap?Color.FromArgb(141,255,190):Color.FromArgb(255,211,111);
         var top=keep?Color.FromArgb(137,36,39):swap?Color.FromArgb(15,106,69):Color.FromArgb(139,81,10);
@@ -323,7 +334,7 @@ sealed class VerdictBanner {
                     g.DrawString(text,fit,white,new RectangleF(12,cy-13,476,26),fmt);
             };
             if(Condition!=null)line(Condition,57);
-            line(Detail,Height-19);
+            line(compactAlt?"Alt match  ·  "+Detail:Detail,Height-19);
         }
     }
     static void Symbol(Graphics g,Color color,float x,float y,bool keep,bool swap){
