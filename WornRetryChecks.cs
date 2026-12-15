@@ -32,6 +32,18 @@ static class WornRetryChecks {
     // TEMPORARY diagnosis: what this OCR engine reads at nearby sizes.
     static void Sweep(string[] rows,Item initial,bool belt){
         var gaps=initial.Stats.Where(s=>s.Detail=="value unclear").ToArray();
+        for(int k=0;k<3;k++)
+        using(var again=new Bitmap(692,390))
+        using(var font=new Font("Georgia",belt?21:22,GraphicsUnit.Pixel))
+        using(var blue=new SolidBrush(Color.FromArgb(152,152,255)))
+        using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}){
+            using(var g=Graphics.FromImage(again)){
+                g.Clear(Color.Black);
+                g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                for(int j=0;j<rows.Length;j++)g.DrawString(rows[j],font,j<2?Brushes.Gold:blue,346,65+j*44,fmt);
+            }
+            Console.WriteLine("  re-render "+k+" hash "+Hash(again)+" font "+font.Name+" "+font.Size+" "+font.Unit);
+        }
         foreach(string face in new[]{"Georgia","Palatino Linotype","Times New Roman"})
         foreach(int size in new[]{19,20,21,22,23,24})
         using(var screen=new Bitmap(692,390))
