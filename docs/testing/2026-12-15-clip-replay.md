@@ -49,7 +49,7 @@ expect pending none
 - `step <gesture> <frame> <x> <y> [game <w> <h> at <left> <top>]`
   - gesture: `I`, `Alt`, `Shift` or `Detail` (Shift + Alt).
   - `x y`: the pointer hot spot in frame pixels (the tip of the game's magenta crystal: its top-left point). `auto auto` lets the runner take the top-left magenta pixel in the right half of the frame, but magenta item icons (runes, gems) fool it: give real numbers.
-  - The optional tail is for crops (the "Keep my last 20 reads" tick saves only the press's own crop): the frame is a crop whose top-left sits at `left top` inside a game client of `w x h`. The runner pastes it onto a black client of that size. `x y` are then client coordinates.
+  - The optional tail is for crops (the "Keep my last 200 reads" tick saves only the press's own crop): the frame is a crop whose top-left sits at `left top` inside a game client of `w x h`. The runner pastes it onto a black client of that size. `x y` are then client coordinates.
   - Each step is one fresh press: a neutral sample, the key down, the usual delay, one capture, wait for the read (5 s cap), check the expect lines, then release.
   - Steps share one FrostLens and one profile, in order. Each case starts from an empty throwaway profile, so give an earlier `step I` (and `step Alt` saves) when the answer depends on them.
 - `seed <slot>[,<slot>...]` or `seed all`: no key press. Saves a sample item in each slot as if Alt had saved it (`Build.Inspect`), and takes the slot's icon from the last I or Alt as its baseline. Use it after a clean I, so that later steps can flag those slots. Works the same in the cloud and on the PC. The sample items are not the real gear, so don't use `seed` in a Shift case whose verdict depends on the saved item.
