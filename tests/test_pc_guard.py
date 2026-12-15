@@ -64,7 +64,7 @@ class GuardTest(unittest.TestCase):
 
     def test_second_copy_refused_beside_game(self):
         for command in ('./bin/FrostLens.exe', 'bin/FrostLens.exe &', 'start bin\\FrostLens.exe',
-                        '& "C:\\Users\\Gagan\\Desktop\\FrostLens\\bin\\FrostLens.exe"',
+                        '& "C:\\Apps\\FrostLens\\bin\\FrostLens.exe"',
                         'Start-Process -WindowStyle Hidden C:\\work\\bin\\FrostLens.exe',
                         'cmd /c bin\\FrostLens.exe', 'cd bin && ./FrostLens',
                         'powershell -Command "& \'C:\\work\\bin\\FrostLens.exe\'"',
