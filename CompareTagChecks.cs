@@ -100,7 +100,7 @@ static class CompareTagChecks {
                         unknown.TagParts(1).Single().Key=="Right card","a question names the cards and picks none "+name);
                     // The pointer on a tag's spot: no tags there, the banner names the side.
                     var blocked=Pair(model,l,frame,pointer,true,out a,out b);
-                    var spot=new Point(a.Left+a.Width/2,a.Top-th(size)/2-2);
+                    var spot=new Point(a.Left+a.Width/2,a.Top-TagRoom(size)/2-2);
                     blocked.Place(frame,spot);
                     expect(!blocked.LeftTagBox.Contains(spot) && !blocked.RightTagBox.Contains(spot) &&
                         (blocked.Tagged || blocked.Verdict.Headline=="Keep yours: the left card"),"tags step aside from the pointer "+name);
@@ -123,5 +123,5 @@ static class CompareTagChecks {
         Console.WriteLine("Shift tags: place and draw "+ms.ToString("0.0")+" ms per press (mean of "+draws+")");
         expect(ms<40,"tags add little to a Shift press");
     }
-    static int th(Size s){return Comparison.TagHeight(s.Height);}
+    static int TagRoom(Size s){return Comparison.TagHeight(s.Height);}
 }
