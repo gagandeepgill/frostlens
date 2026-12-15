@@ -118,6 +118,10 @@ jobs:
         if: ${{ !cancelled() && steps.checks.outcome == 'success' }}
         run: ./bin/Check.exe trace 2>&1 | tee trace.out
 
+      - name: Check.exe import
+        if: ${{ !cancelled() && steps.checks.outcome == 'success' }}
+        run: ./bin/Check.exe import 2>&1 | tee import.out
+
       - name: tests/new_candidate.py
         if: ${{ !cancelled() && steps.checks.outcome == 'success' }}
         run: python -B tests/new_candidate.py 2>&1 | tee new-candidate.out
@@ -142,7 +146,7 @@ jobs:
             echo
             echo "| Step | Last line |"
             echo "| --- | --- |"
-            for name in gear-lab slots trace new-candidate session-input pc-guard record deploy-check; do
+            for name in gear-lab slots trace import new-candidate session-input pc-guard record deploy-check; do
               if [[ -s "$name.out" ]]; then line=$(tail -n 1 "$name.out" | tr -d '\r|' | cut -c1-160); else line="DID NOT RUN"; fi
               echo "| $name | $line |"
             done

@@ -12,8 +12,10 @@ sealed partial class Reference {
         writer.Write(value!=null);
         if(value==null)return;
         if(v2)writer.Write(value.Partial);
-        writer.Write(value.Name);
-        writer.Write(value.baseName);
+        // A null name must not throw on every later save: the read-back
+        // check in SaveGear refuses the empty name instead.
+        writer.Write(value.Name??"");
+        writer.Write(value.baseName??"");
         writer.Write(value.Needs==null?"":value.Needs.Summary);
         writer.Write(value.accuracyPart);
         writer.Write(value.numbers.Count);
@@ -131,6 +133,18 @@ partial class Profiles {
             using(var reader=new BinaryReader(file))return reader.ReadBytes((int)file.Length);
         }
     }
+    // The one reader for saved gear: load and the pre-write check share it.
+    static List<Build> Decode(byte[] bytes){
+        var restored=Build.Defaults();
+        using(var data=new MemoryStream(bytes))
+        using(var reader=new BinaryReader(data)){
+            string header=reader.ReadString();
+            if(header!="FrostLens gear 1" && header!="FrostLens gear 2")throw new InvalidDataException();
+            foreach(var build in restored)build.ReadGear(reader,header=="FrostLens gear 2");
+            if(data.Position!=data.Length)throw new InvalidDataException();
+        }
+        return restored;
+    }
     void LoadGear(){
         if(path==null)return;
         previous=Encode();
@@ -138,15 +152,7 @@ partial class Profiles {
         try{
             protectedFile=ReadFile();
             var bytes=ProtectedData.Unprotect(protectedFile,purpose,DataProtectionScope.CurrentUser);
-            var restored=Build.Defaults();
-            using(var data=new MemoryStream(bytes))
-            using(var reader=new BinaryReader(data)){
-                string header=reader.ReadString();
-                if(header!="FrostLens gear 1" && header!="FrostLens gear 2")throw new InvalidDataException();
-                foreach(var build in restored)build.ReadGear(reader,header=="FrostLens gear 2");
-                if(data.Position!=data.Length)throw new InvalidDataException();
-            }
-            All=restored;
+            All=Decode(bytes);
             previous=bytes;
         }catch(Exception){blocked=GearError=true;}
     }
@@ -155,6 +161,9 @@ partial class Profiles {
         try{
             var bytes=Encode();
             if(bytes.SequenceEqual(previous)){GearError=false;return;}
+            // Never write a file the reader would reject: that would block
+            // every preset's gear after the next start. Keep the old file.
+            Decode(bytes);
             var encrypted=ProtectedData.Protect(bytes,purpose,DataProtectionScope.CurrentUser);
             if(encrypted.Length>limit)throw new InvalidDataException();
             Directory.CreateDirectory(Path.GetDirectoryName(path));
