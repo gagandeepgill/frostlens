@@ -1,7 +1,7 @@
 # Builds FrostLens and runs the offline checks on a GitHub-hosted Windows machine.
 # No game, no private data, no uploaded artifacts, no secrets and no AI step.
-# The build and pob jobs pass on the runner. The ocr job holds checks that
-# behave differently there and stays red until fixed.
+# The build job runs every offline check, OCR ones included; the pob job adds
+# the pinned PoB engine tests when PoB files change.
 # PC-only (never run here): Check.exe picker, stage, guide-stage, motion-stage,
 # live checks, saved-frame replays and deployment.
 name: Windows checks
@@ -38,13 +38,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Passes on the hosted runner today. This is the job to trust on a PR.
+  # The job to trust on a PR. The OCR checks joined it once the belt retry
+  # passed on the runner (PR 99): the generated cards read the same here as
+  # on the owner's PC. A red step here is a regression until shown otherwise.
   build:
     name: Build and stable checks
     outputs:
       pob: ${{ steps.scope.outputs.pob }}
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         shell: bash
@@ -70,6 +72,36 @@ jobs:
           fi
           echo "pob=$pob" >> "$GITHUB_OUTPUT"
           echo "PoB job needed: $pob"
+
+      - name: Probe the machine
+        id: probe
+        shell: powershell
+        run: |
+          Write-Host "OS: $([Environment]::OSVersion.VersionString)"
+          Write-Host "csc: $(Test-Path 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe')"
+          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\UnionMetadata' -Directory -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "SDK metadata: $($_.Name)" }
+          Write-Host "Georgia font: $(Test-Path "$env:WINDIR\Fonts\georgia.ttf")"
+          function Test-Ocr {
+            try {
+              [void][Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+              [void][Windows.Globalization.Language, Windows.Foundation, ContentType = WindowsRuntime]
+              $tags = @([Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | ForEach-Object { $_.LanguageTag })
+              Write-Host "OCR languages: $($tags -join ', ')"
+              return [Windows.Media.Ocr.OcrEngine]::IsLanguageSupported([Windows.Globalization.Language]::new('en-US'))
+            } catch { Write-Host "OCR probe error: $($_.Exception.Message)"; return $false }
+          }
+          $ok = Test-Ocr
+          if (-not $ok) {
+            Write-Host 'English OCR missing. Trying to add the Windows capability once.'
+            try {
+              Get-WindowsCapability -Online -Name 'Language.OCR~~~en-US*' | Add-WindowsCapability -Online | Out-Host
+              # A fresh process is needed to see a newly added recognizer.
+              $again = powershell -NoProfile -Command "[void][Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]; [void][Windows.Globalization.Language, Windows.Foundation, ContentType = WindowsRuntime]; [Windows.Media.Ocr.OcrEngine]::IsLanguageSupported([Windows.Globalization.Language]::new('en-US'))"
+              $ok = ("$again".Trim() -eq 'True')
+            } catch { Write-Host "Could not add OCR: $($_.Exception.Message)" }
+          }
+          Write-Host "English OCR available: $ok"
+          "ocr=$("$ok".ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Build the app and the checks
         id: checks
@@ -110,6 +142,26 @@ jobs:
       - name: Check.exe gear-lab
         run: ./bin/Check.exe gear-lab 2>&1 | tee gear-lab.out
 
+      - name: Check.exe gear-store
+        if: ${{ !cancelled() && steps.checks.outcome == 'success' }}
+        run: ./bin/Check.exe gear-store 2>&1 | tee gear-store.out
+
+      - name: Check.exe (focused, needs OCR)
+        if: ${{ !cancelled() && steps.checks.outcome == 'success' && steps.probe.outputs.ocr == 'true' }}
+        run: ./bin/Check.exe 2>&1 | tee focused.out
+
+      - name: Check.exe background (needs OCR)
+        if: ${{ !cancelled() && steps.checks.outcome == 'success' && steps.probe.outputs.ocr == 'true' }}
+        run: ./bin/Check.exe background 2>&1 | tee background.out
+
+      # Drawn 1920x1080 cards (no play), replayed with real OCR. Report only:
+      # the wide bow cases are WRONG until the card width fix merges. Make it
+      # gate (drop continue-on-error) once that and the I and Alt fix are in.
+      - name: Check.exe replay-cards (1920x1080, report only)
+        if: ${{ !cancelled() && steps.checks.outcome == 'success' && steps.probe.outputs.ocr == 'true' }}
+        continue-on-error: true
+        run: ./bin/Check.exe replay-cards replay-cards 2>&1 | tee replay-cards.out
+
       - name: Check.exe slots
         if: ${{ !cancelled() && steps.checks.outcome == 'success' }}
         run: ./bin/Check.exe slots 2>&1 | tee slots.out
@@ -145,109 +197,22 @@ jobs:
 
       - name: Summary
         if: always()
+        env:
+          OCR: ${{ steps.probe.outputs.ocr }}
         run: |
           {
             echo "### Build and stable checks at \`${GITHUB_SHA::7}\`"
             echo
             echo "| Step | Last line |"
             echo "| --- | --- |"
-            for name in gear-lab slots trace poll-cost import new-candidate session-input pc-guard record deploy-check press-report; do
+            for name in gear-lab gear-store focused background replay-cards slots trace poll-cost import new-candidate session-input pc-guard record deploy-check press-report; do
               if [[ -s "$name.out" ]]; then line=$(tail -n 1 "$name.out" | tr -d '\r|' | cut -c1-160); else line="DID NOT RUN"; fi
               echo "| $name | $line |"
             done
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  # These run in full and fail honestly. On the hosted runner, 15 Dec 2026:
-  # all three modes fail one generated OCR case every run (WornRetryChecks,
-  # belt: the runner reads MXXIMUM). The two timing checks that failed on some
-  # runs now hold OCR with Reader.TestHold. Nothing here is skipped or allowed
-  # to fail. Move a step up into the build job once it passes reliably.
-  ocr:
-    name: OCR and timing checks (known runner differences)
-    runs-on: windows-2025
-    timeout-minutes: 15
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Probe the machine
-        id: probe
-        shell: powershell
-        run: |
-          Write-Host "OS: $([Environment]::OSVersion.VersionString)"
-          Write-Host "csc: $(Test-Path 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe')"
-          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\UnionMetadata' -Directory -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "SDK metadata: $($_.Name)" }
-          Write-Host "Georgia font: $(Test-Path "$env:WINDIR\Fonts\georgia.ttf")"
-          function Test-Ocr {
-            try {
-              [void][Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
-              [void][Windows.Globalization.Language, Windows.Foundation, ContentType = WindowsRuntime]
-              $tags = @([Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | ForEach-Object { $_.LanguageTag })
-              Write-Host "OCR languages: $($tags -join ', ')"
-              return [Windows.Media.Ocr.OcrEngine]::IsLanguageSupported([Windows.Globalization.Language]::new('en-US'))
-            } catch { Write-Host "OCR probe error: $($_.Exception.Message)"; return $false }
-          }
-          $ok = Test-Ocr
-          if (-not $ok) {
-            Write-Host 'English OCR missing. Trying to add the Windows capability once.'
-            try {
-              Get-WindowsCapability -Online -Name 'Language.OCR~~~en-US*' | Add-WindowsCapability -Online | Out-Host
-              # A fresh process is needed to see a newly added recognizer.
-              $again = powershell -NoProfile -Command "[void][Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]; [void][Windows.Globalization.Language, Windows.Foundation, ContentType = WindowsRuntime]; [Windows.Media.Ocr.OcrEngine]::IsLanguageSupported([Windows.Globalization.Language]::new('en-US'))"
-              $ok = ("$again".Trim() -eq 'True')
-            } catch { Write-Host "Could not add OCR: $($_.Exception.Message)" }
-          }
-          Write-Host "English OCR available: $ok"
-          "ocr=$("$ok".ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-
-      - name: Build the app and the checks
-        id: checks
-        run: |
-          bash build.sh
-          bash build.sh test
-
-      - name: Check.exe gear-store
-        run: ./bin/Check.exe gear-store 2>&1 | tee gear-store.out
-
-      - name: Check.exe (focused, needs OCR)
-        if: ${{ !cancelled() && steps.checks.outcome == 'success' && steps.probe.outputs.ocr == 'true' }}
-        run: ./bin/Check.exe 2>&1 | tee focused.out
-
-      - name: Check.exe background (needs OCR)
-        if: ${{ !cancelled() && steps.checks.outcome == 'success' && steps.probe.outputs.ocr == 'true' }}
-        run: ./bin/Check.exe background 2>&1 | tee background.out
-
-      # Drawn 1920x1080 cards (no play), replayed with real OCR. Report only:
-      # the wide bow cases are WRONG until the card width fix merges. Make it
-      # gate (drop continue-on-error) once that and the I and Alt fix are in.
-      - name: Check.exe replay-cards (1920x1080, report only)
-        if: ${{ !cancelled() && steps.checks.outcome == 'success' && steps.probe.outputs.ocr == 'true' }}
-        continue-on-error: true
-        run: ./bin/Check.exe replay-cards replay-cards 2>&1 | tee replay-cards.out
-
-      - name: Summary
-        if: always()
-        env:
-          OCR: ${{ steps.probe.outputs.ocr }}
-        run: |
-          {
-            echo "### OCR and timing checks at \`${GITHUB_SHA::7}\`"
-            echo
-            echo "| Step | Last line |"
-            echo "| --- | --- |"
-            for name in gear-store focused background replay-cards; do
-              if [[ -s "$name.out" ]]; then line=$(tail -n 1 "$name.out" | tr -d '\r|' | cut -c1-160); else line="DID NOT RUN"; fi
-              echo "| $name | $line |"
-            done
-            echo
             if [[ "$OCR" != true ]]; then
-              echo "**English OCR is not available on this runner.** The focused and background checks did not run and are still PC-only for this commit."
+              echo
+              echo "**English OCR is not available on this runner.** The focused, background and replay-cards checks did not run and are still PC-only for this commit."
             fi
-            echo "Never run here: picker, stage, guide-stage, motion-stage, live checks."
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Only when PoB files change, or on a manual run. Passes on the runner.

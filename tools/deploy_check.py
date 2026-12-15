@@ -40,7 +40,8 @@ SAVES = ('profiles.gear', 'profiles.tsv')
 BUILD_JOB = 'Build and stable checks'
 POB_JOB = 'Pinned PoB engine test'
 OCR_JOB = 'OCR and timing checks'
-# Failures the OCR job shows on the hosted runner only (docs/handoff.md, windows-checks.yml).
+# Commits before PR 99 ran a separate OCR job that failed this case on the hosted runner only.
+# From PR 99 the build job runs the OCR checks and no case is excused.
 KNOWN_RUNNER_FAILS = {'Failed: advanced ranged percent recovery for belt'}
 PC_CHECKS = (('gear-store', ['gear-store']), ('Check.exe', []), ('background', ['background']),
              ('gear-lab', ['gear-lab']))
@@ -211,7 +212,7 @@ def ci_rows(report, sha):
         ok &= report.add('CI PoB job', good, f'{POB_JOB}: {pob.get("conclusion") or pob.get("status")}')
     ocr = find(OCR_JOB)
     if not ocr:
-        report.add('CI OCR job', 'info', 'no OCR job run; the PC gear-store, Check.exe and background rows judge')
+        report.add('CI OCR job', 'info', 'no separate OCR job: since PR 99 the build job runs gear-store, Check.exe and background')
     elif ocr.get('conclusion') == 'success':
         report.add('CI OCR job', True, 'success')
     elif ocr.get('conclusion') != 'failure':
