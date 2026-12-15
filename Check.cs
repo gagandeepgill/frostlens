@@ -20,6 +20,7 @@ partial class Check {
         "gear-store                 saved-gear checks",
         "gear-lab [integration]     PoB helper checks",
         "slots                      which worn slot the pointer is on (no OCR)",
+        "trace                      --check-hover trace checks",
         "shift-preview <frame>      Shift comparison on a saved frame",
         "shift-checklist <frame>    Shift checklist on a saved frame",
         "shift-pick <folder>        picks on saved frames",
@@ -47,6 +48,11 @@ partial class Check {
             SlotHoverChecks.Run(Expect);
             SavedReadsChecks.Run(Expect);
             Console.WriteLine(checks+" slot hover and saved read checks passed");
+            return;
+        }
+        if(args.Length>0 && args[0]=="trace"){
+            TraceChecks.Run(Expect);
+            Console.WriteLine(checks+" trace checks passed");
             return;
         }
         if(args.Length>0 && args[0]=="gear-lab"){
@@ -404,6 +410,7 @@ partial class Check {
         ShiftFrameChecks.Run(m,Expect);
         AdvancedChecks(m);
         MotionChecks();
+        TraceChecks.Run(Expect);
         Console.WriteLine(checks+" checks passed");
     }
 }

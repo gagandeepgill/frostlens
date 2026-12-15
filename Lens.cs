@@ -35,11 +35,21 @@ partial class Lens : ApplicationContext {
     bool slidShift;
     Point slidFrom,restAt;
     long restSince,hintUntil;
-    bool verify;
+    HoverTrace trace;
+    bool Tracing{get{return trace!=null && time.Elapsed.TotalMinutes<10;}}
     void TraceHover(string state){
-        if(!verify || time.Elapsed.TotalMinutes>=10)return;
-        try{Console.WriteLine(time.ElapsedMilliseconds+" ms   "+state);}
-        catch(IOException){verify=false;}
+        if(Tracing)trace.Write(time.ElapsedMilliseconds,state);
+    }
+    // One line when a topic changes, never one per tick.
+    void TraceChange(string topic,string state){
+        if(Tracing)trace.Change(time.ElapsedMilliseconds,topic,state);
+    }
+    void StartTrace(HoverTrace sink,bool dpi){
+        trace=sink;
+        trace.Seed("key",HoverTrace.Key(Hold.None));
+        trace.Seed("dialog","Dialog closed");
+        TraceHover("Ready, build "+BuildInfo.Sha+", waiting for foreground game");
+        TraceHover(HoverTrace.Context(dpi));
     }
     Rectangle lastGame;
     static string config=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FrostLens","profiles.tsv");
@@ -57,12 +67,14 @@ partial class Lens : ApplicationContext {
         if(tray.Visible)tray.ShowBalloonTip(5000,"Gear not saved","Windows could not update saved gear. Check the FrostLens tray menu.",ToolTipIcon.Warning);
     }
     [STAThread] static void Main(string[] args){
-        Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
+        bool dpi=Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
         Application.EnableVisualStyles();
+        bool tracing=args.Contains("--check-hover");
         bool first;
         using(var mutex=new Mutex(true,@"Local\FrostLensIceShot",out first)){
             if(!first){
-                if(args.Contains("--check-hover"))return;
+                if(tracing)HoverTrace.Append(HoverTrace.DefaultPath,"Second start with --check-hover ignored: FrostLens is already running. Exit it from the tray first.");
+                if(tracing)return;
                 EventWaitHandle other;
                 if(EventWaitHandle.TryOpenExisting(@"Local\FrostLensPicker",out other))using(other){other.Set();}
                 return;
@@ -70,8 +82,11 @@ partial class Lens : ApplicationContext {
             try{
                 if(!Reader.Ready){MessageBox.Show("English text recognition is unavailable. Install English OCR under Windows language options, then reopen FrostLens.","FrostLens");return;}
                 var app=new Lens(args.Contains("--preview"));
-                app.verify=args.Contains("--check-hover");
-                app.TraceHover("Ready, waiting for foreground game");
+                if(tracing){
+                    try{app.StartTrace(HoverTrace.Open(HoverTrace.DefaultPath),dpi);}
+                    catch(IOException){}
+                    catch(UnauthorizedAccessException){}
+                }
                 Application.Run(app);
             }catch(Exception ex){MessageBox.Show(ex.Message,"FrostLens could not start");}
         }
@@ -96,6 +111,8 @@ partial class Lens : ApplicationContext {
     public void TestExpire(){expires=0;TestTick();}
     public void TestPulse(){Pulse(null,EventArgs.Empty);}
     public void TestTick(){Tick(null,EventArgs.Empty);}
+    public void TestTrace(System.IO.TextWriter sink){StartTrace(new HoverTrace(sink),true);}
+    public void TestDialog(bool open){choosing=open;}
 #endif
     public Lens(bool preview){
         profiles=new Profiles(config);
@@ -220,7 +237,9 @@ partial class Lens : ApplicationContext {
         timer.Interval=!lastGame.IsEmpty && FastPoll?15:65;
     }
     void Tick(object sender,EventArgs e){
-        if(closing||choosing)return;
+        if(closing)return;
+        if(Tracing)TraceChange("dialog",choosing?"Dialog open (build picker or a tray dialog), keys ignored":"Dialog closed");
+        if(choosing)return;
         if(pob!=null && simulation==null && time.ElapsedMilliseconds>=retirePob)ClosePob();
 #if TEST
         if(!Game.Mock)
@@ -235,12 +254,15 @@ partial class Lens : ApplicationContext {
         catch(InvalidOperationException){}
         catch(System.ComponentModel.Win32Exception){}
         if(!active){
+            if(Tracing)TraceChange("wait",paused?"Waiting: paused":"Waiting: "+Game.WaitReason());
             if(!lastGame.IsEmpty){Reset();lastGame=Rectangle.Empty;}
             Status(paused?"Paused":"Waiting for Path of Exile 2");return;
         }
+        if(Tracing)TraceChange("wait","Game found "+game.Width+"x"+game.Height);
         if(game!=lastGame){Reset();lastGame=game;slidShift=false;}
         if(hintUntil!=0 && time.ElapsedMilliseconds>=hintUntil){hintUntil=0;marks.Hide();}
         var down=Game.Inspection;
+        if(Tracing)TraceChange("key",HoverTrace.Key(down));
         if(current==Hold.Inventory){
             // A tap is enough. Releasing I arms the next gesture without
             // dismissing the scan or tying it to the original pointer.
