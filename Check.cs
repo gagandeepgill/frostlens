@@ -1406,6 +1406,61 @@ class Check {
         if(!success){Console.Error.WriteLine("Failed: "+description);Environment.Exit(1);}
         checks++;
     }
+    static void BlockedLabels(Item item,Build build){
+        // The title is flush with the top of the game. Busy scenery denies
+        // both corners and both external bars, but a guide can dock safely.
+        var game=new Rectangle(0,0,2560,1369);
+        var card=new Rectangle(1109,0,692,673);
+        var mouse=new Point(1890,295);
+        var crop=Detect.Crop(game,mouse);
+        using(var frame=new Bitmap(crop.Width,crop.Height))
+        using(var source=new Bitmap(card.Width,card.Height)){
+            using(var g=Graphics.FromImage(frame))g.Clear(Color.Gray);
+            using(var g=Graphics.FromImage(source))g.Clear(Color.Gray);
+            var free=Legend.FreeSpace(frame,crop);
+            var dock=StatGuide.Scenery(frame,crop,game,card,mouse,Rectangle.Empty);
+            Action<Item,bool,DateTime,GuideRows> verify=(gear,show,when,expected)=>{
+                var guide=StatGuide.Place(gear,card,game,mouse,free,dock,expected);
+                Expect(!guide.IsEmpty && guide.Top>=card.Bottom && !guide.IntersectsWith(Inventory.Crop(game))
+                    && !guide.Contains(mouse),"blocked labels stay below the card outside inventory");
+                Point at;
+                using(var layer=Legend.Compose(gear,source,card,game,mouse,build,show,out at,free,dock,when))
+                using(var reference=new Bitmap(layer.Width,layer.Height,PixelFormat.Format32bppPArgb)){
+                    Expect(Rectangle.Union(card,guide)==new Rectangle(at,layer.Size),"guide size for "+expected);
+                    guide.Offset(-at.X,-at.Y);
+                    using(var g=Graphics.FromImage(reference))StatGuide.Paint(g,guide,gear,build,expected);
+                    int purple=0,changed=0;
+                    for(int y=guide.Top;y<guide.Bottom;y+=2)for(int x=guide.Left;x<guide.Right;x+=2){
+                        var c=layer.GetPixel(x,y);
+                        if(c!=reference.GetPixel(x,y))changed++;
+                        if(y>=guide.Bottom-32 && c.A>180 && c.R>170 && c.B>185 && c.G+25<c.R)purple++;
+                    }
+                    Expect(changed==0,"expected guide content for "+expected);
+                    Expect((purple>2)==((expected&GuideRows.Key)!=0),"priority key follows legend toggle");
+                }
+            };
+            verify(item,true,Market.Checked,GuideRows.Key|GuideRows.Price);
+            verify(item,false,Market.Checked,GuideRows.Price);
+            verify(item,true,Market.Checked.AddHours(25),GuideRows.Key|GuideRows.Refresh);
+            var other=Examples.Regrade(item,build);
+            other.ReadyToCompare=true;
+            verify(other,true,Market.Checked,GuideRows.Key|GuideRows.Price);
+            other.ReadyToCompare=false;
+            other.Base="Cavalry Bow";
+            verify(other,true,Market.Checked,GuideRows.Key);
+            verify(other,false,Market.Checked,GuideRows.None);
+            Point origin;
+            foreach(var limit in new[]{175,150}){
+                Func<Rectangle,bool> narrow=r=>r.Height<=limit && dock(r);
+                var rows=limit==175?GuideRows.Price:GuideRows.None;
+                var smaller=StatGuide.Place(item,card,game,mouse,free,narrow,rows);
+                using(var layer=Legend.Compose(item,source,card,game,mouse,build,true,out origin,free,narrow,Market.Checked))
+                    Expect(!smaller.IsEmpty && new Rectangle(origin,layer.Size)==Rectangle.Union(card,smaller),"keep what fits at "+limit);
+            }
+            using(var layer=Legend.Compose(item,source,card,game,mouse,build,true,out origin,free,r=>false,Market.Checked))
+                Expect(new Rectangle(origin,layer.Size)==card,"no fallback without safe room");
+        }
+    }
     static void StatGuideChecks(Model model){
         foreach(var build in Build.Defaults())
         foreach(var lines in Examples.Items.Take(9)){
@@ -1618,6 +1673,7 @@ class Check {
             Expect(item!=null&&item.Slot=="bows"&&item.Stats.Count==11,"Greatbow OCR");
             Expect(Math.Abs(Market.PhysicalDps(item)-334.645)<.001,"Greatbow pDPS "+item.Summary);
             Expect(Market.Estimate(item,Market.Checked).Contains("12–15"),"priced Greatbow");
+            BlockedLabels(item,def[0]);
             bool fresh;
             Expect(Market.Estimate(item,Market.Checked.AddDays(2),out fresh).Contains("Recheck") && !fresh,"stale estimate");
             Expect(Market.Estimate(item,Market.Checked,out fresh).Contains(Market.Range) && fresh,"dated corner estimate");
@@ -1640,6 +1696,10 @@ class Check {
                 var left=Corners.Find(card,item,1369,Point.Empty,false);
                 var right=Corners.Find(card,item,1369,Point.Empty,true);
                 Expect(!left.IsEmpty && !right.IsEmpty,"space on both sides");
+                var screen=new Rectangle(Point.Empty,scene.Size);
+                var plain=StatGuide.Place(item,area,screen,Point.Empty,r=>false,r=>true);
+                using(var layer=Legend.Compose(item,card,area,screen,Point.Empty,def[0],true,out location,r=>false,r=>true,Market.Checked))
+                    Expect(!plain.IsEmpty && Rectangle.Union(area,plain)==new Rectangle(location,layer.Size),"corner labels stay out of the guide");
                 bool current;
                 Market.Estimate(item,DateTime.Now,out current);
                 using(var layer=Legend.Compose(item,card,area,new Rectangle(Point.Empty,scene.Size),Point.Empty,def[0],true,out location))

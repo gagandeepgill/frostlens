@@ -33,15 +33,17 @@ static class Legend {
         tip=false;
         return below;
     }
-    public static void Paint(Graphics g,Rectangle box){
+    public static void Paint(Graphics g,Rectangle box,bool framed=true){
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         using(var bg=new SolidBrush(Color.FromArgb(248,12,17,22)))
         using(var border=new Pen(Color.FromArgb(156,126,77)))
         using(var font=new Font("Cambria",box.Width<SingleRowWidth?15f:Math.Min(box.Height*.48f,box.Width/30f),GraphicsUnit.Pixel))
         using(var fmt=new StringFormat(StringFormat.GenericTypographic){LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap}){
-            g.FillRectangle(bg,box);
-            g.DrawRectangle(border,box.Left+.5f,box.Top+.5f,box.Width-1.5f,box.Height-1.5f);
+            if(framed){
+                g.FillRectangle(bg,box);
+                g.DrawRectangle(border,box.Left+.5f,box.Top+.5f,box.Width-1.5f,box.Height-1.5f);
+            }
             float r=font.Size*.235f, space=font.Size*.41f;
             var widths=titles.Select(t=>g.MeasureString(t,font,1000,fmt).Width+2*r+space).ToArray();
             bool wrap=box.Width<SingleRowWidth;
@@ -64,9 +66,9 @@ static class Legend {
             }
         }
     }
-    public static Bitmap Compose(Item item,Bitmap source,Rectangle card,Rectangle game,Point mouse,Build build,bool enabled,out Point origin,Func<Rectangle,bool> free=null,Func<Rectangle,bool> dock=null){
+    public static Bitmap Compose(Item item,Bitmap source,Rectangle card,Rectangle game,Point mouse,Build build,bool enabled,out Point origin,Func<Rectangle,bool> free=null,Func<Rectangle,bool> dock=null,DateTime? now=null){
         bool tip,current;
-        string estimate=Market.Estimate(item,DateTime.Now,out current);
+        string estimate=Market.Estimate(item,now??DateTime.Now,out current);
         var cursor=new Point(mouse.X-card.X,mouse.Y-card.Y);
         var left=enabled?Corners.Find(source,item,game.Height,cursor,false):Rectangle.Empty;
         var right=current?Corners.Find(source,item,game.Height,cursor,true):Rectangle.Empty;
@@ -76,16 +78,33 @@ static class Legend {
         if(!key.IsEmpty && key.Top<card.Bottom)header.Y=key.Top-height;
         bool lift=!tip && item.TitleTop>0 &&
             Fits(header,game,mouse,free);
-        using(var marks=Marks.Render(item,source,game.Height,build,tip||lift,right.IsEmpty?estimate:"")){
+        var bounds=card;
+        if(tip)bounds.Height+=height;
+        if(lift)bounds=Rectangle.Union(bounds,header);
+        if(!key.IsEmpty)bounds=Rectangle.Union(bounds,key);
+
+        // Keep the original corners and external bars whenever possible.
+        // A comparison can consume the whole price hint, so let it keep its own line.
+        var rows=enabled && left.IsEmpty && key.IsEmpty?GuideRows.Key:GuideRows.None;
+        if(right.IsEmpty && estimate!="" && ((!tip && !lift) || item.Comparison!=null))
+            rows|=current?GuideRows.Price:GuideRows.Refresh;
+        var guide=StatGuide.Place(item,bounds,game,mouse,free,dock,rows);
+        // If only one extra row fits, keep the time-sensitive estimate.
+        if(guide.IsEmpty && (rows&GuideRows.Key)!=0 && rows!=GuideRows.Key){
+            rows&=~GuideRows.Key;
+            guide=StatGuide.Place(item,bounds,game,mouse,free,dock,rows);
+        }
+        if(guide.IsEmpty && rows!=GuideRows.None){
+            rows=GuideRows.None;
+            guide=StatGuide.Place(item,bounds,game,mouse,free,dock);
+        }
+        if(!guide.IsEmpty)bounds=Rectangle.Union(bounds,guide);
+        bool priceElsewhere=!right.IsEmpty || (rows&(GuideRows.Price|GuideRows.Refresh))!=0;
+        using(var marks=Marks.Render(item,source,game.Height,build,tip||lift,priceElsewhere?"":estimate)){
             using(var ink=Graphics.FromImage(marks)){
                 if(!left.IsEmpty)Corners.Paint(ink,left,false);
                 if(!right.IsEmpty)Corners.Paint(ink,right,true);
             }
-            var bounds=new Rectangle(card.Location,tip?marks.Size:card.Size);
-            if(lift)bounds=Rectangle.Union(bounds,header);
-            if(!key.IsEmpty)bounds=Rectangle.Union(bounds,key);
-            var guide=StatGuide.Place(item,bounds,game,mouse,free,dock);
-            if(!guide.IsEmpty)bounds=Rectangle.Union(bounds,guide);
             origin=bounds.Location;
             var layer=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format32bppPArgb);
             using(var g=Graphics.FromImage(layer)){
@@ -101,7 +120,7 @@ static class Legend {
                 }
                 if(!guide.IsEmpty){
                     guide.Offset(-origin.X,-origin.Y);
-                    StatGuide.Paint(g,guide,item,build);
+                    StatGuide.Paint(g,guide,item,build,rows);
                 }
             }
             return layer;

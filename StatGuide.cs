@@ -3,45 +3,54 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
 
+[Flags]
+enum GuideRows { None=0, Key=1, Price=2, Refresh=4 }
+
 static class StatGuide {
     const int Width=510,Limit=6;
-    // Only dock over scenery beside the card, outside the equipment area.
+    // Keep scenery docking outside the inventory and the stash grid.
     // A second tooltip makes that fallback unsafe. Reuse the Alt capture.
     public static Func<Rectangle,bool> Scenery(Bitmap frame,Rectangle crop,Rectangle game,Rectangle card,Point mouse,Rectangle reserved){
         bool? single=null;
         var local=card;
         local.Offset(-crop.X,-crop.Y);
         return box=>{
-            if(!crop.Contains(box) || reserved.IntersectsWith(box) || Inventory.Crop(game).IntersectsWith(box)
-                || (box.Left<card.Right && box.Right>card.Left))return false;
+            if(!crop.Contains(box) || reserved.IntersectsWith(box) || Inventory.Crop(game).IntersectsWith(box))return false;
+            bool below=box.Top>=card.Bottom && box.Bottom<=game.Top+game.Height*69/100;
+            if(!below && box.Left<card.Right && box.Right>card.Left)return false;
+            if(box.Left<game.Left+game.Height*62/100 && box.Bottom>game.Top+game.Height*11/100)return false;
             if(!single.HasValue)single=Detect.Find(frame,new Point(mouse.X-crop.X,mouse.Y-crop.Y),game.Height,local).IsEmpty;
             return single.Value;
         };
     }
 
-    public static Rectangle Place(Item item,Rectangle occupied,Rectangle game,Point mouse,Func<Rectangle,bool> free,Func<Rectangle,bool> dock=null){
+    public static Rectangle Place(Item item,Rectangle occupied,Rectangle game,Point mouse,Func<Rectangle,bool> free,Func<Rectangle,bool> dock=null,GuideRows rows=GuideRows.None){
         if(free==null || item.State=="Off build" || item.Targets==null || item.Targets.Length==0)return Rectangle.Empty;
         double scale=Math.Max(.86,Math.Min(1.8,game.Height/1180.0));
-        var box=Find(item,occupied,game,mouse,free,scale);
         double small=Math.Max(.86,scale*.84);
-        if(box.IsEmpty && small<scale)box=Find(item,occupied,game,mouse,free,small);
-        if(box.IsEmpty && dock!=null){
-            box=Find(item,occupied,game,mouse,dock,scale);
-            if(box.IsEmpty && small<scale)box=Find(item,occupied,game,mouse,dock,small);
+        int height=Height(item,rows);
+        foreach(var allowed in new[]{free,dock}){
+            if(allowed==null)continue;
+            var box=Find(height,occupied,game,mouse,allowed,scale);
+            if(box.IsEmpty && small<scale)box=Find(height,occupied,game,mouse,allowed,small);
+            if(!box.IsEmpty)return box;
         }
-        return box;
+        return Rectangle.Empty;
     }
 
-    static int Height(Item item){
-        return 47+27*Math.Min(Limit,item.Targets.Length)+(item.ReadyToCompare?30:0);
+    static int Height(Item item,GuideRows rows){
+        return 47+27*Math.Min(Limit,item.Targets.Length)+(item.ReadyToCompare?30:0)
+            +((rows&GuideRows.Key)!=0?34:0)+((rows&(GuideRows.Price|GuideRows.Refresh))!=0?34:0);
     }
-    static Rectangle Find(Item item,Rectangle occupied,Rectangle game,Point mouse,Func<Rectangle,bool> free,double scale){
+    static Rectangle Find(int height,Rectangle occupied,Rectangle game,Point mouse,Func<Rectangle,bool> free,double scale){
         int w=(int)Math.Round(Width*scale);
-        int h=(int)Math.Ceiling(Height(item)*scale);
+        int h=(int)Math.Ceiling(height*(double)w/Width);
         int gap=Math.Max(6,game.Height/160);
         int x=occupied.Left+(occupied.Width-w)/2;
         int y=Math.Max(game.Top,Math.Min(occupied.Top,game.Bottom-h));
+        int inside=Inventory.Crop(game).Left-w-gap;
         foreach(var p in new[]{new Point(x,occupied.Bottom+gap),new Point(x,occupied.Top-h-gap),
+            new Point(Math.Min(x,inside),occupied.Bottom+gap),
             new Point(occupied.Right+gap,y),new Point(occupied.Left-w-gap,y),
             new Point(Math.Min(occupied.Left,Inventory.Crop(game).Left)-w-gap,y)}){
             var r=new Rectangle(p,new Size(w,h));
@@ -50,14 +59,14 @@ static class StatGuide {
         return Rectangle.Empty;
     }
 
-    public static void Paint(Graphics g,Rectangle box,Item item,Build build){
+    public static void Paint(Graphics g,Rectangle box,Item item,Build build,GuideRows rows=GuideRows.None){
         var saved=g.Save();
         g.SetClip(box,CombineMode.Intersect);
         g.TranslateTransform(box.Left,box.Top);
         float scale=box.Width/(float)Width;
         g.ScaleTransform(scale,scale);
         g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-        int height=Height(item);
+        int height=Height(item,rows);
         using(var bg=new SolidBrush(Color.FromArgb(250,12,17,22)))
         using(var border=new Pen(Color.FromArgb(156,126,77)))
         using(var rule=new Pen(Color.FromArgb(70,62,48))){
@@ -84,6 +93,22 @@ static class StatGuide {
                 g.DrawLine(rule,14,y,Width-14,y);
                 PanelView.Label(g,"Worn item found",15,y+6,153,16,PanelView.colors[0],true,false,true);
                 PanelView.Label(g,"Release Alt. Hold Shift over the spare.",169,y+6,330,16,PanelView.White,false,false,true);
+                y+=30;
+            }
+            if((rows&(GuideRows.Price|GuideRows.Refresh))!=0){
+                g.DrawLine(rule,14,y,Width-14,y);
+                if((rows&GuideRows.Price)!=0){
+                    PanelView.Label(g,"Est. price",15,y+7,113,17,PanelView.White,false,false,true);
+                    PanelView.Label(g,Market.Range+" Divine",128,y+4,180,21,PanelView.Gold,true,false,true);
+                    PanelView.Label(g,Market.DateLabel+" listings",312,y+7,183,16,PanelView.Muted,false,true,true);
+                }else{
+                    PanelView.Label(g,"Price expired. Check Greatbow listings in the tray.",15,y+7,480,17,PanelView.Muted,false,false,true);
+                }
+                y+=34;
+            }
+            if((rows&GuideRows.Key)!=0){
+                g.DrawLine(rule,14,y,Width-14,y);
+                Legend.Paint(g,new Rectangle(8,y+2,Width-16,32),false);
             }
         }
         g.Restore(saved);
