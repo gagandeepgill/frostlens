@@ -19,6 +19,8 @@ Run in Git Bash on the PC, game closed, from any checkout at or past this script
 | replay | `bin/Check.exe replay Documents\FrostLensReplay` (or `--replay DIR`) exits 0: no WRONG, no broken |
 | vs installed | the installed build's commit is cloned and built (`build.sh test` only) and replayed on the same cases; no case is worse than it was (pass to retry, anything to WRONG or broken). An installed build without `replay` is reported, not compared |
 | save backup | `profiles.gear` and `profiles.tsv` (whichever exist) copied to `Documents\FrostLensBackups\<date-time>-<short>\` with `SHA256SUMS`; each copy re-hashed. Never writes into an earlier backup |
+| saved gear readable | the new build's `Check.exe gear-load` reads the backup copy of `profiles.gear` (read-only) and prints each preset's stored, pending and partial counts. Fails when it can't read it; info when there is no save |
+| saved gear vs installed | the installed build's `gear-load` on the same copy gives the same counts. Info when the installed build has no `gear-load` (before the save safety PR) or wasn't built here. A row `saved gear copy` fails if the copy's SHA-256 changed |
 | swap files | the build has the four files below |
 
 Exit 0 only when every row passes; then it prints the swap steps and writes the state that `verify` needs. Reports, PC check output and replay output stay on the PC in `%LOCALAPPDATA%\FrostLens\deploy\`: replay output names private cases.

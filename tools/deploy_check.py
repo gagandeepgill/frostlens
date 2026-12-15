@@ -3,7 +3,9 @@ PC with Path of Exile 2 closed. It reports; it never swaps, stops or starts Fros
 
   check <commit>    CI for the commit, a clean clone and build with a matching stamp, the PC
                     checks, the replay with zero WRONG and no case worse than the installed build,
-                    a backup of the saved gear. One table; exit 0 only when every row passes.
+                    a backup of the saved gear, and the new build reading that backup copy with the
+                    same counts as the installed build (Check.exe gear-load, read-only). One table;
+                    exit 0 only when every row passes.
   verify <commit>   after the owner swapped the four files and started FrostLens again: the running
                     exe is the installed one, stamped with <commit>, identical to the build, the
                     roll-back copy is there and the saved gear is unchanged since the backup.
@@ -44,6 +46,7 @@ PC_CHECKS = (('gear-store', ['gear-store']), ('Check.exe', []), ('background', [
              ('gear-lab', ['gear-lab']))
 RANK = {'pass': 0, 'retry': 1, 'WRONG': 2, 'broken': 2}
 CASE_LINE = re.compile(r'^(pass|retry|WRONG|broken|unlabelled|skipped) +(.+?)(?: {3}\(.*\))?$')
+PRESET = re.compile(r'^preset (.+): (\d+) stored, (\d+) pending, (\d+) partial$')
 TOTALS = re.compile(r'^cases (\d+)\s+pass (\d+)\s+retry (\d+)\s+WRONG (\d+)\s+broken (\d+)')
 STAMP = re.compile(r'^([0-9a-f]{7}) \(')
 TOOLS = Path(__file__).resolve().parent
@@ -315,6 +318,7 @@ def check(args):
     DEPLOY_DATA.mkdir(parents=True, exist_ok=True)
     later = ['CI', 'clean build', 'PC checks', 'replay', 'installed build', 'save backup']
 
+    old_checkout = None
     installed, how = installed_folder(args.installed)
     if not report.add('installed', installed is not None and (installed / 'FrostLens.exe').is_file(),
                       f'{installed} ({how})' if installed else how):
@@ -381,8 +385,11 @@ def check(args):
         else:
             old_checkout, problem = clone(work, resolve_full(checkout, old_sha))
             if problem:
+                old_checkout = None
                 report.add('vs installed', False, problem)
-            elif build(report, old_checkout, old_sha, 'installed', test_only=True):
+            elif not build(report, old_checkout, old_sha, 'installed', test_only=True):
+                old_checkout = None
+            else:
                 old_results, old_totals, _, _ = replay(old_checkout, cases, DEPLOY_DATA / f'{sha[:7]}-replay-{old_sha}.txt')
                 if old_totals is None:
                     report.add('vs installed', 'info', f'{old_sha} has no replay mode; nothing to compare')
@@ -394,6 +401,7 @@ def check(args):
 
     state = backup(report, sha)
     if state is not None:
+        gear_rows(report, state, checkout, old_checkout, old_sha, sha)
         state.update(commit=sha, label=label, installed=str(installed), old_label=old_label,
                      old_sha=old_sha, old_exe_sha256=sha256(old_exe), checkout=str(checkout),
                      new_files={f: sha256(checkout / 'bin' / f) for f in SWAP_FILES
@@ -407,6 +415,51 @@ def check(args):
         (DEPLOY_DATA / 'installed.txt').write_text(str(installed), encoding='utf-8')
     return finish(report, swap_steps(installed, checkout, old_sha or 'old', sha) if report.passed else None,
                   sha)
+
+
+def gear_load(checkout, copy):
+    """({preset: (stored, pending, partial)} or None, exit code, output) from Check.exe gear-load."""
+    code, out = run([checkout / 'bin' / 'Check.exe', 'gear-load', copy], cwd=checkout, timeout=300)
+    counts = {}
+    for line in out.splitlines():
+        m = PRESET.match(line.strip())
+        if m:
+            counts[m.group(1)] = tuple(int(x) for x in m.groups()[1:])
+    return (counts if code == 0 and counts else None), code, out
+
+
+def counts_text(counts):
+    return ', '.join(f'{name.split(" · ")[-1]} {c[0]}' + (f' ({c[2]} partial)' if c[2] else '') for name, c in counts.items())
+
+
+def gear_rows(report, state, checkout, old_checkout, old_sha, sha):
+    """The new build must read the real save, from the backup copy, read-only, with the installed build's
+    counts. A rename or reorder of a preset that the reader can't follow fails here, before the swap."""
+    if 'profiles.gear' not in state['saves']:
+        report.add('saved gear readable', 'info', 'no profiles.gear to read')
+        return
+    copy = Path(state['backup']) / 'profiles.gear'
+    digest = state['saves']['profiles.gear']['sha256']
+    new, code, out = gear_load(checkout, copy)
+    if not report.add('saved gear readable', new is not None,
+                      counts_text(new) if new is not None else 'the new build cannot read the saved gear: ' + last_line(out)):
+        new = None
+    if old_sha == sha[:7]:
+        report.add('saved gear vs installed', 'info', 'installed build is this commit')
+    elif old_checkout is None:
+        report.add('saved gear vs installed', 'info', 'installed build not built here; nothing to compare')
+    elif new is not None:
+        old, code, out = gear_load(old_checkout, copy)
+        if old is None:
+            report.add('saved gear vs installed', 'info', f'{old_sha} has no gear-load mode; nothing to compare'
+                       if code == 2 or 'Unknown Check.exe mode' in out else
+                       f'{old_sha} could not read it either: ' + last_line(out))
+        else:
+            differ = sorted(n for n in set(new) | set(old) if new.get(n) != old.get(n))
+            report.add('saved gear vs installed', not differ, f'same counts as {old_sha}' if not differ else
+                       'differs from ' + old_sha + ': ' + '; '.join(f'{n} {old.get(n)}->{new.get(n)}' for n in differ))
+    if sha256(copy) != digest:
+        report.add('saved gear copy', False, f'gear-load changed the backup copy {copy}; the original save was not touched')
 
 
 def resolve_full(checkout, short):

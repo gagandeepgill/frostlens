@@ -86,6 +86,9 @@ partial class Lens {
         menu.Items.Add(BuildLine(BuildInfo.Sha,BuildInfo.Date,BuildInfo.Dirty)).Enabled=false;
         menu.Items.Add(status);
         menu.Items.Add(gearStatus);
+        var pobStatus=new ToolStripMenuItem{Enabled=false};
+        menu.Items.Add(pobStatus);
+        var setAside=menu.Items.Add("Set the unreadable gear file aside and save again…",null,(s,e)=>SetAsideGear());
         menu.Items.Add(lastAlt);
         var clear=menu.Items.Add("Clear saved gear for this build…",null,(s,e)=>ClearPreset());
         var import=new ToolStripMenuItem("Import equipped gear from PoB 2…");
@@ -151,6 +154,10 @@ partial class Lens {
         menu.Opening+=(s,e)=>{
             var b=profiles.Selected;
             gearStatus.Visible=profiles.GearError || !b.Custom;
+            pobStatus.Visible=!b.Custom;
+            pobStatus.Text=PobLine(b.PobPath).Replace("&","&&");
+            // Only when the file was rejected at start, never after a failed write.
+            setAside.Visible=profiles.GearBlocked;
             gearStatus.Text=profiles.GearError?"Gear file unavailable  /  Changes are temporary":
                 b.TrayProgress;
             clear.Visible=!b.Custom;
@@ -197,6 +204,21 @@ partial class Lens {
         menu.Items.Add("Exit FrostLens",null,(s,e)=>ExitThread());
         return menu;
     }
+    void SetAsideGear(){
+        if(choosing || closing || !profiles.GearBlocked)return;
+        choosing=true;Reset();
+        try{
+            if(!YesNo("FrostLens could not read profiles.gear when it started, so gear saved since then is temporary.\r\n\r\n"+
+                "Rename that file to profiles.gear.unreadable-<date and time> in the same folder, and save this session’s gear to a new file? "+
+                "Nothing is deleted. Gear stored only in the old file stays in the renamed file.","Saved gear unavailable"))return;
+            var moved=profiles.SetAside();
+            using(var owner=Front())MessageBox.Show(owner,moved==null?
+                "Windows could not rename profiles.gear. Nothing changed, and gear changes stay temporary.":
+                "The unreadable file is kept as "+Path.GetFileName(moved)+". "+(profiles.GearError?
+                    "The new file could not be written yet. FrostLens tries again on the next save.":"Gear saves again."),"FrostLens");
+            MenuBuilds();
+        }finally{choosing=false;}
+    }
     void LinkPob(){
         if(choosing || closing)return;
         choosing=true;Reset();
@@ -232,6 +254,7 @@ partial class Lens {
                 var saved=File.GetLastWriteTimeUtc(dialog.FileName);
                 using(var file=File.OpenRead(dialog.FileName))gear=Equipment.Read(file,model,weaponSet);
                 var build=profiles.Selected;
+                bool linked=build.PobPath!=null;
                 var now=DateTime.UtcNow;
                 using(var owner=Front())
                 if(MessageBox.Show(owner,gear.Preview(build,saved,now),"FrostLens   /   Check your gear",MessageBoxButtons.YesNo,
@@ -241,7 +264,7 @@ partial class Lens {
                 ClosePob();
                 latest=null;
                 MenuBuilds();
-                Status(gear.Count+" positions loaded");
+                Status(ImportStatus(gear.Count,linked));
             }
         }catch(Exception){
             using(var owner=Front())MessageBox.Show(owner,applied?
@@ -440,6 +463,15 @@ partial class Lens {
         if(time.ElapsedMilliseconds<failedUntil)return;
         if(status.Text==message)return;
         status.Text=message;tray.Text=TrayText(message);
+    }
+    // The selected preset's PoB link, file name only. The link is not saved,
+    // so after a start this says not linked until it is linked again.
+    internal static string PobLine(string path){
+        return path==null?"PoB: not linked   /   Shift + Alt shows no PoB lines":"PoB: linked to "+Path.GetFileName(path);
+    }
+    // An import removes the preset's link (the preview says so first).
+    internal static string ImportStatus(int count,bool unlinked){
+        return count+" positions loaded"+(unlinked?"   /   PoB link removed":"");
     }
     // Which commit this exe was built from, stamped by build.sh. A clean build shows the commit date,
     // an edited or unknown one shows when it was built.
