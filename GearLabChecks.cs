@@ -12,6 +12,10 @@ static class GearLabChecks {
         expect(Lens.BuildLine("326a600","15 Dec 2026",false)=="Build 326a600   /   15 Dec 2026","tray build line names a clean commit and its date");
         expect(Lens.BuildLine("326a600","15 Dec 13:40",true)=="Build 326a600 + local changes   /   built 15 Dec 13:40","tray build line flags edited files and the build time");
         expect(Lens.BuildLine("unknown","15 Dec 13:40",false)=="Build unknown   /   built 15 Dec 13:40","tray build line says unknown without git");
+        expect(Lens.PobLine(null)=="PoB: not linked   /   Shift + Alt shows no PoB lines","tray PoB line says when nothing is linked");
+        expect(Lens.PobLine(@"C:\Users\someone\PoB\my build.xml")=="PoB: linked to my build.xml","tray PoB line shows the file name, never the path");
+        expect(Lens.ImportStatus(10,true)=="10 positions loaded   /   PoB link removed" &&
+            Lens.ImportStatus(7,false)=="7 positions loaded","import status says when it removed the PoB link");
         expect(BuildInfo.Sha.Length>0 && BuildInfo.Date.Length>0,"build stamp is compiled in");
         int pending=0;
         var hit=Lens.FirstFrame(Task.FromResult("result"),()=>pending++,CancellationToken.None);
