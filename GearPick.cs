@@ -4,13 +4,16 @@ using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 
+enum GearVerdict { CheckFirst, Keep, Replace }
+
 // Compare the equipped card to its replacement. A target count alone can't
 // tell whether another point of speed is worth giving up 100 life.
 sealed class GearPick {
     public readonly string Action,Reason,Before;
-    public readonly bool Upgrade;
-    GearPick(string action,string reason,bool upgrade=false,string before=null){
-        Action=action;Reason=reason;Upgrade=upgrade;Before=before;
+    public readonly GearVerdict Verdict;
+    public bool Upgrade {get{return Verdict==GearVerdict.Replace;}}
+    GearPick(string action,string reason,GearVerdict verdict=GearVerdict.CheckFirst,string before=null){
+        Action=action;Reason=reason;Verdict=verdict;Before=before;
     }
 
     static readonly string[] crit={"Crit increase","Attack crit increase","Added crit chance"};
@@ -136,6 +139,15 @@ sealed class GearPick {
         return null;
     }
 
+    static string Advantage(string key){
+        if(key=="Move speed")return "Higher movement speed";
+        if(key=="30+ Spirit")return "Meets the 30 Spirit target";
+        if(key=="Extra arrow")return "Fires an extra arrow";
+        if(key=="Physical damage/sec")return "Higher physical DPS";
+        if(key=="Elemental damage/sec")return "Higher elemental DPS";
+        return "More "+key.ToLowerInvariant();
+    }
+
     public static GearPick Choose(Item worn,Item next,Reference a,Reference b,Build build){
         if(build.Custom)return null;
         if(a.Ambiguous || b.Ambiguous || worn.Stats.Concat(next.Stats).Any(s=>
@@ -160,14 +172,14 @@ sealed class GearPick {
                 string interim=(before.Wins?"Candidate":"Equipped")+"  ·  "+key+(value==null?"":"  "+value);
                 bool swap=partner!=null?active.Wins:before.Wins;
                 if(swap && (penalty || cost!=""))
-                    return new GearPick("Check before swapping",penalty || cost.Length>48?"Check losses and requirements on both items":cost,false,interim);
+                    return new GearPick("Check before swapping",penalty || cost.Length>48?"Check losses and requirements on both items":cost,before:interim);
                 if(partner!=null)return new GearPick((active.Wins?"Use candidate":"Keep equipped")+" for "+stage,
-                    partner+"  ·  Check "+(build.Hybrid?"Ghost Dance":"crit investment"),active.Wins,interim);
+                    partner+"  ·  Check "+(build.Hybrid?"Ghost Dance":"crit investment"),before:interim);
                 return new GearPick((before.Wins?"Use candidate":"Keep equipped")+" before "+stage,
-                    (active.Wins?"Save candidate":"Switch back")+" for "+(build.Hybrid?"Ghost Dance + evasion chest":"the crit swap"),false,interim);
+                    (active.Wins?"Save candidate":"Switch back")+" for "+(build.Hybrid?"Ghost Dance + evasion chest":"the crit swap"),before:interim);
             }
         }
-        if(active.Loses)return new GearPick("Keep equipped","Better for "+active.Worse);
+        if(active.Loses)return new GearPick("Keep equipped",Advantage(active.Worse),GearVerdict.Keep);
         if(active.Better==null)return new GearPick("No clear pick","No advantage on readable build stats");
         if(active.Worse!=null && !Resource(active.Worse))
             return new GearPick("Trade-off","Gain "+active.Better+"  ·  Give up "+active.Worse);
@@ -181,18 +193,18 @@ sealed class GearPick {
             if(a.Slot=="bows" && active.Better.EndsWith("damage/sec") &&
                 Regex.IsMatch(detail,@"^\d+% reduced projectile range$",RegexOptions.IgnoreCase)){
                 var x=a.Get("Accuracy");var y=b.Get("Accuracy");
-                if(x!=null && y==null)return new GearPick("Check range and accuracy",detail);
+                if(x!=null && y==null)return new GearPick("Check range and accuracy","Check accuracy  ·  "+detail);
                 if(x!=null && Number(y)<Number(x))detail="−"+(Number(x)-Number(y))+" Accuracy  ·  "+detail;
                 return new GearPick("Candidate leads on bow damage",detail);
             }
             return new GearPick("Check before swapping",detail);
         }
         bool temporary=next.Matched<next.Targets.Length;
-        string reason="Better for "+active.Better;
+        string reason=Advantage(active.Better);
         if(temporary){
             string goal=next.Targets.First(t=>!t.Hit).Name;
             if(reason.Length+goal.Length<=32)reason+="  ·  Still need "+goal;
         }
-        return new GearPick(temporary?"Use candidate for now":"Use candidate",reason,true);
+        return new GearPick(temporary?"Use candidate for now":"Use candidate",reason,GearVerdict.Replace);
     }
 }

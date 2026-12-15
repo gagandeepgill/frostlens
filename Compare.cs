@@ -87,6 +87,7 @@ sealed class Comparison {
     public readonly Rectangle Cards;
 
     public readonly ShiftChecklist Checklist;
+    public readonly VerdictBanner Verdict;
     bool tracked;
     // Called on the UI thread only after the originating hold is still valid.
     public bool TrackEquipped(Build build){
@@ -95,6 +96,8 @@ sealed class Comparison {
     }
     Comparison(Reference a,Reference b,int side,string[] keys,Rectangle cards,ShiftChecklist checklist){
         left=a;right=b;equipped=side;Keys=keys;Cards=cards;Checklist=checklist;
+        if(checklist.Pick!=null || (side==0 && checklist.Total>0))
+            Verdict=new VerdictBanner(checklist.Pick,side);
     }
     public static Comparison Match(Item a,Item b,bool wornLeft,bool wornRight,Build build,Rectangle cards){
         if(a==null || b==null || a.Slot!=b.Slot || wornLeft&&wornRight)return null;
@@ -162,7 +165,7 @@ sealed class Comparison {
         int x=Math.Max(0,Math.Min(frame.Width-w,Cards.Left+(Cards.Width-w)/2));
         int gap=Math.Max(5,frame.Height/180);
         // Prefer a complete checklist, then as many shared rolls as fit.
-        // In a tight corner retain the old numeric panel if necessary.
+        // If necessary drop the checklist, then the table, before the verdict.
         if(Checklist.Total>0){
             var full=Fit(frame,mouse,w,x,gap,true);
             if(!full.IsEmpty)return full;
@@ -170,7 +173,8 @@ sealed class Comparison {
         return Fit(frame,mouse,w,x,gap,false);
     }
     Rectangle Fit(Bitmap frame,Point mouse,int w,int x,int gap,bool goals){
-        for(int count=Math.Min(6,Keys.Length);count>=(goals?0:1);count--){
+        int minRows=goals || Verdict!=null?0:1;
+        for(int count=Math.Min(6,Keys.Length);count>=minRows;count--){
             Rectangle fallback=Rectangle.Empty;
             int h=Height(w,count,goals);
             int y=Math.Max(0,Math.Min(frame.Height-h,Cards.Top+(Cards.Height-h)/2));
@@ -185,10 +189,12 @@ sealed class Comparison {
         }
         return Rectangle.Empty;
     }
-    int AdviceHeight {get{return Checklist.Pick==null?0:50;}}
-    int Extra {get{return AdviceHeight+30+Checklist.Rows.Count*25;}}
+    int AdviceHeight {get{return Verdict==null?0:Verdict.Height;}}
+    int Extra {get{return 30+Checklist.Rows.Count*25;}}
     int Height(int width,int count,bool goals){
-        return (int)Math.Round(width*(58+28*count+(goals?Extra:0))/500.0);
+        // With no numbers below the checklist, reclaim the divider and table padding.
+        int table=count>0 ? 58+28*count+(goals?Extra:0) : goals?77+Checklist.Rows.Count*20:0;
+        return (int)Math.Round(width*(AdviceHeight+table)/500.0);
     }
 
     static readonly Color Brass=Color.FromArgb(173,133,81),Ivory=Color.FromArgb(235,211,166),
@@ -199,7 +205,6 @@ sealed class Comparison {
         using(var g=Graphics.FromImage(layer))
         using(var border=new Pen(Brass,1))
         using(var inset=new Pen(Color.FromArgb(97,Brass)))
-        using(var action=new Font("Cambria",22f,FontStyle.Bold,GraphicsUnit.Pixel))
         using(var title=new Font("Georgia",16f,GraphicsUnit.Pixel))
         using(var font=new Font("Cambria",19f,GraphicsUnit.Pixel))
         using(var small=new Font("Cambria",16f,GraphicsUnit.Pixel))
@@ -211,12 +216,15 @@ sealed class Comparison {
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             g.Clear(Color.FromArgb(246,11,10,12));
             bool goals=Checklist.Total>0 && size.Height>=Height(size.Width,0,true);
-            int offset=goals?AdviceHeight:0;
-            int banner=goals?65+offset:42;
+            int offset=AdviceHeight;
+            bool onlyVerdict=Verdict!=null && size.Height==Height(size.Width,0,false);
+            int banner=offset+(goals?65:42);
             using(var bg=new LinearGradientBrush(new RectangleF(0,0,500,banner+1),Color.FromArgb(62,47,32),Color.FromArgb(18,15,15),90f))
                 g.FillRectangle(bg,1,1,498,banner);
+            if(Verdict!=null)Verdict.Draw(g,fmt);
             g.DrawRectangle(border,1,1,498,h-2);
             g.DrawRectangle(inset,4,4,492,h-8);
+            if(onlyVerdict)return layer;
             g.DrawLine(border,6,banner,494,banner);
             foreach(int x in new[]{14,250,486}){
                 Marks.Diamond(g,x,banner,5,Brass);
@@ -226,12 +234,6 @@ sealed class Comparison {
                 if(g.MeasureString(text,f,1000,fmt).Width>w)f=small;
                 using(var ink=new SolidBrush(c))g.DrawString(text,f,ink,new RectangleF(x-w/2,y-14,w,28),fmt);
             };
-            if(offset>0){
-                var pick=Checklist.Pick;
-                label(pick.Action,action,pick.Upgrade?Gain:Color.Wheat,250,20,468);
-                label(pick.Reason,font,Ivory,250,42,468);
-                g.DrawLine(inset,24,56,476,56);
-            }
             string worn=tracked?"Equipped · tracked":"Equipped";
             label(equipped<0?worn:equipped>0?"Candidate":"Left item",title,Ivory,89,23+offset,152);
             label(goals?Checklist.Profile:Reference.Label(left.Slot).ToUpperInvariant(),title,Ivory,250,23+offset,195);
@@ -241,7 +243,8 @@ sealed class Comparison {
                 label(Checklist.Left+suffix,small,Ivory,89,46+offset,145);
                 label(Checklist.Right+suffix,small,Ivory,411,46+offset,145);
                 label(Checklist.Summary,small,Color.Wheat,250,46+offset,190);
-                int rowY=85+offset;
+                bool numbers=Keys.Length>0 && size.Height>=Height(size.Width,1,true);
+                int rowY=(numbers?85:81)+offset;
                 foreach(var row in Checklist.Rows){
                     Color shade=row.Key=="Gain"?Gain:row.Key=="Lose"?Loss:
                         row.Key=="Still need"?Color.Wheat:Violet;
@@ -250,12 +253,12 @@ sealed class Comparison {
                     using(var brush=new SolidBrush(Ivory))
                     using(var align=new StringFormat(fmt){Alignment=StringAlignment.Near})
                         g.DrawString(row.Value,face,brush,new RectangleF(143,rowY-14,343,28),align);
-                    rowY+=25;
+                    rowY+=numbers?25:20;
                 }
-                if(size.Height>=Height(size.Width,1,true))g.DrawLine(border,18,rowY-8,482,rowY-8);
+                if(numbers)g.DrawLine(border,18,rowY-8,482,rowY-8);
             }
             for(int i=0;i<Keys.Length && Height(size.Width,i+1,goals)<=size.Height;i++){
-                float y=64+(goals?Extra:0)+28*i;
+                float y=64+offset+(goals?Extra:0)+28*i;
                 string key=Keys[i],delta=Delta(key);
                 Color tint=delta.StartsWith("+",StringComparison.Ordinal)?Gain:Loss;
                 if(i!=0)g.DrawLine(inset,36,y-14,464,y-14);
@@ -267,5 +270,79 @@ sealed class Comparison {
             }
         }
         return layer;
+    }
+}
+
+
+// The word and symbol carry the same meaning as the color. Never infer a
+// winner from target counts, column position or localized recommendation text.
+sealed class VerdictBanner {
+    public readonly GearVerdict Kind;
+    public readonly string Title,Detail,Condition;
+    public int Height {get{return Condition==null?76:98;}}
+    public VerdictBanner(GearPick pick,int equipped){
+        Kind=pick==null?GearVerdict.CheckFirst:pick.Verdict;
+        if(Kind==GearVerdict.CheckFirst){
+            Title="CHECK FIRST";
+            Detail=pick==null?"Cannot tell which item is equipped":pick.Reason;
+            if(pick!=null && pick.Before!=null)Condition=pick.Action;
+        }else{
+            bool replace=Kind==GearVerdict.Replace;
+            Title=replace?"REPLACE":"KEEP";
+            bool useLeft=replace?equipped>0:equipped<0;
+            Detail=(replace?"Equip the ":"Keep the ")+(useLeft?"left":"right")+" item   ·   "+pick.Reason;
+        }
+    }
+
+    public void Draw(Graphics g,StringFormat fmt){
+        bool keep=Kind==GearVerdict.Keep,swap=Kind==GearVerdict.Replace;
+        var bright=keep?Color.FromArgb(255,159,141):swap?Color.FromArgb(141,255,190):Color.FromArgb(255,211,111);
+        var top=keep?Color.FromArgb(137,36,39):swap?Color.FromArgb(15,106,69):Color.FromArgb(139,81,10);
+        var bottom=keep?Color.FromArgb(53,12,19):swap?Color.FromArgb(5,38,29):Color.FromArgb(60,31,4);
+        using(var bg=new LinearGradientBrush(new Rectangle(0,0,500,Height),top,bottom,90f))
+        using(var edge=new Pen(Color.FromArgb(175,bright),1))
+        using(var ink=new SolidBrush(bright))
+        using(var white=new SolidBrush(Color.FromArgb(255,249,228)))
+        using(var large=new Font("Cambria",33,FontStyle.Bold,GraphicsUnit.Pixel))
+        using(var small=new Font("Cambria",19,GraphicsUnit.Pixel)){
+            g.FillRectangle(bg,2,2,496,Height-2);
+            g.DrawLine(edge,5,Height,495,Height);
+            float width=g.MeasureString(Title,large,1000,fmt).Width;
+            float start=(500-width-40)/2;
+            float y=27;
+            g.DrawLine(edge,25,y,start-18,y);
+            g.DrawLine(edge,518-start,y,475,y);
+            Marks.Diamond(g,24,27,4,bright);
+            Marks.Diamond(g,476,27,4,bright);
+            Symbol(g,bright,start+14,y,keep,swap);
+            g.DrawString(Title,large,ink,new RectangleF(start+34,5,width+12,43),fmt);
+            Action<string,int> line=(text,cy)=>{
+                float measured=g.MeasureString(text,small,1000,fmt).Width;
+                float size=Math.Min(19,19*460/Math.Max(1,measured));
+                using(var fit=new Font("Cambria",size,GraphicsUnit.Pixel))
+                    g.DrawString(text,fit,white,new RectangleF(12,cy-13,476,26),fmt);
+            };
+            if(Condition!=null)line(Condition,57);
+            line(Detail,Height-19);
+        }
+    }
+    static void Symbol(Graphics g,Color color,float x,float y,bool keep,bool swap){
+        var state=g.Save();
+        g.TranslateTransform(x,y);
+        using(var pen=new Pen(color,2.8f){LineJoin=LineJoin.Round,StartCap=LineCap.Round,EndCap=LineCap.Round}){
+            if(keep){
+                g.DrawPolygon(pen,new[]{new Point(0,-13),new Point(11,-9),new Point(10,3),
+                    new Point(7,8),new Point(0,13),new Point(-7,8),new Point(-10,3),new Point(-11,-9)});
+                g.DrawLine(pen,-5,0,5,0);
+            }else if(swap){
+                foreach(int dy in new[]{-2,9})
+                    g.DrawLines(pen,new[]{new Point(-11,dy),new Point(0,dy-10),new Point(11,dy)});
+            }else{
+                g.DrawPolygon(pen,new[]{new Point(0,-14),new Point(14,11),new Point(-14,11)});
+                g.DrawLine(pen,0,-4,0,2);
+                g.DrawLine(pen,0,6,0,6.5f);
+            }
+        }
+        g.Restore(state);
     }
 }

@@ -10,7 +10,11 @@ Alt and Shift are enabled by default. A fresh hold can read the screen even duri
 
 Hover an identified item and hold **Shift** still while PoE 2 displays both tooltips. FrostLens shows the selected build’s checklist and up to six shared numbers beside the tooltips. Release Shift to dismiss the comparison. Press again over the next item. No import or clipboard is needed.
 
-Read the recommendation first. **Use candidate** means the visible replacement improves at least one priority without a detected trade-off. **Use candidate for now** means it still misses a target. **Keep equipped** favors what you have. A conditional pick shows what to check before switching. For example, two pairs of boots can meet 3/3 targets but cost you 12 points of fire resistance and 3 Dexterity to swap. Verify your totals and requirements in game.
+Read the colored banner above the Shift comparison first. **Left** and **right** follow the tooltips on screen.
+
+- **REPLACE** (green, double chevron) points to the candidate. At least one build priority improves with no detected trade-off. Check **Still need** for missing targets.
+- **KEEP** (red, shield) points to the equipped item. It wins on the readable build priorities.
+- **CHECK FIRST** (amber, warning triangle) calls out losses, ties, an uncertain reading or a build transition. For example, two pairs of boots can both match 3/3 targets, but the faster pair might cost you 12 points of fire resistance and 3 Dexterity. Check your totals and requirements before swapping.
 
 When the two items favor different stages, Shift can show which to wear before switching and which to save. Select the intended Hybrid or Critical preset. FrostLens compares its priorities with Early on Hybrid helmets and boots or Critical quivers and amulets. When the choices reverse, it checks this preset’s saved gear for an evasion chest and energy shield helmet, or a crit roll on another bow, quiver or amulet. The visible helmet takes precedence over an old helmet reference. Without a confirmed pairing, the advice describes the choice *before* the switch. A saved piece can be stale. Verify Ghost Dance or crit investment yourself. Refresh the references after swapping.
 
@@ -20,7 +24,7 @@ The recommendation uses readable build stats on both cards. Each target can be g
 
 A trade-off means you gain one priority and lose another. More targets can still come with weaker rolls. These counts cover the visible items alone. FrostLens cannot determine your character’s resistance caps or total damage. A target can appear without a numerical comparison, for example when only one item has movement speed. Check the tooltips if text is obscured or unclear.
 
-The columns follow the tooltips on screen. When exactly one card has a readable English “Equipped” or “Currently equipped” label, the other column shows the change from equipped to candidate. For example, 20% to 30% shows +10%, a gain of ten percentage points. Ranges keep both endpoints. Without that label, use **Left only** and **Right only**. FrostLens skips directional advice. When space is tight it drops shared rows first. If the whole checklist cannot fit, it falls back to a smaller numbers-only panel. The panel skips unknown values, mixed slots, ambiguous pairs and layouts with no space.
+The columns follow the tooltips on screen. When exactly one card has a readable English “Equipped” or “Currently equipped” label, the other column shows the change from equipped to candidate. For example, 20% to 30% shows +10%, a gain of ten percentage points. Ranges keep both endpoints. Without that label, use **Left only** and **Right only**. FrostLens skips directional advice. When space is tight, the verdict and reason take priority over the checklist and shared rows. If even the banner cannot fit outside the tooltips and cursor, it stays hidden. The panel skips unknown values, mixed slots, ambiguous pairs and layouts with no space.
 
 ### Automatic gear updates
 
@@ -92,15 +96,20 @@ From Git Bash on x64 Windows with .NET Framework 4.8 and the Windows 10 SDK inst
     ./bin/Check.exe shift-preview bin/shift-sample.png
     ./bin/Check.exe shift-checklist bin/shift-hybrid.png
     ./bin/Check.exe shift-pick bin/helmet
+    ./bin/Check.exe shift-verdicts bin/verdict
     ./bin/Check.exe stage
     ./bin/Check.exe picker
     ./bin/Check.exe guide-stage
 
-Use the background command for generated equipment, OCR and detached picker checks. The three shift commands render PNGs offscreen. Other stages can open native test windows. No test requires PoE 2.
+Use the background command for generated equipment, OCR and detached picker checks. The shift commands render PNGs offscreen. Other stages can open native test windows. No test requires PoE 2.
 
 ## Automatic tracking checks, December 14, 2026
 
 Check.MotionChecks originally found no boots after a successful comparison. It now reads 63 life on the left and 105 after the equipped caption moves to the right. Canceled reads and focus loss leave the slot alone. Disabling tracking during recognition discards the pending update. Check.TrackingChecks verifies that a tracked evasion chest changes the next Hybrid helmet pick and replacing it reverses the advice. Check.BackgroundPickerChecks verifies the source label without opening a window. The OCR frames are generated. Actual game caption placement and timing still need the live check in #8.
+
+## Shift verdicts, December 14, 2026
+
+The previous Shift card failed the amber banner check for a 12-point fire resistance loss and a 3-point Dexterity loss. Check.VerdictChecks renders three boot comparisons, reverses the equipped side, and checks for a visible verdict at the 360-pixel minimum width with 60, 130 and 220 pixels of free height. The first layout dropped a three-row checklist with no shared numbers. The compact checklist now reclaims unused table padding. The PNGs use sample gear and the same renderer as the overlay. These tests do not establish live timing or placement.
 
 ## Shift recommendations, December 14, 2026
 
