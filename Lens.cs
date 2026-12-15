@@ -455,7 +455,10 @@ partial class Lens : ApplicationContext {
                 var build=active.Snapshot();
                 if(requested==Hold.Shift || requested==Hold.Detail)active.ConfirmedStats=null;
                 if(requested==Hold.Inventory){
-                    int count=await Task.Run(()=>build.Inventory.ScanPanel(b));
+                    // Where the pointer rests now: its icon, key hint and plain box stay unchecked.
+                    var at=Game.Mouse;
+                    var tip=new Point(at.X-crop.X,at.Y-crop.Y);
+                    int count=await Task.Run(()=>build.Inventory.ScanPanel(b,tip));
                     if(!Valid(revision,requested) || active!=profiles.Selected)return;
                     if(count<0){TraceHover("Inventory not visible");Say("Inventory not visible");return;}
                     build.FilterChanges();
