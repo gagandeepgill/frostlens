@@ -1,0 +1,197 @@
+# Builds FrostLens and runs the offline checks on a GitHub-hosted Windows machine.
+# No game, no private data, no uploaded artifacts, no secrets and no AI step.
+# PC-only (never run here): Check.exe picker, stage, guide-stage, motion-stage,
+# live checks, saved-frame replays and deployment.
+name: Windows checks
+
+on:
+  pull_request:
+    paths:
+      - '**.cs'
+      - 'build.sh'
+      - 'setup-pob.sh'
+      - 'pob_*'
+      - 'rolls.tsv'
+      - 'tests/**'
+      - '.github/workflows/windows-checks.yml'
+  push:
+    branches: [main]
+    paths:
+      - '**.cs'
+      - 'build.sh'
+      - 'setup-pob.sh'
+      - 'pob_*'
+      - 'rolls.tsv'
+      - 'tests/**'
+      - '.github/workflows/windows-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and offline checks
+    runs-on: windows-2025
+    timeout-minutes: 15
+    outputs:
+      pob: ${{ steps.scope.outputs.pob }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide whether the PoB job is needed
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          pob=true
+          if [[ "$EVENT" == pull_request ]]; then range="origin/$BASE_REF...HEAD"
+          elif [[ "$EVENT" == push ]]; then range="$BEFORE..HEAD"
+          else range=""; fi
+          if [[ -n "$range" ]] && files=$(git diff --name-only "$range"); then
+            if ! grep -Eq '^(pob_|setup-pob\.sh$|GearLab(Checks)?\.cs$|tests/greatbow\.py$|\.github/workflows/windows-checks\.yml$)' <<<"$files"; then pob=false; fi
+          fi
+          echo "pob=$pob" >> "$GITHUB_OUTPUT"
+          echo "PoB job needed: $pob"
+
+      - name: Probe the machine
+        id: probe
+        shell: powershell
+        run: |
+          Write-Host "OS: $([Environment]::OSVersion.VersionString)"
+          Write-Host "csc: $(Test-Path 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe')"
+          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\UnionMetadata' -Directory -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "SDK metadata: $($_.Name)" }
+          Write-Host "Georgia font: $(Test-Path "$env:WINDIR\Fonts\georgia.ttf")"
+          function Test-Ocr {
+            try {
+              [void][Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+              [void][Windows.Globalization.Language, Windows.Foundation, ContentType = WindowsRuntime]
+              $tags = @([Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | ForEach-Object { $_.LanguageTag })
+              Write-Host "OCR languages: $($tags -join ', ')"
+              return [Windows.Media.Ocr.OcrEngine]::IsLanguageSupported([Windows.Globalization.Language]::new('en-US'))
+            } catch { Write-Host "OCR probe error: $($_.Exception.Message)"; return $false }
+          }
+          $ok = Test-Ocr
+          if (-not $ok) {
+            Write-Host 'English OCR missing. Trying to add the Windows capability once.'
+            try {
+              Get-WindowsCapability -Online -Name 'Language.OCR~~~en-US*' | Add-WindowsCapability -Online | Out-Host
+              # A fresh process is needed to see a newly added recognizer.
+              $again = powershell -NoProfile -Command "[void][Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]; [void][Windows.Globalization.Language, Windows.Foundation, ContentType = WindowsRuntime]; [Windows.Media.Ocr.OcrEngine]::IsLanguageSupported([Windows.Globalization.Language]::new('en-US'))"
+              $ok = ("$again".Trim() -eq 'True')
+            } catch { Write-Host "Could not add OCR: $($_.Exception.Message)" }
+          }
+          Write-Host "English OCR available: $ok"
+          "ocr=$("$ok".ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Build the app
+        run: bash build.sh
+
+      - name: Build the checks
+        run: bash build.sh test
+
+      - name: Check.exe gear-store
+        run: ./bin/Check.exe gear-store 2>&1 | tee gear-store.out
+
+      - name: Check.exe gear-lab
+        run: ./bin/Check.exe gear-lab 2>&1 | tee gear-lab.out
+
+      - name: tests/new_candidate.py
+        run: python -B tests/new_candidate.py 2>&1 | tee new-candidate.out
+
+      - name: Check.exe (focused, needs OCR)
+        if: steps.probe.outputs.ocr == 'true'
+        run: ./bin/Check.exe 2>&1 | tee focused.out
+
+      - name: Check.exe background (needs OCR)
+        if: steps.probe.outputs.ocr == 'true'
+        run: ./bin/Check.exe background 2>&1 | tee background.out
+
+      - name: Summary
+        if: always()
+        env:
+          OCR: ${{ steps.probe.outputs.ocr }}
+        run: |
+          {
+            echo "### Windows checks at \`${GITHUB_SHA::7}\`"
+            echo
+            echo "| Step | Last line |"
+            echo "| --- | --- |"
+            for name in gear-store gear-lab new-candidate focused background; do
+              if [[ -s "$name.out" ]]; then line=$(tail -n 1 "$name.out" | tr -d '\r|' | cut -c1-160); else line="DID NOT RUN"; fi
+              echo "| $name | $line |"
+            done
+            echo
+            if [[ "$OCR" != true ]]; then
+              echo "**English OCR is not available on this runner.** The focused and background checks did not run and are still PC-only for this commit."
+            fi
+            echo "Never run here: picker, stage, guide-stage, motion-stage, live checks."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  pob:
+    name: Pinned PoB engine checks
+    needs: build
+    if: needs.build.outputs.pob == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          architecture: x64
+
+      # The two public engine archives, at the versions and SHA-256 digests
+      # pinned in setup-pob.sh. The key changes whenever that script does.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            bin/ExileLens-*
+            bin/PathOfBuilding-PoE2-*
+          key: pob-engines-${{ hashFiles('setup-pob.sh') }}
+
+      - name: Build the app and the checks
+        run: |
+          bash build.sh
+          bash build.sh test
+
+      - name: Fetch the pinned engines
+        run: bash setup-pob.sh
+
+      - name: Check.exe gear-lab integration
+        run: ./bin/Check.exe gear-lab integration 2>&1 | tee integration.out
+
+      - name: tests/greatbow.py
+        run: python -I -B tests/greatbow.py 2>&1 | tee greatbow.out
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Pinned PoB engine checks at \`${GITHUB_SHA::7}\`"
+            echo
+            echo "| Step | Last line |"
+            echo "| --- | --- |"
+            for name in integration greatbow; do
+              if [[ -s "$name.out" ]]; then line=$(tail -n 1 "$name.out" | tr -d '\r|' | cut -c1-160); else line="DID NOT RUN"; fi
+              echo "| $name | $line |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
