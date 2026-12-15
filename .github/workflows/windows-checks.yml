@@ -196,6 +196,27 @@ jobs:
       - name: Check.exe gear-lab integration
         run: ./bin/Check.exe gear-lab integration 2>&1 | tee integration.out
 
+      # Check.exe hides the worker's error output. When the integration
+      # check fails, start the same worker by hand on the public ExileLens
+      # fixture build and print what it says.
+      - name: Show the PoB worker's own error
+        if: ${{ failure() && steps.engines.outcome == 'success' }}
+        working-directory: bin
+        run: |
+          python -I -B - <<'PY'
+          import base64, hashlib, pathlib, subprocess
+          xml = next(pathlib.Path('.').glob('ExileLens-*/fixtures/builds/core04_player_ring.xml')).resolve()
+          rev = base64.b64encode(hashlib.sha256(xml.read_bytes()).digest()).decode()
+          line = 'probe ' + rev + ' ' + base64.b64encode(str(xml).encode()).decode() + '\n'
+          try:
+              r = subprocess.run(['python.exe', '-I', '-B', '-u', 'pob_swap.py', '--session'], input=line.encode(), capture_output=True, timeout=120)
+              print('exit', r.returncode)
+              print('stdout tail:', r.stdout.decode('utf-8', 'replace')[-1500:])
+              print('stderr tail:', r.stderr.decode('utf-8', 'replace')[-3000:])
+          except subprocess.TimeoutExpired as e:
+              print('worker still running after 120 s; stderr tail:', (e.stderr or b'').decode('utf-8', 'replace')[-3000:])
+          PY
+
       - name: tests/greatbow.py
         if: ${{ !cancelled() && steps.engines.outcome == 'success' }}
         run: python -I -B tests/greatbow.py 2>&1 | tee greatbow.out
