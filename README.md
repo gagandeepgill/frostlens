@@ -10,7 +10,15 @@ Read the slot checklist beside the tooltip. **Has** marks a stat the active pres
 
 The checklist looks for clear space first. It can sit over scenery beside a single tooltip, outside the inventory and details panel. If neither fits, the usual marks and hints still work. The [Ice Shot guide](https://mobalytics.gg/poe-2/builds/ice-shot-deadeye) explains why priorities vary by slot, including damage and speed on quivers. FrostLens uses the selected local preset.
 
-I, Alt and Shift are enabled by default for the built-in Ice Shot presets. A fresh hold can read the screen even during chat or combat while PoE 2 is in front and the pointer is over the game. Right-click the tray snowflake to turn off **Check one item on Alt**, **Compare visible items on Shift**, or both with **Pause all item checks**. Use one key at a time. A quick tap can end before the tooltip draws.
+I, Alt and Shift are enabled by default for the built-in Ice Shot presets. A fresh hold can read the screen even during chat or combat while PoE 2 is in front and the pointer is over the game. Right-click the tray snowflake to turn off **Check one item on Alt**, **Compare visible items on Shift**, or both with **Pause all item checks**. Keep I separate from the inspection keys. A quick tap can end before the tooltip draws.
+
+## Compare in detail with Shift + Alt
+
+Hold **Shift + Alt** in either order over an item with two visible English tooltips. Keep both Alt and Shift checks enabled. FrostLens shows one comparison panel. Each build target gets a row with its effect when space allows. The game keeps its own advanced values and tier labels. FrostLens uses the actual rolls for the comparison. Release either key to clear the panel, then release both before checking again.
+
+Pressing the second key cancels a pending single-key check. If the first check already ran, the second press starts one fresh comparison after at least 165 ms. Holding both keys never repeats the read. If the pair is unreadable, the game stays visible without a separate Alt panel.
+
+Use the usual in-game price check click while holding both keys. FrostLens passes clicks through and never sends input. A sampled mouse press cancels the comparison, including one still being read. A click entirely between timer samples can pass through without clearing the panel. Releasing either key also clears it.
 
 ## Compare with Shift
 
@@ -175,6 +183,10 @@ The previous comparison could disappear when two items shared no numbers. The re
 The previous build failed the Alt hold test with zero captures. Check.MotionChecks now covers a single read per hold, release before and during OCR, movement, focus loss, timeout, disabled checks and overlapping modifiers. A missed read requires a fresh press.
 
 Check.AdvancedChecks initially failed on tier labels and roll ranges. Windows OCR now reads 16 from a generated +16 (13-19) life modifier. The test also checks the rendered tint against its text row. The original OCR boxes remain reserved for layout. Physical Alt timing, the game’s advanced layout and native overlay placement still require a desktop check.
+
+## Detailed comparison checks, December 14, 2026
+
+Check.MotionChecks failed on the first Shift then Alt hold before support was added. The generated tests cover both key orders, cancellation before and during recognition, opt-outs and clicks with tracking off. Check.AdvancedChecks compares +63 (60–69) and +105 (100–109) life on two generated tooltips and expects +42. These checks don’t exercise native price checking or physical keyboard timing.
 
 ## Shift checks, December 14, 2026
 
