@@ -324,6 +324,7 @@ static class InventoryChecks {
             expect(Game.Shots==4 && profile.Saved("boots")==boots,"the I toggle disables only this shortcut");
             lens.TestInventoryKey(true);key(false);key(true);key(false);
             Thread.Sleep(260);lens.TestTick();
+            if(!(Game.Shots==5 && lens.Reading))Console.WriteLine("  inventory OCR started: shots="+Game.Shots+" reading="+lens.Reading+" showing="+lens.Showing);
             expect(Game.Shots==5 && lens.Reading,"inventory OCR started");
             lens.TestTracking(false);settle();
             expect(!lens.Showing && profile.NeedsCheck("body armours") && profile.Saved("body armours")==null && profile.Saved("boots")==boots,
