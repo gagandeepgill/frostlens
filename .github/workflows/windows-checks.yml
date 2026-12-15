@@ -307,25 +307,45 @@ jobs:
         run: ./bin/Check.exe gear-lab integration 2>&1 | tee integration.out
 
       # Check.exe hides the worker's error output. When the integration
-      # check fails, start the same worker by hand on the public ExileLens
-      # fixture build and print what it says.
+      # check fails, start the worker exactly as PobSession.Start does
+      # (same exe name, arguments, folder, TEMP and request framing), send
+      # the same warm-up request and print everything it says.
       - name: Show the PoB worker's own error
         if: ${{ failure() && steps.engines.outcome == 'success' }}
         working-directory: bin
         run: |
-          python -I -B - <<'PY'
-          import base64, hashlib, pathlib, subprocess
-          xml = next(pathlib.Path('.').glob('ExileLens-*/fixtures/builds/core04_player_ring.xml')).resolve()
-          rev = base64.b64encode(hashlib.sha256(xml.read_bytes()).digest()).decode()
-          line = 'probe ' + rev + ' ' + base64.b64encode(str(xml).encode()).decode() + '\n'
-          try:
-              r = subprocess.run(['python.exe', '-I', '-B', '-u', 'pob_swap.py', '--session'], input=line.encode(), capture_output=True, timeout=120)
-              print('exit', r.returncode)
-              print('stdout tail:', r.stdout.decode('utf-8', 'replace')[-1500:])
-              print('stderr tail:', r.stderr.decode('utf-8', 'replace')[-3000:])
-          except subprocess.TimeoutExpired as e:
-              print('worker still running after 120 s; stderr tail:', (e.stderr or b'').decode('utf-8', 'replace')[-3000:])
-          PY
+          echo "where python.exe:"; cmd //c "where python.exe" || true
+          cat > probe.cs <<'CS'
+          using System; using System.Diagnostics; using System.IO; using System.Linq; using System.Security.Cryptography; using System.Text;
+          static class Probe {
+            static void Main(){
+              string root=AppDomain.CurrentDomain.BaseDirectory;
+              string xml=Directory.GetDirectories(root,"ExileLens-*").Select(d=>Path.Combine(d,"fixtures","builds","core04_player_ring.xml")).First(File.Exists);
+              string rev; using(var s=File.OpenRead(xml)) using(var h=SHA256.Create()) rev=Convert.ToBase64String(h.ComputeHash(s));
+              var start=new ProcessStartInfo("python.exe","-I -B -u pob_swap.py --session"){WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,
+                RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8};
+              string scratch=Path.Combine(Path.GetTempPath(),"FrostLens-"+Guid.NewGuid().ToString("N"));
+              Directory.CreateDirectory(scratch);
+              foreach(var k in new[]{"TMPDIR","TEMP","TMP"}) start.EnvironmentVariables[k]=scratch;
+              var p=new Process{StartInfo=start};
+              var err=new StringBuilder();
+              p.ErrorDataReceived+=(o,e)=>{if(e.Data!=null)lock(err)err.AppendLine(e.Data);};
+              p.Start(); p.BeginErrorReadLine();
+              Console.WriteLine("worker image: "+p.MainModule.FileName);
+              string nonce=Guid.NewGuid().ToString("N");
+              var bytes=Encoding.ASCII.GetBytes(nonce+" "+rev+" "+Convert.ToBase64String(Encoding.UTF8.GetBytes(xml))+"\n");
+              p.StandardInput.BaseStream.Write(bytes,0,bytes.Length); p.StandardInput.BaseStream.Flush();
+              string line; while((line=p.StandardOutput.ReadLine())!=null){Console.WriteLine("out: "+line); if(line.StartsWith("FROST_REPLY "+nonce))break;}
+              p.StandardInput.Close();
+              if(!p.WaitForExit(60000)){p.Kill();Console.WriteLine("killed after 60 s");}
+              p.WaitForExit();
+              Console.WriteLine("exit "+p.ExitCode);
+              lock(err)Console.WriteLine("stderr:\n"+err);
+            }
+          }
+          CS
+          /c/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe -nologo -platform:x64 -out:probe.exe probe.cs
+          ./probe.exe
 
       - name: Summary
         if: always()
