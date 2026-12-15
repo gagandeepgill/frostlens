@@ -1,6 +1,6 @@
 # Saved reads tick (15 Dec 2026)
 
-Tray: **Keep my last 200 reads for testing**, in the bottom group above Exit. Remembered across restarts in `reads\keep-reads.txt` (`on` or `off`; off until first ticked), owner's call of 15 Dec 2026 (see [decisions](../decisions.md)); it was off at every start before. While ticked or while reads exist, two more lines show: **Open saved reads / n of 200** (opens the folder) and **Delete saved reads…** (asks, No by default, deletes only folders the tick wrote).
+Always on since PR 101 (owner, 15 Dec 2026: "have it on always"; see [decisions](../decisions.md)). The tray shows **Keeping the last 200 reads on this PC** (greyed, no tick); `reads\keep-reads.txt` from older builds is ignored. Two more lines show: **Open saved reads / n of 200** (opens the folder) and **Delete saved reads…** (asks, No by default, deletes only folders the tick wrote).
 
 ## What a press leaves
 
@@ -28,7 +28,7 @@ The writer works on a background task, one read at a time, into `<name>.tmp` the
 
 ## Cost
 
-Only while ticked; off, the per-press record is still made for the press log (no frame), and the crop is freed as before.
+In the app always; with `On` false (checks only), the per-press record is still made for the press log (no frame), and the crop is freed as before.
 
 | Work | Where | Measured |
 |---|---|---|

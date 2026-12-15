@@ -9,8 +9,8 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
-// "Keep my last 200 reads for testing". Remembered across restarts (keep-reads.txt
-// in the reads folder; off until first ticked). When on, each press
+// Saved reads, always on in the app (owner, 15 Dec 2026: "have it on always";
+// keep-reads.txt from older builds is ignored). Each press
 // hands over the crop it already took, with the pointer and what FrostLens said.
 // A background task writes it as a replay case (frame.png + read.case, format in
 // docs/testing/2026-12-15-saved-reads.md) under %LOCALAPPDATA%\FrostLens\reads
