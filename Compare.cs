@@ -260,7 +260,8 @@ sealed class Comparison {
             Math.Min(a.Bottom,b.Bottom)-Math.Max(a.Top,b.Top)<h*.055)return null;
         // Separate adjacent cards before OCR. Keep room for the equipped caption.
         int split=(a.Right+b.Left)/2;
-        int detectedBottom=Math.Max(a.Bottom,b.Bottom);
+        var foundA=a;
+        var foundB=b;
         var bounds=new Rectangle(Point.Empty,frame.Size);
         a=Rectangle.Intersect(bounds,Rectangle.FromLTRB(a.Left,a.Top-h/18,Math.Min(split,a.Right),a.Bottom+h/23));
         b=Rectangle.Intersect(bounds,Rectangle.FromLTRB(Math.Max(split,b.Left),b.Top-h/18,b.Right,b.Bottom+h/23));
@@ -288,6 +289,9 @@ sealed class Comparison {
         // The OCR crop extends past both items. Only reserve that extra space
         // when the last modifier actually needs it.
         var cards=Rectangle.Union(a,b);
+        // Sandy ground under a translucent card can pass for gold text, so the
+        // detected card may run past its own background. Trust the read rows.
+        int detectedBottom=Math.Max(CardEnd(frame,foundA,l,first,a),CardEnd(frame,foundB,r,second,b));
         int bottom=Math.Max(detectedBottom,Math.Max(LastRow(l,a,h),LastRow(r,b,h)));
         int footer=Math.Max(Footer(first,l,a),Footer(second,r,b));
         cards.Height=Math.Min(frame.Height,Math.Max(footer,Math.Min(cards.Bottom,bottom)))-cards.Top;
@@ -295,6 +299,33 @@ sealed class Comparison {
         // outside the backpack or when a caption is partially readable.
         bool manual=confirmLeft && noMarker && Backpack(frame.Size,mouse);
         return Match(l,r,Caption(first,l),Caption(second,r),build,cards,noMarker && altEnabled,detailed,manual);
+    }
+    // The detected bottom, cut at the first row below the last read text
+    // where the card's dark background ends. Only ever shortens the card.
+    internal static int CardEnd(Bitmap frame,Rectangle found,Item item,Fragment[] rows,Rectangle crop){
+        if(item==null || item.Stats.Count==0)return found.Bottom;
+        int h=frame.Height,center=found.Left+found.Width/2;
+        if(center-8*h/48<0 || center+8*h/48>=frame.Width)return found.Bottom;
+        // Any read line with words counts, so unscored text below the
+        // modifiers keeps its room.
+        int last=item.Stats.Max(s=>s.Box.Bottom);
+        foreach(var line in rows ?? new Fragment[0])
+            if(line.Box.Height>0 && line.Text!=null && line.Text.Count(char.IsLetter)>=4)last=Math.Max(last,line.Box.Bottom);
+        int from=Math.Max(0,crop.Top+last);
+        for(int y=from;y<Math.Min(found.Bottom,frame.Height);y++){
+            int dark=0;
+            for(int i=-8;i<=8;i++)if(frame.GetPixel(center+i*h/48,y).G<42)dark++;
+            if(dark<5)return y;
+        }
+        return found.Bottom;
+    }
+    // Exactly one card in the frame, as when Shift was pressed before the game
+    // drew the worn card. Reuses the same capture; never takes another.
+    public static Rectangle Lone(Bitmap frame,Point mouse){
+        int h=frame.Height;
+        var a=Detect.Find(frame,mouse,h);
+        if(a.IsEmpty || !Detect.Find(frame,mouse,h,a).IsEmpty)return Rectangle.Empty;
+        return a;
     }
     public static bool Backpack(Size frame,Point mouse){
         int h=frame.Height;
@@ -665,5 +696,57 @@ sealed class VerdictBanner {
             }
         }
         g.Restore(state);
+    }
+}
+
+// A short click-through note for a Shift press that ends without a panel.
+// It is drawn from what the press already saw and never takes a capture.
+static class ShiftHint {
+    public const string OneCard="Only one card showed. Press Shift again.";
+    public const string OneCardDetail="Only one card showed. Press Shift + Alt again.";
+    public const string Held="Release Shift, then press it over the item.";
+    public const int ShowMs=2000;
+    static readonly Color Brass=Color.FromArgb(173,133,81),Ivory=Color.FromArgb(235,211,166);
+    static Font Make(int h){return new Font("Cambria",Math.Max(14,h/52),GraphicsUnit.Pixel);}
+    public static Size Measure(string text,int h){
+        using(var font=Make(h))
+        using(var probe=new Bitmap(1,1))
+        using(var g=Graphics.FromImage(probe)){
+            var size=g.MeasureString(text,font);
+            int pad=Math.Max(10,h/90);
+            return new Size((int)Math.Ceiling(size.Width)+2*pad,(int)Math.Ceiling(size.Height)+pad);
+        }
+    }
+    public static Bitmap Render(string text,int h){
+        var size=Measure(text,h);
+        var layer=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);
+        using(var g=Graphics.FromImage(layer))
+        using(var font=Make(h))
+        using(var ink=new SolidBrush(Ivory))
+        using(var border=new Pen(Brass,2))
+        using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap}){
+            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            g.Clear(Color.FromArgb(246,11,10,12));
+            g.DrawRectangle(border,1,1,size.Width-3,size.Height-3);
+            g.DrawString(text,font,ink,new RectangleF(0,0,size.Width,size.Height),fmt);
+        }
+        return layer;
+    }
+    // Beside the card at its top, then above, then below. Inside the game
+    // and clear of the pointer, or nowhere.
+    public static Rectangle Place(Rectangle game,Rectangle near,Point mouse,Size size){
+        int gap=Math.Max(8,game.Height/120);
+        var spots=new[]{
+            new Rectangle(near.Left-gap-size.Width,near.Top,size.Width,size.Height),
+            new Rectangle(near.Right+gap,near.Top,size.Width,size.Height),
+            new Rectangle(near.Left+(near.Width-size.Width)/2,near.Top-gap-size.Height,size.Width,size.Height),
+            new Rectangle(near.Left+(near.Width-size.Width)/2,near.Bottom+gap,size.Width,size.Height)};
+        foreach(var spot in spots){
+            // Slide along the screen edge rather than give up in a corner.
+            var box=new Rectangle(Math.Max(game.Left,Math.Min(spot.X,game.Right-size.Width)),
+                Math.Max(game.Top,Math.Min(spot.Y,game.Bottom-size.Height)),size.Width,size.Height);
+            if(game.Contains(box) && !Rectangle.Inflate(box,gap,gap).Contains(mouse) && !box.IntersectsWith(near))return box;
+        }
+        return Rectangle.Empty;
     }
 }

@@ -405,6 +405,7 @@ partial class Check {
         CenteredSlotChecks.Run(Expect);
         InventoryChecks.Run(m,Expect);
         AltSlotChecks.Run(Expect);
+        ShiftFrameChecks.Run(m,Expect);
         AdvancedChecks(m);
         MotionChecks();
         TraceChecks.Run(Expect);
