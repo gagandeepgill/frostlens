@@ -97,20 +97,52 @@ static class Game {
         return game;
     }
     public static bool Active(out Rectangle rect){
+        bool front;
+        return Active(out rect,out front);
+    }
+    // front: the game is the foreground window, wherever the pointer is.
+    public static bool Active(out Rectangle rect,out bool front){
 #if TEST
         if(Mock){
             rect=Fixture==null?Rectangle.Empty:new Rectangle(Point.Empty,Fixture.Size);
+            front=Fixture!=null;
             return rect.Contains(Pointer);
         }
 #endif
         rect=Rectangle.Empty;
+        front=false;
         var w=GetForegroundWindow();
         if(!GameTitle(Title(w)) || !GameProcess(w)) return false;
+        front=true;
         Point point=Point.Empty;
         Rectangle client;
         if(!GetClientRect(w,out client)||!ClientToScreen(w,ref point))return false;
         rect=new Rectangle(point,client.Size);
         return rect.Height>=600 && rect.Contains(Cursor.Position) && w==GetForegroundWindow();
+    }
+    // Windows calls back on this (UI) thread when the foreground window
+    // changes. Out of context and skipping our own windows: nothing is
+    // loaded into the game, and no key or mouse hook is used. The delegate
+    // stays in a field so the collector cannot free it while hooked.
+    delegate void WinEventProc(IntPtr hook,uint e,IntPtr w,int obj,int child,uint thread,uint ms);
+    [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min,uint max,IntPtr module,WinEventProc proc,uint pid,uint thread,uint flags);
+    [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+    const uint ForegroundEvent=3,OutOfContext=0,SkipOwnProcess=2;
+    static WinEventProc focusProc;
+    static IntPtr focusHook;
+    public static bool WatchFocus(Action changed){
+#if TEST
+        if(Mock)return false;
+#endif
+        if(focusHook!=IntPtr.Zero)return true;
+        focusProc=(hook,e,w,obj,child,thread,ms)=>{if(obj==0)changed();};
+        focusHook=SetWinEventHook(ForegroundEvent,ForegroundEvent,IntPtr.Zero,focusProc,0,0,OutOfContext|SkipOwnProcess);
+        if(focusHook==IntPtr.Zero)focusProc=null;
+        return focusHook!=IntPtr.Zero;
+    }
+    public static void StopFocus(){
+        if(focusHook!=IntPtr.Zero)UnhookWinEvent(focusHook);
+        focusHook=IntPtr.Zero;focusProc=null;
     }
     // For the --check-hover trace only: the first check of Active that fails.
     // Names a reason, never the other window's title or process.

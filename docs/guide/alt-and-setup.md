@@ -4,7 +4,7 @@ Part of the [FrostLens player guide](../../README.md#guides).
 
 ## Inspect with Alt
 
-Hover an identified item and **hold Alt**. Start in one inventory square until the tooltip appears. You can then move inside the recognized item. PoE 2 handles its normal inspection key. FrostLens waits at least 125 ms after detecting Alt, then reads one local screen area. It highlights readable stats in place and compares them with the reference saved for your build. **Release Alt** to clear the overlay. Press it again for the next item.
+Hover an identified item and **hold Alt**. Start in one inventory square until the tooltip appears. You can then move inside the recognized item. PoE 2 handles its normal inspection key. FrostLens waits at least 125 ms after detecting Alt, then reads one local screen area. It highlights readable stats in place and compares them with the reference saved for your build. **Release Alt** to clear the overlay. Press it again for the next item. If you keep Alt held and move to another item after FrostLens showed a result, it says **Release Alt, then hold it over the item.** for two seconds beside the pointer: a held key never starts a new check, and the note takes no capture. Alt held over ground labels in the world never shows it.
 
 Read the slot checklist beside the tooltip. **Has** marks a stat the active preset found. **Look for** means the read didn’t confirm it. **Check** means a number was unclear. Shift compares the same stat types. A match doesn’t tell you how strong the roll is or whether your total resistances are capped. Custom builds show up to six rules and a count of any others.
 
@@ -28,7 +28,7 @@ Click the snowflake in the Windows system tray, or run FrostLens.exe again, to s
 
 ## How it works
 
-The external click-through window tints blue, pale cyan and muted gold pixels in recognized stat rows. PoE 2 still renders the original letters. The legend and hint use Cambria. Alt checks one item. Shift reads both cards from the same crop. The timer checks foreground focus, cursor position, expiry and modifier state. A held key cannot trigger a second read. It sends no game input and uses no clipboard, process memory, saved screenshots or network service. It leaves game files untouched. Inventory tracking also reads visible equipment icons and the Inventory heading from that crop.
+The external click-through window tints blue, pale cyan and muted gold pixels in recognized stat rows. PoE 2 still renders the original letters. The legend and hint use Cambria. Alt checks one item. Shift reads both cards from the same crop. The timer checks foreground focus, cursor position, expiry and modifier state. Windows also tells FrostLens when the front window changes (a foreground event, out of process, no key or mouse hook), so a key pressed right after you click into the game counts. A key already held when the game comes to the front, such as Alt from Alt+Tab, still never reads. A held key cannot trigger a second read. It sends no game input and uses no clipboard, process memory, saved screenshots or network service. It leaves game files untouched. Inventory tracking also reads visible equipment icons and the Inventory heading from that crop.
 
 Windows OCR can miss modifiers or read numbers incorrectly. Overlapping cards, tinted displays, very small text and unusual layouts may affect recognition. Tier labels in details are estimates from value ranges. Use the game's advanced display to confirm.
 
