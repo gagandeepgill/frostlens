@@ -4,7 +4,7 @@ Last checked December 15, 2026. The rules are in [AGENTS.md](../AGENTS.md). Star
 
 ## Where work stopped
 
-- [PR #50](https://github.com/gagandeepgill/frostlens/pull/50) merged as `588b516` and closed [#48](https://github.com/gagandeepgill/frostlens/issues/48). The tree matches the installed build at `aa267e7`. All implementation branches were merged at handoff. The handoff itself changes documentation only.
+- [PR #50](https://github.com/gagandeepgill/frostlens/pull/50) merged as `588b516` and closed [#48](https://github.com/gagandeepgill/frostlens/issues/48). To see which commit the installed copy was built from, read the second line of its tray menu or the exe's Product version ([how](build.md#which-build-is-installed)); copies built before the stamp show neither. All implementation branches were merged at handoff. The handoff itself changes documentation only.
 - The Windows tray app was running the regular build with diagnostics off. The active Ice Shot Early profile reopened with **10 complete positions, zero partial, zero pending**. There is no need to clear it or ask the player to scan all ten again. The running process and profile are local to that PC.
 - The owner wants reliable advice for a beginner, with no manual stat entry. The recurring question is “Which item should I wear, what gets better, and what do I lose?” Favor a short action, a reason and the most important downside. Keep more detail available on demand.
 
