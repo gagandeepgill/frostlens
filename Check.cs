@@ -354,6 +354,36 @@ class Check {
             Expect(Comparison.Match(a,b,true,false,build,new Rectangle(0,0,800,600)).Place(frame,Point.Empty).IsEmpty,"skip when no space");
         }
     }
+    static void SimulationChecks(Model model){
+        var build=Build.Defaults()[0];
+        build.PobPath="linked.xml";
+        var old=model.Read(new[]{"Winter Step","Bound Boots","20% increased Movement Speed","+63 to maximum Life","+38% to Fire Resistance"},build);
+        var next=model.Read(new[]{"Light Step","Bound Boots","30% increased Movement Speed","+105 to maximum Life","+38% to Fire Resistance"},build);
+        foreach(int h in new[]{720,1088,1369,1700})
+        using(var frame=new Bitmap(h*16/9,h)){
+            var cards=new Rectangle(0,0,frame.Width,h*84/100);
+            var pair=Comparison.Match(old,next,true,false,build,cards,true,true);
+            var box=pair.Place(frame,Point.Empty);
+            Expect(pair.Checklist.Simulation!=null && !box.IsEmpty && box.Top>cards.Bottom,"pending PoB fits below cards");
+            // The worker accepts up to 24 letters. Even the last digit of a loss must survive.
+            string prefix="PoB map · "+new string('W',24)+" DPS +100.0% · EHP -10.";
+            using(var pending=pair.Render(box.Size)){
+                pair.Checklist.Simulation=prefix+"1%";
+                using(var first=pair.Render(box.Size)){
+                    pair.Checklist.Simulation=prefix+"9%";
+                    Expect(pair.Place(frame,Point.Empty)==box,"PoB result keeps pending bounds");
+                    using(var second=pair.Render(box.Size)){
+                        int changed=0,above=0;
+                        for(int y=0;y<box.Height;y++)for(int x=0;x<box.Width;x++){
+                            if(first.GetPixel(x,y)!=second.GetPixel(x,y))changed++;
+                            if(y<box.Width*pair.Verdict.Height/500 && pending.GetPixel(x,y)!=second.GetPixel(x,y))above++;
+                        }
+                        Expect(changed>0 && above==0,"visible EHP digit with unchanged verdict at "+box.Width);
+                    }
+                }
+            }
+        }
+    }
     static void ChecklistChecks(Model model,string output){
         var builds=Build.Defaults();
         var hybrid=builds[2];
@@ -1406,6 +1436,7 @@ class Check {
     [STAThread] public static void Main(string[] args){
         if(args.Length>0 && args[0]=="gear-lab"){
             GearLabChecks.Run(new Model(),Expect);
+            SimulationChecks(new Model());
             if(args.Length>1 && args[1]=="integration")GearLabChecks.Integration(Expect);
             Console.WriteLine(checks+" Gear Lab checks passed");
             return;
@@ -1473,6 +1504,7 @@ class Check {
         IdentityChecks.Run(m,Expect);
         RequirementChecks.Run(m,Expect);
         GearLabChecks.Run(m,Expect);
+        SimulationChecks(m);
         StatGuideChecks(m);
         string folder=background && args.Length==2?args[1]:null;
         using(var sample=Sample()){

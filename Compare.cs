@@ -262,7 +262,8 @@ sealed class Comparison {
         }
         return Rectangle.Empty;
     }
-    int AdviceHeight {get{return (Verdict==null?0:Verdict.Height)+(Checklist.Simulation==null?0:22);}}
+    const int SimulationHeight=28;
+    int AdviceHeight {get{return (Verdict==null?0:Verdict.Height)+(Checklist.Simulation==null?0:SimulationHeight);}}
     int Extra {get{return 30+Checklist.Rows.Count*25;}}
     int Height(int width,int count,bool goals){
         // With no numbers below the checklist, reclaim the divider and table padding.
@@ -272,6 +273,27 @@ sealed class Comparison {
 
     static readonly Color Brass=Color.FromArgb(173,133,81),Ivory=Color.FromArgb(235,211,166),
         Violet=Color.FromArgb(187,189,250),Gain=Color.FromArgb(148,222,171),Loss=Color.FromArgb(244,153,130);
+
+    static void DrawSimulation(Graphics g,string text,int top){
+        // Keep both signed changes visible even if the skill name needs shortening.
+        int split=text.LastIndexOf(" DPS ",StringComparison.Ordinal);
+        if(split>0){
+            using(var font=new Font("Cambria",13,FontStyle.Bold,GraphicsUnit.Pixel))
+            using(var fmt=new StringFormat(StringFormat.GenericTypographic)){
+                if(g.MeasureString(text,font,2000,fmt).Width>470){
+                    string values=text.Substring(split+1);
+                    float width=(float)Math.Ceiling(g.MeasureString(values,font,2000,fmt).Width)+4;
+                    if(width<=400){
+                        PanelView.Label(g,text.Substring(0,split),16,top+5,462-width,13,PanelView.Ice,true,false,true);
+                        PanelView.Label(g,values,486-width,top+5,width,13,PanelView.Ice,true,false,true);
+                        return;
+                    }
+                    text="PoB map · Result too large to display";
+                }
+            }
+        }
+        PanelView.Label(g,text,16,top+2,470,16,PanelView.Ice,true,false,true);
+    }
 
     public Bitmap Render(Size size){
         var layer=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);
@@ -296,7 +318,7 @@ sealed class Comparison {
                 g.FillRectangle(bg,1,1,498,banner);
             if(Verdict!=null)Verdict.Draw(g,fmt,onlyVerdict && altMatch,onlyVerdict && LeftConfirmed);
             if(Checklist.Simulation!=null)
-                PanelView.Label(g,Checklist.Simulation,16,offset-21,470,16,PanelView.Ice,true,false,true);
+                DrawSimulation(g,Checklist.Simulation,offset-SimulationHeight);
             g.DrawRectangle(border,1,1,498,h-2);
             g.DrawRectangle(inset,4,4,492,h-8);
             if(onlyVerdict){
