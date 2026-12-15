@@ -12,9 +12,11 @@ static class PobSwap {
     public const string Release="ExileLens-26968f47dadf71fa1e5055be8459dc069c9a4d22";
     // Work solely on the captured card. Reject clipped rows, missing text
     // between rows (including quality), and non-rare title colours.
-    public static bool Covered(Bitmap frame,Rectangle crop,Fragment[] rows){
-        if(!new Rectangle(Point.Empty,frame.Size).Contains(crop) || crop.Top==0 ||
-            crop.Bottom==frame.Height || rows.Length<10)return false;
+    // expected is the row count the card grammar accounted for. With 1 to 6
+    // modifiers a dropped row is caught here and by the PoB round trip.
+    public static bool Covered(Bitmap frame,Rectangle crop,Fragment[] rows,int expected){
+        if(frame==null || !new Rectangle(Point.Empty,frame.Size).Contains(crop) || crop.Top==0 ||
+            crop.Bottom==frame.Height || rows.Length<4 || rows.Length!=expected)return false;
         int previous=0;
         foreach(var row in rows){
             Rectangle box=row.Box;
@@ -49,6 +51,9 @@ static class PobSwap {
     }
     static string[] Evidence(Item item){
         var head=new[]{item.Name,item.Base};
+        // Saved worn armour carries its quality. A card-v1 proof carries it in the proof instead.
+        if(item.Quality!=null && item.CardProof==null && item.Slot!="bows")
+            head=head.Concat(new[]{"Quality: +"+item.Quality+"%"}).ToArray();
         var rolls=item.Stats.Select(s=>s.Text);
         if(item.Base=="Greatbow"){
             if(item.GreatbowQuality==null || !item.ExactBase)return head;
@@ -63,8 +68,10 @@ static class PobSwap {
     public static string Request(string path,Item worn,Item candidate){
         using(var memory=new MemoryStream()){
             var rows=new[]{Evidence(worn),Evidence(candidate)};
-            if(candidate.VerifiedRingLevel!=null)
-                rows=new[]{rows[0],rows[1],new[]{"ring-v1",candidate.VerifiedRingLevel}};
+            if(candidate.CardProof!=null)
+                rows=new[]{rows[0],rows[1],candidate.CardProof};
+            else if(candidate.CardRefusal!=null)
+                rows=new[]{rows[0],rows[1],new[]{"card-none",candidate.CardRefusal}};
             new DataContractJsonSerializer(typeof(string[][])).WriteObject(memory,rows);
             return path+Environment.NewLine+Encoding.UTF8.GetString(memory.ToArray());
         }

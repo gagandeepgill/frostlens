@@ -76,7 +76,7 @@ sealed class ShiftChecklist {
                 RightFit="Fit "+y.Points+"/100";
                 Fit="Fit   "+x.Points+" / "+y.Points;
                 if(detailed && build.PobPath!=null && a.ExactBase && b.ExactBase && a.Name!=a.Base && b.Name!=b.Base &&
-                    a.Name!=b.Name && a.Stats.Count>=2 && b.Stats.Count>=2){
+                    a.Name!=b.Name && (a.Stats.Count>=2 || a.CardProof!=null) && (b.Stats.Count>=2 || b.CardProof!=null)){
                     SwapRequest=PobSwap.Request(build.PobPath,equipped<0?a:b,equipped<0?b:a);
                     Simulation="PoB   ·   Checking saved items…";
                 }
@@ -280,8 +280,8 @@ sealed class Comparison {
                 l=await BowEdges(frame,a,0,split,first,l,model,build).ConfigureAwait(false);
                 r=await BowEdges(frame,b,split,frame.Width,second,r,model,build).ConfigureAwait(false);
             }
-            if(Caption(first,l))model.VerifyRing(r,second,frame,b);
-            if(Caption(second,r))model.VerifyRing(l,first,frame,a);
+            if(Caption(first,l))model.VerifyCandidate(r,second,frame,b);
+            if(Caption(second,r))model.VerifyCandidate(l,first,frame,a);
         }
         // A partial, misplaced or duplicated marker cannot be repaired with an older reference.
         bool noMarker=!Marker(first,l) && !Marker(second,r);
