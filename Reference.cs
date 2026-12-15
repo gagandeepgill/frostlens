@@ -298,8 +298,11 @@ sealed partial class Reference {
         if(item==null || Partial || item.Slot!=Slot || item.State=="Off build")return false;
         if(item.RecognizedBase && (item.Base!=baseName || item.Name!=Name))return false;
         var current=ReadWorn(item);
-        if(current==null || current.numbers.Count==0 || current.Ambiguous ||
+        if(current==null || current.numbers.Count==0 ||
             !current.numbers.All(pair=>Get(pair.Key)==pair.Value))return false;
+        // A damaged split range can trigger a new read, never a guessed sum.
+        if(current.Ambiguous && (!item.ExactBase || item.Name==item.Base ||
+            !current.ambiguous.All(numbers.ContainsKey)))return false;
         return !item.RecognizedBase || current.numbers.Count<numbers.Count;
     }
     public bool RecoveredBy(Item item){

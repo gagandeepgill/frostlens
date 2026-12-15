@@ -52,6 +52,12 @@ static class SplitRollChecks {
             }
             expect(Reference.Read(Examples.Regrade(hood(new[]{first,second}),build)).MatchesAlt(Reference.Read(total)),
                 "the guide keeps advanced roll evidence");
+            var damaged=hood(new[]{first,"+22(2M5) to maximum Life"});
+            var prior=build.Saved("helmets");
+            expect(prior.MissingFrom(damaged) && !prior.RecoveredBy(damaged) && prior.RecoveredBy(hood(new[]{first,second})),
+                "a damaged range allows a retry but only the full split can confirm the saved values");
+            expect(!prior.MissingFrom(hood(new[]{first,"+22(2M5) to maximum Life","+30 to Strength"})),
+                "an unfamiliar roll prevents retry against a saved split");
             var partial=Reference.ReadWorn(hood(new[]{first,second,"to Lightning Resistance"}));
             expect(partial.Partial && partial.Get("Life")=="135","unrelated unreadable stat preserves verified sum only");
             var fragment=Reference.ReadWorn(hood(new[]{first,"to Lightning Resistance"}));
