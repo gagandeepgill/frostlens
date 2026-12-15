@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.IO;
 
 static class CenteredSlotChecks {
     static void Paint(Graphics g,Rectangle box,int start,int count){
@@ -73,6 +74,52 @@ static class CenteredSlotChecks {
             expect(inv.Snapshot().Read(frame,p,card,false).Result==null,"reject one neighbor alone "+j);
         }
     }
+    // Owner, 15 Dec 2026: the last seen worn icons are kept on disk, so the
+    // first Alt after a restart can prove the inventory from three unchanged
+    // neighbours even when the amulet's card covers the heading.
+    static void Remembered(Action<bool,string> expect,Rectangle[] boxes){
+        string file=Path.Combine(Path.GetTempPath(),"frostlens-panel-"+Guid.NewGuid().ToString("N")+".tsv");
+        string saved=Inventory.MemoryFile;
+        try{
+            Inventory.MemoryFile=file;Inventory.ForgetMemory();
+            var box=boxes[5];var card=new Rectangle(1922,0,638,286);
+            var p=new Point(box.Left+box.Width/2,box.Top+box.Height/2);
+            using(var frame=Panel()){
+                using(var g=Graphics.FromImage(frame)){
+                    for(int n=0;n<3;n++)Paint(g,boxes[n],n*4,18+n);
+                    Paint(g,box,0,25);
+                }
+                expect(new Inventory().ScanPanel(frame).Result==10,"memory: verified inventory");
+                expect(File.Exists(file),"memory: worn icons kept on disk");
+                using(var g=Graphics.FromImage(frame)){
+                    Paint(g,box,29,22);
+                    g.FillRectangle(Brushes.Black,card.Left,card.Top,card.Width,box.Top-card.Top);
+                    g.FillRectangle(Brushes.Black,2490,60,60,60);
+                }
+                // A restart: nothing seen this session, a new amulet worn.
+                Inventory.ForgetMemory();
+                var restarted=new Inventory();
+                expect(restarted.Read(frame,p,card,false).Result=="amulets","memory: first Alt after a restart names a new amulet");
+                expect(restarted.Pending.Count==0,"memory never flags a slot");
+                Inventory.MemoryFile=null;Inventory.ForgetMemory();
+                expect(new Inventory().Read(frame,p,card,false).Result==null,"no memory and a covered heading: retry, never a guess");
+                File.WriteAllText(file,"amulets\tzz\tnot a number\n");
+                Inventory.MemoryFile=file;Inventory.ForgetMemory();
+                expect(new Inventory().Read(frame,p,card,false).Result==null,"an unreadable memory file is ignored");
+                using(var g=Graphics.FromImage(frame))for(int n=0;n<3;n++)Paint(g,boxes[n],40+n,12);
+                File.Delete(file);Inventory.ForgetMemory();
+                using(var clean=Panel()){
+                    using(var g=Graphics.FromImage(clean)){for(int n=0;n<3;n++)Paint(g,boxes[n],n*4,18+n);Paint(g,box,0,25);}
+                    new Inventory().ScanPanel(clean).Wait();
+                }
+                Inventory.ForgetMemory();
+                expect(new Inventory().Read(frame,p,card,false).Result==null,"memory: changed neighbours prove nothing");
+            }
+        }finally{
+            Inventory.MemoryFile=saved;Inventory.ForgetMemory();
+            try{File.Delete(file);File.Delete(file+".tmp");}catch(Exception){}
+        }
+    }
     public static void Run(Action<bool,string> expect){
         // Independent rectangles from the 2560 x 1369 layout. The bottom
         // padding crosses the icon even when the visible text ends above it.
@@ -80,6 +127,7 @@ static class CenteredSlotChecks {
             new Rectangle(2075,516,123,52),new Rectangle(1977,363,56,56),new Rectangle(2241,363,56,56),
             new Rectangle(2241,279,56,56)};
         Cropped(expect,boxes);
+        Remembered(expect,boxes);
         var cards=new[]{new Rectangle(1627,120,692,378),new Rectangle(1902,120,658,375),
             new Rectangle(1793,120,692,553),new Rectangle(1660,0,692,426),new Rectangle(1834,0,692,428),
             new Rectangle(1922,0,638,286)};
@@ -116,9 +164,18 @@ static class CenteredSlotChecks {
                 }
                 expect(inv.Snapshot().Read(hidden,p,card,false).Result==null,"insufficient panel evidence for "+keys[j]);
             }
-            expect(new Inventory().Read(frame,p,card,false).Result==null,"no centered slot without previous scan "+keys[j]);
+            // Owner, 15 Dec 2026: with the inventory proven (heading, or three
+            // neighbours seen before) the item's own old icon is not needed.
+            // A belt keeps its icon rule. The rings' heading is dimmed under
+            // the card, so only the slot named is checked there.
+            var fresh=new Inventory().Read(frame,p,card,false).Result;
+            if(keys[j]=="belts" || j>=4)expect(fresh==null,"no centered "+keys[j]+" without a heading or previous scan");
+            else if(j==3)expect(fresh==null || fresh==keys[j],"a fresh centered "+keys[j]+" names no other slot");
+            else expect(fresh==keys[j],"heading alone confirms a centered "+keys[j]);
             using(var g=Graphics.FromImage(frame))Paint(g,box,29,22);
-            expect(inv.Snapshot().Read(frame,p,card,false).Result==null,"ignore changed "+keys[j]);
+            var changed=inv.Snapshot().Read(frame,p,card,false).Result;
+            if(keys[j]=="belts")expect(changed==null,"ignore changed belts");
+            else expect(changed==keys[j],"a newly worn "+keys[j]+" is recognised on its first Alt");
             using(var g=Graphics.FromImage(frame))Paint(g,box,0,0);
             expect(inv.Snapshot().Read(frame,p,card,false).Result==null,"ignore empty "+keys[j]);
             using(var g=Graphics.FromImage(frame))g.FillRectangle(Brushes.Gold,box.Left,p.Y-4,box.Width,8);
