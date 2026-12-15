@@ -146,7 +146,8 @@ jobs:
   pob:
     name: Pinned PoB engine checks
     needs: build
-    if: needs.build.outputs.pob == 'true'
+    # Runs even when a check in the build job failed: it builds for itself.
+    if: ${{ !cancelled() && needs.build.outputs.pob == 'true' }}
     runs-on: windows-2025
     timeout-minutes: 20
     defaults:
