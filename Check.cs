@@ -105,8 +105,9 @@ partial class Check {
             SavedReadsChecks.Run(Expect);
             PressLogChecks.Run(Expect);
             CardWidthChecks.Run(new Model(),Expect);
+            CompareTagChecks.Run(new Model(),Expect);
             StashWornChecks.Run(new Model(),Expect);
-            Console.WriteLine(checks+" slot hover, saved read, press log, card width and stash worn side checks passed");
+            Console.WriteLine(checks+" slot hover, saved read, press log, card width, stash worn side and Shift tag checks passed");
             return;
         }
         if(args.Length>0 && args[0]=="trace"){

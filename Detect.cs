@@ -128,6 +128,30 @@ static class Detect {
             return Rectangle.Intersect(new Rectangle(0,0,w,height),Rectangle.FromLTRB(center-half,yStart,center+half,end));
         }finally{bmp.UnlockBits(bits);}
     }
+    // The card's top: the coloured title rule Locate found, h/18 below the
+    // box it returns, or anywhere in that room when the box was clamped at
+    // the window top. -1 when no rule is there.
+    public static unsafe int Top(Bitmap frame,Rectangle card){
+        int h=frame.Height,w=frame.Width;
+        if(card.IsEmpty)return -1;
+        int center=card.Left+card.Width/2,at=card.Top+h/18;
+        var bits=frame.LockBits(new Rectangle(Point.Empty,frame.Size),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
+        try{
+            byte* first=(byte*)bits.Scan0;
+            int from=card.Top==0?0:at-1;
+            for(int y=from;y<=at+1;y++){
+                if(y<0 || y>=h)continue;
+                byte* row=first+y*bits.Stride;
+                int bright=0;
+                for(int x=Math.Max(0,center-h/6);x<Math.Min(w,center+h/6);x+=3){
+                    byte* p=row+4*x;
+                    if(p[1]>91 && (p[2]>p[0]+19||p[0]>p[2]+20))bright++;
+                }
+                if(bright>h/12)return y;
+            }
+            return -1;
+        }finally{frame.UnlockBits(bits);}
+    }
     // The game sizes a card to its longest line, but Locate gives every card
     // the same width about its center. Measure the real left and right edges
     // of the card's dark background on the same capture: walk outward column

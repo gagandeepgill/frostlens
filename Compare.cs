@@ -120,7 +120,6 @@ sealed class ShiftChecklist {
 sealed class Comparison {
     readonly Reference left,right;
     readonly int equipped; // -1 left, +1 right, 0 unknown
-    readonly bool altMatch;
     readonly Reference caption;
     public readonly bool SideGuessed;
     public string Slot {get{return left.Slot;}}
@@ -137,12 +136,26 @@ sealed class Comparison {
         tracked=caption!=null && build.Track(caption);
         return tracked;
     }
-    Comparison(Reference a,Reference b,int side,string[] keys,Rectangle cards,ShiftChecklist checklist,bool fromAlt,bool altEnabled,bool sideGuessed,Reference marked,bool incomplete,string altProblem=null){
+    // Shift + Alt keeps the numbers table; plain Shift shows the answer only.
+    readonly bool detailed;
+    // Each card's visible box in the frame (top at its title rule), when
+    // measured. Empty means no tags: the banner names the side in words.
+    internal Rectangle LeftCard,RightCard;
+    Comparison(Reference a,Reference b,int side,string[] keys,Rectangle cards,ShiftChecklist checklist,bool fromAlt,bool altEnabled,bool sideGuessed,Reference marked,bool incomplete,string altProblem=null,bool detailed=true,string stage=null){
         caption=marked;
-        altMatch=fromAlt;SideGuessed=sideGuessed;
+        SideGuessed=sideGuessed;
+        this.detailed=detailed;
         left=a;right=b;equipped=side;Keys=keys;Cards=cards;Checklist=checklist;
-        if(incomplete || checklist.Pick!=null || (side==0 && checklist.Total>0 && !Utility.Supports(a.Slot)))
-            Verdict=new VerdictBanner(checklist.Pick,side,a.Slot,altEnabled,incomplete,a,b,altProblem);
+        if(incomplete || checklist.Pick!=null || (side==0 && checklist.Total>0 && !Utility.Supports(a.Slot))){
+            Verdict=new VerdictBanner(checklist.Pick,side,a.Slot,altEnabled,incomplete,a,b,altProblem,detailed,stage);
+            if(!Verdict.Question && side!=0 && a.Slot!="rings"){
+                string where=side<0?"left":"right";
+                Verdict.Note=marked!=null?"Yours is the "+where+" card (Equipped label).":
+                    fromAlt?"Yours is the "+where+" card (saved with Alt).":
+                    sideGuessed?"Taken as yours: the "+where+" card ("+(side<0?"usual side in your bag":"usual side in the stash or a shop")+").":
+                    "Yours is the "+where+" card.";
+            }
+        }
     }
     public static Comparison Match(Item a,Item b,bool wornLeft,bool wornRight,Build build,Rectangle cards,bool allowAlt=true,bool detailed=false,int usual=0){
         if(a==null || b==null || a.Slot!=b.Slot || wornLeft&&wornRight)return null;
@@ -157,7 +170,7 @@ sealed class Comparison {
             var shared=l.Shared(r,build).ToArray();
             if(shared.Length==0)return null;
             return new Comparison(l,r,side,shared,cards,new ShiftChecklist(a,b,l,r,side,build,detailed),
-                false,false,false,null,false);
+                false,false,false,null,false,null,detailed);
         }
         // A saved Alt reading may identify a side but is never a new observation.
         if(side==0 && allowAlt && !build.Custom && a.Slot!="rings" && build.SeenOnAlt(a.Slot) &&
@@ -203,11 +216,12 @@ sealed class Comparison {
                     "Shift could not match your saved "+Reference.Label(a.Slot)+".";
             }
         }
-        if(incomplete)return new Comparison(l,r,0,new string[0],cards,new ShiftChecklist(),false,allowAlt,false,marked,true,problem);
+        string stage=build.Hybrid?"Hybrid":build.Crit?"Critical":null;
+        if(incomplete)return new Comparison(l,r,0,new string[0],cards,new ShiftChecklist(),false,allowAlt,false,marked,true,problem,detailed,stage);
         var keys=l.Shared(r,build).ToArray();
         var checklist=new ShiftChecklist(a,b,l,r,side,build,detailed);
         if(keys.Length==0 && checklist.Total==0)return null;
-        return new Comparison(l,r,side,keys,cards,checklist,fromAlt,allowAlt && !build.Custom,manual,marked,false,problem);
+        return new Comparison(l,r,side,keys,cards,checklist,fromAlt,allowAlt && !build.Custom,manual,marked,false,problem,detailed,stage);
     }
 
     internal static bool Restriction(Fragment line,Item item){
@@ -330,6 +344,16 @@ sealed class Comparison {
                 if(again!=null && (pair==null || again.Keys.Length>0))pair=again;
             }
         }
+        // Each card's own box for its tag: the title rule on top, its measured
+        // sides and its read bottom. Same capture; no tag without a top.
+        if(pair!=null){
+            // Over a plain dark backdrop the measured sides can run into the
+            // gap; the tags stop either side of the split so they never meet.
+            var sideA=Rectangle.FromLTRB(bodyA.Left,bodyA.Top,Math.Min(bodyA.Right,split-2),bodyA.Bottom);
+            var sideB=Rectangle.FromLTRB(Math.Max(bodyB.Left,split+2),bodyB.Top,bodyB.Right,bodyB.Bottom);
+            pair.LeftCard=Visible(frame,foundA,sideA,Math.Min(foundA.Bottom,CardEnd(frame,foundA,l,first,a)));
+            pair.RightCard=Visible(frame,foundB,sideB,Math.Min(foundB.Bottom,CardEnd(frame,foundB,r,second,b)));
+        }
         // Both items read as the same type but share nothing to compare.
         if(pair==null)miss(2,l==null || r==null?ShiftMiss.Unread:l.Slot!=r.Slot?ShiftMiss.Types:ShiftMiss.NoShared,l,r);
         return pair;
@@ -360,6 +384,11 @@ sealed class Comparison {
             if(dark<5)return y;
         }
         return found.Bottom;
+    }
+    internal static Rectangle Visible(Bitmap frame,Rectangle found,Rectangle body,int bottom){
+        int top=Detect.Top(frame,found);
+        if(top<0 || bottom<=top)return Rectangle.Empty;
+        return Rectangle.FromLTRB(body.Left,top,body.Right,bottom);
     }
     // Exactly one card in the frame, as when Shift was pressed before the game
     // drew the worn card. Reuses the same capture; never takes another.
@@ -407,30 +436,84 @@ sealed class Comparison {
         return diff.ToString("+0.##;−0.##",CultureInfo.InvariantCulture)+(left.Get(key).EndsWith("%")?"%":"");
     }
 
+    // The last placement: the banner and each card's tag, relative to the
+    // returned area. Render draws them all on one layer.
+    Rectangle placed,bannerAt,leftTag,rightTag;
     public Rectangle Place(Bitmap frame,Point mouse){
+        placed=bannerAt=leftTag=rightTag=Rectangle.Empty;
         int w=Math.Max(360,Math.Min(760,frame.Height*46/100));
         int x=Math.Max(0,Math.Min(frame.Width-w,Cards.Left+(Cards.Width-w)/2));
         int gap=Math.Max(5,frame.Height/180);
+        // Tags above both cards, else under both; never over the pointer.
+        Rectangle tagL=Rectangle.Empty,tagR=Rectangle.Empty;
+        if(Verdict!=null && left.Slot!="rings" && !LeftCard.IsEmpty && !RightCard.IsEmpty){
+            int th=TagHeight(frame.Height),tg=Math.Max(3,frame.Height/340);
+            var limits=new Rectangle(Point.Empty,frame.Size);
+            foreach(bool above in new[]{true,false}){
+                Func<Rectangle,Rectangle> at=c=>new Rectangle(c.Left,above?c.Top-th-tg:c.Bottom+tg,c.Width,th);
+                var a=at(LeftCard);var b=at(RightCard);
+                if(limits.Contains(a) && limits.Contains(b) && !a.IntersectsWith(b) &&
+                    !Rectangle.Inflate(a,gap,gap).Contains(mouse) && !Rectangle.Inflate(b,gap,gap).Contains(mouse)){
+                    tagL=a;tagR=b;break;
+                }
+            }
+        }
+        int floor=tagL.IsEmpty || tagL.Bottom<=Cards.Bottom && tagR.Bottom<=Cards.Bottom?Cards.Bottom:Math.Max(tagL.Bottom,tagR.Bottom);
+        Verdict_Tagged(!tagL.IsEmpty);
+        if(Verdict!=null)Verdict.Compact=false;
+        var box=Banner(frame,mouse,w,x,gap,floor);
+        // A banner that would cover a tag keeps the words and drops the tags.
+        if(!box.IsEmpty && !tagL.IsEmpty && (box.IntersectsWith(tagL) || box.IntersectsWith(tagR))){
+            tagL=tagR=Rectangle.Empty;
+            Verdict_Tagged(false);
+            box=Banner(frame,mouse,w,x,gap,Cards.Bottom);
+        }
+        if(box.IsEmpty)return Rectangle.Empty;
+        placed=tagL.IsEmpty?box:Rectangle.Union(box,Rectangle.Union(tagL,tagR));
+        Func<Rectangle,Rectangle> rel=r=>r.IsEmpty?r:new Rectangle(r.X-placed.X,r.Y-placed.Y,r.Width,r.Height);
+        bannerAt=rel(box);leftTag=rel(tagL);rightTag=rel(tagR);
+        return placed;
+    }
+    // The banner alone, in frame coordinates, from the last Place.
+    public Rectangle BannerBox {get{return bannerAt.IsEmpty?Rectangle.Empty:new Rectangle(bannerAt.X+placed.X,bannerAt.Y+placed.Y,bannerAt.Width,bannerAt.Height);}}
+    public bool Tagged {get{return !leftTag.IsEmpty;}}
+    internal Rectangle LeftTagBox {get{return leftTag.IsEmpty?leftTag:new Rectangle(leftTag.X+placed.X,leftTag.Y+placed.Y,leftTag.Width,leftTag.Height);}}
+    internal Rectangle RightTagBox {get{return rightTag.IsEmpty?rightTag:new Rectangle(rightTag.X+placed.X,rightTag.Y+placed.Y,rightTag.Width,rightTag.Height);}}
+    void Verdict_Tagged(bool on){if(Verdict!=null)Verdict.Tagged=on;}
+    internal static int TagHeight(int frameHeight){return Math.Max(26,frameHeight*37/1000);}
+    // Plain Shift with an answer shows the banner alone; the numbers table
+    // stays with Shift + Alt and with charms and flasks, which have no verdict.
+    bool Table {get{return Verdict==null || detailed;}}
+    Rectangle Banner(Bitmap frame,Point mouse,int w,int x,int gap,int floor){
+        var box=Banner(frame,mouse,w,x,gap,floor,false);
+        if(box.IsEmpty && Verdict!=null && Verdict.Note!=null){
+            Verdict.Compact=true;
+            box=Banner(frame,mouse,w,x,gap,floor,false);
+            if(box.IsEmpty)Verdict.Compact=false;
+        }
+        return box;
+    }
+    Rectangle Banner(Bitmap frame,Point mouse,int w,int x,int gap,int floor,bool unused){
         // Keep the verdict attached to the lower card, even if this means
         // reducing the table. Only move away when the pointer or edge blocks it.
         foreach(bool below in new[]{true,false}){
-            if(Checklist.Total>0){
-                var full=Fit(frame,mouse,w,x,gap,true,below);
+            if(Table && Checklist.Total>0){
+                var full=Fit(frame,mouse,w,x,gap,true,below,floor);
                 if(!full.IsEmpty)return full;
             }
-            var simple=Fit(frame,mouse,w,x,gap,false,below);
+            var simple=Fit(frame,mouse,w,x,gap,false,below,floor);
             if(!simple.IsEmpty)return simple;
         }
         return Rectangle.Empty;
     }
-    Rectangle Fit(Bitmap frame,Point mouse,int w,int x,int gap,bool goals,bool below){
+    Rectangle Fit(Bitmap frame,Point mouse,int w,int x,int gap,bool goals,bool below,int floor){
         int minRows=(goals && !Utility.Supports(left.Slot)) || Verdict!=null?0:1;
         var limits=new Rectangle(Point.Empty,frame.Size);
-        for(int count=Math.Min(6,Keys.Length);count>=minRows;count--){
+        for(int count=Table?Math.Min(6,Keys.Length):0;count>=minRows;count--){
             Rectangle fallback=Rectangle.Empty;
             int h=Height(w,count,goals);
             if(below){
-                var centered=new Rectangle(x,Cards.Bottom+gap,w,h);
+                var centered=new Rectangle(x,floor+gap,w,h);
                 if(limits.Contains(centered) && !Rectangle.Inflate(centered,gap,gap).Contains(mouse))return centered;
                 continue;
             }
@@ -479,11 +562,118 @@ sealed class Comparison {
         PanelView.Label(g,text,16,top+2,470,16,PanelView.Ice,true,false,true);
     }
 
+    // The size Place returned: the banner and both tags on one transparent
+    // layer. Any other size is the banner alone, as before tags existed.
     public Bitmap Render(Size size){
+        if(placed.IsEmpty || size!=placed.Size || leftTag.IsEmpty)return RenderBanner(size);
+        var layer=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);
+        using(var g=Graphics.FromImage(layer)){
+            using(var banner=RenderBanner(bannerAt.Size))g.DrawImageUnscaled(banner,bannerAt.Location);
+            DrawTag(g,leftTag,-1);
+            DrawTag(g,rightTag,1);
+        }
+        return layer;
+    }
+
+    // One strip per card. The card to wear: green border, tick and the
+    // answer. The other card: what it would gain and lose against it.
+    // A question: plain "Left card" and "Right card", no green.
+    void DrawTag(Graphics g,Rectangle box,int side){
+        bool win=!Verdict.Question && Verdict.Winner==side;
+        var parts=TagParts(side);
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        using(var bg=new SolidBrush(win?Color.FromArgb(246,13,34,22):Color.FromArgb(238,12,11,12)))
+        using(var edge=new Pen(win?VerdictBanner.Green:Color.FromArgb(93,83,69),win?2:1))
+        using(var fmt=new StringFormat(StringFormat.GenericTypographic){FormatFlags=StringFormatFlags.NoWrap|StringFormatFlags.MeasureTrailingSpaces}){
+            g.FillRectangle(bg,box);
+            g.DrawRectangle(edge,box.X+(win?1:0),box.Y+(win?1:0),box.Width-(win?2:1),box.Height-(win?2:1));
+            float size=Math.Max(12,box.Height*.5f);
+            float tick=win?box.Height*.75f:0;
+            Func<float,float> measure=sz=>{
+                float total=tick;
+                using(var f=new Font("Cambria",sz,win?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
+                    foreach(var part in parts)total+=g.MeasureString(part.Key,f,10000,fmt).Width;
+                return total;
+            };
+            float room=box.Width-box.Height*.5f;
+            while(size>12 && measure(size)>room)size-=1;
+            // Still too wide: drop the last change, never cut a number, and
+            // never the first part (the answer, or "Spare" / "Yours").
+            while(parts.Count>1 && measure(size)>room){
+                parts.RemoveAt(parts.Count-1);
+                if(parts.Count>1 && parts[parts.Count-1].Key==" · ")parts.RemoveAt(parts.Count-1);
+            }
+            float x=box.X+(box.Width-measure(size))/2;
+            float mid=box.Y+box.Height/2f;
+            if(win){
+                VerdictBanner.Symbol(g,VerdictBanner.Green,x+tick*.45f,mid,true,box.Height/40f);
+                x+=tick;
+            }
+            using(var f=new Font("Cambria",size,win?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
+                foreach(var part in parts){
+                    using(var ink=new SolidBrush(part.Value))
+                        g.DrawString(part.Key,f,ink,x,mid-f.GetHeight(g)/2,fmt);
+                    x+=g.MeasureString(part.Key,f,10000,fmt).Width;
+                }
+        }
+    }
+    internal List<KeyValuePair<string,Color>> TagParts(int side){
+        var parts=new List<KeyValuePair<string,Color>>();
+        Action<string,Color> add=(t,c)=>parts.Add(new KeyValuePair<string,Color>(t,c));
+        if(Verdict.Question){
+            add(side<0?"Left card":"Right card",VerdictBanner.Ivory);
+            return parts;
+        }
+        bool swap=Verdict.Kind==GearVerdict.Replace;
+        if(Verdict.Winner==side){
+            add((swap?"SWAP TO THIS":"KEEP WEARING")+(Verdict.Kind!=GearVerdict.CheckFirst?" · BETTER":""),VerdictBanner.Green);
+            if(!swap && SideGuessed)add(" · taken as yours",VerdictBanner.Green);
+            return parts;
+        }
+        var other=side<0?left:right;
+        var winner=side<0?right:left;
+        add(swap?(SideGuessed?"Taken as yours":"Yours"):"Spare",VerdictBanner.Muted);
+        string gain,loss;
+        TagChange(other,winner,out gain,out loss);
+        if(gain==null && loss==null && other.MultiplePhysical)add(" · physical damage total unclear",VerdictBanner.Muted);
+        if(gain!=null){add(" · ",VerdictBanner.Muted);add(gain,VerdictBanner.Green);}
+        if(loss!=null){add(" · ",VerdictBanner.Muted);add(loss,VerdictBanner.Minus);}
+        return parts;
+    }
+    // The first gain and the first loss of one card against the other, in
+    // this order. Both values must be read, except for the resistances and
+    // attributes that GearPick also counts as lost when missing.
+    static readonly string[] TagKeys={"Physical damage/sec","Elemental damage/sec","Projectile levels","Bow damage","Move speed",
+        "Attack speed","Life","Energy shield","Evasion","Armour","Fire resist","Cold resist","Lightning resist","All elemental resists",
+        "Chaos resist","Spirit","Accuracy","Dexterity","Strength","Intelligence","All attributes"};
+    static readonly string[] Countable={"Fire resist","Cold resist","Lightning resist","All elemental resists","Chaos resist",
+        "Spirit","Dexterity","Strength","Intelligence","All attributes"};
+    internal static void TagChange(Reference item,Reference against,out string gain,out string loss){
+        gain=loss=null;
+        foreach(var key in TagKeys){
+            string x=item.Get(key),y=against.Get(key);
+            if(x==null && y==null || (x==null || y==null) && !Countable.Contains(key))continue;
+            decimal a=0,b=0;
+            if(x!=null && !decimal.TryParse(x.TrimEnd('%'),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out a))continue;
+            if(y!=null && !decimal.TryParse(y.TrimEnd('%'),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out b))continue;
+            decimal diff=a-b;
+            if(diff==0)continue;
+            string name=key=="Physical damage/sec"?"physical DPS":key=="Elemental damage/sec"?"elemental DPS":
+                key=="Projectile levels"?"projectile skill levels":key.ToLowerInvariant();
+            string pct=(x ?? y).EndsWith("%")?"%":"";
+            string text=diff.ToString("+0.##;−0.##",CultureInfo.InvariantCulture)+pct+" "+name;
+            if(diff>0 && gain==null)gain=text;
+            if(diff<0 && loss==null)loss=text;
+            if(gain!=null && loss!=null)return;
+        }
+    }
+
+    Bitmap RenderBanner(Size size){
         var layer=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);
         using(var g=Graphics.FromImage(layer))
-        using(var border=new Pen(Brass,1))
-        using(var inset=new Pen(Color.FromArgb(97,Brass)))
+        using(var border=new Pen(Color.FromArgb(107,90,65),1))
+        using(var inset=new Pen(Color.FromArgb(60,Brass)))
         using(var title=new Font("Georgia",16f,GraphicsUnit.Pixel))
         using(var font=new Font("Cambria",19f,GraphicsUnit.Pixel))
         using(var small=new Font("Cambria",16f,GraphicsUnit.Pixel))
@@ -498,34 +688,18 @@ sealed class Comparison {
             int offset=AdviceHeight;
             bool onlyVerdict=Verdict!=null && size.Height==Height(size.Width,0,false);
             int banner=offset+(goals?65:42);
-            using(var bg=new LinearGradientBrush(new RectangleF(0,0,500,banner+1),Color.FromArgb(62,47,32),Color.FromArgb(18,15,15),90f))
-                g.FillRectangle(bg,1,1,498,banner);
-            if(Verdict!=null)Verdict.Draw(g,fmt,onlyVerdict && altMatch,onlyVerdict && SideGuessed);
+            if(Verdict!=null)Verdict.Draw(g);
             if(Checklist.Simulation!=null)
                 DrawSimulation(g,Checklist.Simulation,offset-SimulationHeight);
             g.DrawRectangle(border,1,1,498,h-2);
-            g.DrawRectangle(inset,4,4,492,h-8);
-            if(onlyVerdict){
-                if(Checklist.Fit!=null){
-                    using(var patch=new SolidBrush(Color.FromArgb(32,25,21))){
-                        g.FillRectangle(patch,32,7,116,21);
-                        g.FillRectangle(patch,352,7,116,21);
-                    }
-                    PanelView.Label(g,Checklist.LeftFit,39,9,104,15,PanelView.Ice,true,false,true);
-                    PanelView.Label(g,Checklist.RightFit,359,9,104,15,PanelView.Ice,true,false,true);
-                }
-                return layer;
-            }
+            if(onlyVerdict)return layer;
             g.DrawLine(border,6,banner,494,banner);
-            foreach(int x in new[]{14,250,486}){
-                Marks.Diamond(g,x,banner,5,Brass);
-                Marks.Diamond(g,x,banner,3,Color.FromArgb(46,32,23));
-            }
             Action<string,Font,Color,float,float,float> label=(text,f,c,x,y,w)=>{
                 if(g.MeasureString(text,f,1000,fmt).Width>w)f=small;
                 using(var ink=new SolidBrush(c))g.DrawString(text,f,ink,new RectangleF(x-w/2,y-14,w,28),fmt);
             };
-            string worn=SideGuessed?"Worn · Usual side":altMatch?"Worn · Alt match":tracked?"Equipped · tracked":"Equipped";
+            // The note above says how the worn side was known.
+            const string worn="Yours";
             label(equipped<0?worn:equipped>0?"Spare":"Left item",title,Ivory,89,23+offset,152);
             label(!goals && Checklist.Fit!=null?Checklist.Fit:goals?Checklist.Profile:Reference.Label(left.Slot).ToUpperInvariant(),title,Ivory,250,23+offset,195);
             label(equipped>0?worn:equipped<0?"Spare":"Right item",title,Ivory,411,23+offset,152);
@@ -576,12 +750,175 @@ sealed class Comparison {
 
 // The word and symbol carry the same meaning as the color. Never infer a
 // winner from target counts, column position or localized recommendation text.
+// Two answers and two questions (owner, 15 Dec 2026): "Swap to this" needs
+// GearPick's proof, unchanged. Anything not proven better is "Keep yours",
+// because keeping what you wear costs nothing. FrostLens asks only when it
+// has not seen the worn item or could not read it. Green answers, amber
+// questions; red is kept for minus numbers on the card tags.
 sealed class VerdictBanner {
+    public const string Swap="Swap to this",Keep="Keep yours",Which="Which one do you wear?",Again="Read your worn item again";
     public readonly GearVerdict Kind;
-    public readonly string Title,Detail,Condition,Requirement;
-    readonly bool bow;
+    public string Title {get;private set;}
+    // The one plain reason (an answer) or the one step (a question).
+    public string Detail {get;private set;}
+    public string Condition {get;private set;}
+    public string Requirement {get;private set;}
+    public string Eligibility {get;private set;}
+    public string Next {get;private set;}
+    // A small line: how the worn side was known, or why FrostLens asks.
+    public string Note {get;internal set;}
+    public readonly bool Question;
+    // The card to wear: -1 left, +1 right, 0 none.
+    public readonly int Winner;
+    readonly bool detailed,rings;
+    // Rings keep the wording from before 15 Dec until the owner's ring
+    // recording proves the three-card layout. Only these use the facts.
+    public string Benefit {get;private set;}
+    public string LeftFact {get;private set;}
+    public string RightFact {get;private set;}
     readonly int wornSide;
-    public readonly string Eligibility,Next,Benefit,LeftFact,RightFact;
+    // Set by Comparison.Place: with tags on the cards the headline needs no
+    // "left" or "right"; without them the words name the card.
+    internal bool Tagged;
+    // Set by Comparison.Place when space is tight: the note goes first.
+    internal bool Compact;
+
+    public const string RecheckIcon="Press I to check your saved gear.";
+    public VerdictBanner(GearPick pick,int equipped,string slot,bool altEnabled,bool incomplete,Reference leftItem,Reference rightItem,
+        string altProblem=null,bool detailed=true,string stage=null){
+        wornSide=equipped;
+        this.detailed=detailed;
+        Eligibility=pick==null?null:pick.Eligibility;
+        Kind=pick==null?GearVerdict.CheckFirst:pick.Verdict;
+        string name=Reference.Label(slot);
+        if(slot=="rings"){
+            rings=true;
+            Question=incomplete || pick==null;
+            Winner=Question?0:Kind==GearVerdict.Replace?-equipped:Kind==GearVerdict.Keep?equipped:0;
+            Ring(pick,equipped,incomplete,leftItem,rightItem);
+            return;
+        }
+        if(incomplete || pick==null){
+            Question=true;
+            string alt="Hold Alt on your worn "+name+" until it says Saved.";
+            bool unreadable=incomplete || altProblem!=null && (altProblem.StartsWith("Alt couldn't") ||
+                altProblem.StartsWith("Alt saved partial") || altProblem.StartsWith("Alt needs"));
+            Title=unreadable?Again:Which;
+            if(altProblem==RecheckIcon){
+                Detail="Press I once, then Shift again.";
+                Note="FrostLens hasn't checked your saved gear since it started.";
+            }else if(altProblem=="Both items have the same name." || altProblem=="Some rolls overlap on these items."){
+                Detail=altProblem=="Both items have the same name."?"Both items have the same name, so FrostLens can't tell which is yours.":
+                    "Some rolls overlap, so FrostLens can't match your saved "+name+".";
+            }else if(altEnabled){
+                Detail=alt+(unreadable?"":" Then Shift answers by itself.");
+                Note=incomplete?"Part of your worn "+name+" was unreadable, so FrostLens won't pick.":
+                    altProblem ?? "FrostLens hasn't seen your worn "+name+" yet, so it won't pick a side.";
+            }else{
+                Detail=incomplete?"Part of your worn "+name+" was unreadable, so FrostLens won't pick.":
+                    "The two cards can switch sides, so FrostLens won't guess which is yours.";
+            }
+            return;
+        }
+        Winner=Kind==GearVerdict.Replace?-equipped:equipped;
+        Title=Kind==GearVerdict.Replace?Swap:Keep;
+        Detail=Kind==GearVerdict.CheckFirst?Unproven(pick,leftItem,rightItem,equipped,stage):Sentence(pick.Reason);
+        if(pick.Drawback!=null)Condition="Drawback: "+pick.Drawback.Replace("  ·  "," · ");
+        Requirement=pick.Requirement;
+    }
+
+    static string Sentence(string text){
+        text=text.Replace("  ·  ",", ").Trim();
+        if(text.Length>0 && char.IsLower(text[0]))text=char.ToUpperInvariant(text[0])+text.Substring(1);
+        return text.EndsWith(".")?text:text+".";
+    }
+    static string Lower(string key){
+        return key=="Physical damage/sec"?"physical DPS":key=="Elemental damage/sec"?"elemental DPS":key.ToLowerInvariant();
+    }
+    // Why the spare is not proven better, as a fact, never a chore.
+    static string Unproven(GearPick pick,Reference leftItem,Reference rightItem,int equipped,string stage){
+        string r=pick.Reason,a=pick.Action;
+        var spare=equipped<0?rightItem:leftItem;
+        if(pick.Before!=null){
+            string setup=stage ?? "next";
+            if(a.StartsWith("Use candidate"))
+                return "The spare is better only "+(a.Contains(" for ")?"for your "+setup+" setup":"until your "+setup+" switch")+", so it isn't a sure upgrade.";
+            int dot=pick.Before.IndexOf("  ·  ",StringComparison.Ordinal);
+            string kept=dot<0?null:pick.Before.Substring(dot+5);
+            // "Life  90" or "90 Life": the number first, the stat in lower case.
+            var pairText=kept==null?null:Regex.Match(kept,@"^(.+?)  (\S+)$");
+            if(pairText!=null && pairText.Success)kept=pairText.Groups[2].Value+" "+pairText.Groups[1].Value;
+            if(kept!=null)kept=Regex.Replace(kept,@"[A-Z][a-z]+( [a-z]+)*$",m=>m.Value.Length>3?m.Value.ToLowerInvariant():m.Value);
+            return kept!=null && pick.Before.StartsWith("Equipped")?"The spare would give up the "+kept+" your current setup uses.":
+                "The spare isn't better for your current setup.";
+        }
+        if(a=="Check candidate requirements first"){
+            string needs=pick.Eligibility==null?null:pick.Eligibility.Replace("  ·  Eligibility unknown","").Replace("  ·  ",", ");
+            return "You may not be able to wear the spare yet"+(string.IsNullOrEmpty(needs)?".":" ("+needs+").");
+        }
+        var trade=Regex.Match(r,@"^Gain (.+?)  ·  Give up (.+)$");
+        if(trade.Success)return "A trade, not an upgrade: more "+Lower(trade.Groups[1].Value)+", but less "+Lower(trade.Groups[2].Value)+".";
+        if(r.StartsWith("−") || r.Contains(" on equipped"))
+            return "Not an upgrade: swapping loses "+Regex.Replace(r.Replace("−","").Replace(" on equipped","").Replace("  ·  ",", ").Replace(" · ",", "),
+                @"\b(Fire|Cold|Lightning|Chaos|All elemental|Spirit|Accuracy|Projectile levels|resist)\b",m=>m.Value.ToLowerInvariant())+".";
+        if(r=="Overlapping or combined rolls"){
+            if(spare.MultiplePhysical)return "The spare shows two physical damage lines, so its total can't be trusted.";
+            if(leftItem.MultiplePhysical || rightItem.MultiplePhysical)return "Yours shows two physical damage lines, so the totals can't be compared.";
+            return "Some bonuses overlap, so the totals can't be compared.";
+        }
+        if(r=="No advantage on readable build stats")return "The spare has nothing better for your build.";
+        if(r.StartsWith("Charm slots"))return "The spare has fewer charm slots ("+r.Substring(11).Trim()+").";
+        var unclear=Regex.Match(r,@"^Recheck (.+) on both quivers$");
+        if(unclear.Success)return "The "+unclear.Groups[1].Value+" roll is unclear, so the spare isn't proven better.";
+        var compare=Regex.Match(r,@"^Compare (.+) on both items$");
+        if(compare.Success)return Sentence(Lower(compare.Groups[1].Value))+" can't be compared on both items, so the spare isn't proven better.";
+        if(r=="Only one bow shows elemental damage")return r+", so the spare isn't proven better.";
+        if(r=="Check range, accuracy and skill levels")return "Range, accuracy or skill levels are unclear, so the spare isn't proven better.";
+        if(r=="Cannot compare Accuracy on both bows")return "Accuracy can't be compared on both bows, so the spare isn't proven better.";
+        if(r=="Too much accuracy lost")return "The spare loses too much accuracy.";
+        if(r=="Too little gain")return "The spare's gain is too small to be worth a swap.";
+        if(r=="Several penalties could offset the gain")return "The spare's penalties could cancel its gain.";
+        if(r.StartsWith("Check ") || r.StartsWith("Review "))return "The spare loses stats or adds penalties, so it isn't a sure upgrade.";
+        return "The spare has a drawback: "+r.TrimEnd('.')+".";
+    }
+
+    // Rings: the wording from before 15 Dec, unchanged.
+    void Ring(GearPick pick,int equipped,bool incomplete,Reference leftItem,Reference rightItem){
+        if(incomplete || pick==null){
+            Title=incomplete?"CHECK FIRST":"WORN ITEM UNKNOWN";
+            if(!incomplete){
+                LeftFact=Fact(leftItem,rightItem);
+                RightFact=Fact(rightItem,leftItem);
+            }else Condition="Part of the equipped item was unreadable";
+            Detail="Match the ring name to the one you wear.";
+            Next="Check both ring slots before swapping.";
+            return;
+        }
+        if(Kind==GearVerdict.CheckFirst){
+            var worn=equipped<0?leftItem:rightItem;
+            var spare=equipped<0?rightItem:leftItem;
+            Benefit=Gains(worn,spare);
+            if(Benefit==null){
+                LeftFact=Fact(leftItem,rightItem);
+                RightFact=Fact(rightItem,leftItem);
+            }
+            Title="CHECK FIRST";
+            Detail=pick.Reason;
+            if(pick.Before!=null)Condition=pick.Action;
+            else if(Detail.StartsWith("−"))Detail="Lose   "+Detail;
+            else if(pick.Action=="Check candidate requirements first")Title="CHECK REQUIREMENTS";
+            else if(Detail=="Overlapping or combined rolls"){
+                Title="KEEP FOR NOW";
+                Detail="Some bonuses overlap. Check their totals.";
+            }else if(Detail=="No advantage on readable build stats")
+                Detail="Keep yours for now. No clear improvement.";
+            return;
+        }
+        bool replace=Kind==GearVerdict.Replace;
+        Title=replace?"REPLACE":"KEEP";
+        bool useLeft=replace?equipped>0:equipped<0;
+        Detail=(replace?"Equip the ":"Keep the ")+(useLeft?"left":"right")+" item   ·   "+pick.Reason;
+    }
     // Only compare scalar values found on both cards, never interpret an
     // unreadable stat as a zero. These lines do not influence the verdict.
     static string Gains(Reference worn,Reference spare){
@@ -598,7 +935,6 @@ sealed class VerdictBanner {
         }
         return gains.Count==0?null:"Gain   "+string.Join("   ·   ",gains);
     }
-
     static string Fact(Reference item,Reference other){
         foreach(string key in new[]{"Physical damage/sec","Bow damage","Move speed","Cold to attacks","Physical to attacks",
             "Attack speed","Life","Energy shield","Evasion","Projectile levels","Fire resist","Cold resist",
@@ -611,148 +947,98 @@ sealed class VerdictBanner {
         return null;
     }
 
-    const int Row=20;
-    public int Height {get{
-        int extra=(Next==null?0:1)+(Benefit==null && LeftFact==null && RightFact==null?0:1)+
-            (Eligibility==null?0:1)+(Condition==null?0:1)+(Requirement==null?0:1);
-        return 55+extra*Row;
+    // The headline the player reads. Without card tags the words say which card.
+    public string Headline {get{
+        if(rings || Question || Tagged || Winner==0)return Title;
+        string side=Winner<0?"left":"right";
+        return Kind==GearVerdict.Replace?"Swap to the "+side+" card":"Keep yours: the "+side+" card";
     }}
-    public const string RecheckIcon="Press I to check your saved gear.";
-    public VerdictBanner(GearPick pick,int equipped,string slot,bool altEnabled,bool incomplete,Reference leftItem,Reference rightItem,string altProblem=null){
-        wornSide=equipped;
-        Eligibility=pick==null?null:pick.Eligibility;
-        Kind=pick==null?GearVerdict.CheckFirst:pick.Verdict;
-        if(incomplete || pick==null){
-            Title=incomplete?"CHECK FIRST":"WORN ITEM UNKNOWN";
-            string name=Reference.Label(slot);
-            if(!incomplete){
-                LeftFact=Fact(leftItem,rightItem);
-                RightFact=Fact(rightItem,leftItem);
-            }else Condition="Part of the equipped item was unreadable";
-            if(slot=="rings"){
-                Detail="Match the ring name to the one you wear.";
-                Next="Check both ring slots before swapping.";
-            }else if(altProblem!=null){
-                Detail=altProblem;
-                Next=altProblem==RecheckIcon?"Retry Shift or hold Alt on the worn "+name+".":"Keep yours. Check both names and rolls.";
-            }else if(altEnabled){
-                Detail="Hold Alt on worn "+name+", release at ‘Saved’.";
-                Next="Hold Shift on the spare "+name+" in your bag or stash.";
-            }else{
-                Detail="Check the "+name+" names against what you wear.";
-                Next="The two tooltips can switch sides.";
-            }
-            return;
-        }
-        if(Kind==GearVerdict.CheckFirst){
-            var worn=equipped<0?leftItem:rightItem;
-            var spare=equipped<0?rightItem:leftItem;
-            Benefit=Gains(worn,spare);
-            if(Benefit==null){
-                LeftFact=Fact(leftItem,rightItem);
-                RightFact=Fact(rightItem,leftItem);
-            }
-        }
-        bow=slot=="bows" && equipped!=0;
-        if(bow){
-            bool swap=Kind==GearVerdict.Replace,wait=Kind==GearVerdict.CheckFirst;
-            bool left=swap?equipped>0:equipped<0;
-            Title=wait?"CHECK FIRST":swap?"REPLACE":"KEEP";
-            Detail=(swap?"Equip":"Keep")+" the "+(left?"left":"right")+" bow";
-            if(wait)Detail+=" for now";
-            if(!wait || pick.Drawback!=null)Detail+="  ·  "+pick.Reason;
-            Condition=pick.Drawback ?? (wait?pick.Reason:null);
-            Requirement=pick.Requirement;
-        }else if(Kind==GearVerdict.CheckFirst){
-            Title="CHECK FIRST";
-            Detail=pick.Reason;
-            if(pick.Before!=null)Condition=pick.Action;
-            else if(Detail.StartsWith("−"))Detail="Lose   "+Detail;
-            else if(pick.Action=="Check candidate requirements first")Title="CHECK REQUIREMENTS";
-            else if(Detail=="Overlapping or combined rolls" && (leftItem.MultiplePhysical || rightItem.MultiplePhysical)){
-                Title="KEEP FOR NOW";
-                Detail="Two physical damage rolls make the total unclear.";
-            }else if(Detail=="Overlapping or combined rolls"){
-                Title="KEEP FOR NOW";
-                Detail="Some bonuses overlap. Check their totals.";
-            }else if(Detail=="No advantage on readable build stats")
-                Detail="Keep yours for now. No clear improvement.";
-        }else{
-            bool replace=Kind==GearVerdict.Replace;
-            Title=replace?"REPLACE":"KEEP";
-            bool useLeft=replace?equipped>0:equipped<0;
-            Detail=(replace?"Equip the ":"Keep the ")+(useLeft?"left":"right")+" item   ·   "+pick.Reason;
-        }
-    }
 
-    public void Draw(Graphics g,StringFormat fmt,bool compactAlt,bool compactManual=false){
-        bool keep=Kind==GearVerdict.Keep,swap=Kind==GearVerdict.Replace;
-        var bright=keep?Color.FromArgb(245,148,135):swap?Color.FromArgb(143,224,167):Color.FromArgb(255,209,112);
-        var brass=Color.FromArgb(168,129,73);
-        using(var bg=new LinearGradientBrush(new Rectangle(0,0,500,Height),Color.FromArgb(48,37,24),Color.FromArgb(12,11,11),90f))
-        using(var edge=new Pen(brass,1))
-        using(var ink=new SolidBrush(bright))
-        using(var ivory=new SolidBrush(Color.FromArgb(249,239,214)))
-        using(var gold=new SolidBrush(Color.FromArgb(242,204,142)))
-        using(var title=new Font("Cambria",22,FontStyle.Bold,GraphicsUnit.Pixel))
-        using(var small=new Font("Cambria",17,GraphicsUnit.Pixel)){
-            g.FillRectangle(bg,2,2,496,Height-2);
-            g.DrawLine(edge,5,Height,495,Height);
-            float width=g.MeasureString(Title,title,1000,fmt).Width;
-            float start=(500-width-28)/2;
-            const int y=19;
-            g.DrawLine(edge,22,y,start-14,y);
-            g.DrawLine(edge,514-start,y,478,y);
-            foreach(float x in new[]{22f,478f}){
-                Marks.Diamond(g,x,y,4,brass);
-                Marks.Diamond(g,x,y,2,Color.FromArgb(34,26,19));
-            }
-            Symbol(g,bright,start+10,y,keep,swap);
-            g.DrawString(Title,title,ink,new RectangleF(start+24,y-15,width+8,30),fmt);
-            int cy=39;
-            Action<string,Brush> line=(text,brush)=>{
-                if(text==null)return;
-                float measured=g.MeasureString(text,small,1000,fmt).Width;
-                float size=Math.Min(small.Size,small.Size*460/Math.Max(1,measured));
-                using(var fit=new Font("Cambria",size,GraphicsUnit.Pixel))
-                    g.DrawString(text,fit,brush,new RectangleF(12,cy-12,476,24),fmt);
-                cy+=Row;
-            };
-            if(Benefit!=null){
-                using(var green=new SolidBrush(Color.FromArgb(148,222,171)))line(Benefit,green);
-            }else if(LeftFact!=null || RightFact!=null){
+    enum Style { Body, Small, Muted }
+    List<KeyValuePair<string,Style>> Lines(){
+        var lines=new List<KeyValuePair<string,Style>>();
+        Action<string,Style> add=(t,s)=>{if(!string.IsNullOrEmpty(t))lines.Add(new KeyValuePair<string,Style>(t,s));};
+        if(rings){
+            if(Benefit!=null)add(Benefit,Style.Small);
+            else if(LeftFact!=null || RightFact!=null){
                 var leftLabel=wornSide==0?"Left":wornSide<0?"Worn":"Spare";
                 var rightLabel=wornSide==0?"Right":wornSide>0?"Worn":"Spare";
-                line(leftLabel+"   "+(LeftFact??"See tooltip")+"     |     "+rightLabel+"   "+(RightFact??"See tooltip"),gold);
+                add(leftLabel+"  "+(LeftFact??"See tooltip")+"   |   "+rightLabel+"  "+(RightFact??"See tooltip"),Style.Small);
             }
-            if(!bow)line(Condition,gold);
-            using(var red=new SolidBrush(Color.FromArgb(255,168,145)))
-                line(compactManual?"Usual side  ·  "+Detail:compactAlt?"Alt match  ·  "+Detail:Detail,Detail.StartsWith("Lose   ")?red:ivory);
-            line(Next,ivory);
-            if(Requirement!=null){
-                using(var band=new SolidBrush(Color.FromArgb(74,45,10)))g.FillRectangle(band,5,cy-10,490,Row);
-                line(Requirement,gold);
+            add(Condition,Style.Small);
+            add(Detail,Style.Body);
+            add(Next,Style.Body);
+            add(Requirement,Style.Small);
+            if(Eligibility!=null)add(Eligibility.Replace("Eligibility unknown","Check requirements"),Style.Muted);
+            return lines;
+        }
+        add(Detail,Style.Body);
+        add(Requirement,Style.Small);
+        add(Condition,Style.Small);
+        // Requirements stay with the detailed comparison unless they are the reason.
+        if(detailed && Eligibility!=null && !Question && Detail!=null && !Detail.StartsWith("You may not be able"))
+            add("Needs "+Eligibility.Replace("  ·  "," · ").Replace("Eligibility unknown","your totals unknown"),Style.Muted);
+        if(!Compact)add(Note,Style.Muted);
+        return lines;
+    }
+    const float Pad=9,Head=30,BodyRow=22,SmallRow=19,TextLeft=22,TextWidth=464;
+    static Font Face(Style s){return new Font("Cambria",s==Style.Body?18f:15f,GraphicsUnit.Pixel);}
+    // Typographic measuring: Windows adds padding to the default format,
+    // which wrapped a line that fits (CI, 15 Dec 2026).
+    static int Wraps(Graphics g,string text,Font font){
+        float h;
+        using(var fmt=new StringFormat(StringFormat.GenericTypographic))h=g.MeasureString(text,font,(int)TextWidth,fmt).Height;
+        return Math.Max(1,Math.Min(2,(int)Math.Round(h/font.GetHeight(g))));
+    }
+    // Logical height at a width of 500. A reason may wrap once.
+    public int Height {get{
+        using(var probe=new Bitmap(1,1))
+        using(var g=Graphics.FromImage(probe)){
+            float y=Pad+Head;
+            foreach(var line in Lines())
+                using(var font=Face(line.Value))
+                    y+=(line.Value==Style.Body?BodyRow:SmallRow)*Wraps(g,line.Key,font);
+            return (int)Math.Ceiling(y+Pad);
+        }
+    }}
+    public static readonly Color Green=Color.FromArgb(143,224,167),Amber=Color.FromArgb(255,209,112),
+        Minus=Color.FromArgb(244,153,130),Ivory=Color.FromArgb(240,228,204),Muted=Color.FromArgb(185,178,164),Gold=Color.FromArgb(232,200,140);
+    public Color Tone {get{return Question || rings && Kind==GearVerdict.CheckFirst?Amber:Green;}}
+
+    // Left-aligned: a colour bar, the headline, one reason and one note.
+    public void Draw(Graphics g){
+        int height=Height;
+        using(var bar=new SolidBrush(Tone))
+        using(var title=new Font("Cambria",25f,FontStyle.Bold,GraphicsUnit.Pixel))
+        using(var fmt=new StringFormat(StringFormat.GenericTypographic){Trimming=StringTrimming.EllipsisCharacter})
+        using(var one=new StringFormat(fmt){FormatFlags=StringFormatFlags.NoWrap}){
+            g.FillRectangle(bar,2,2,6,height-2);
+            Symbol(g,Tone,TextLeft+9,Pad+Head/2-1,!Question && !(rings && Kind==GearVerdict.CheckFirst));
+            g.DrawString(Headline,title,bar,new RectangleF(TextLeft+24,Pad,TextWidth-24,Head),one);
+            float y=Pad+Head;
+            foreach(var line in Lines())
+            using(var font=Face(line.Value))
+            using(var ink=new SolidBrush(line.Value==Style.Body?Ivory:line.Value==Style.Small?Gold:Muted)){
+                float row=line.Value==Style.Body?BodyRow:SmallRow;
+                int n=Wraps(g,line.Key,font);
+                g.DrawString(line.Key,font,ink,new RectangleF(TextLeft,y,TextWidth,row*n+2),n==1?one:fmt);
+                y+=row*n;
             }
-            if(bow)line(Condition,gold);
-            if(Eligibility!=null)line(Eligibility.Replace("Eligibility unknown","Check requirements"),ivory);
         }
     }
-    static void Symbol(Graphics g,Color color,float x,float y,bool keep,bool swap){
+    // A tick for an answer, a question mark in a ring for a question.
+    internal static void Symbol(Graphics g,Color color,float x,float y,bool answer,float size=1f){
         var state=g.Save();
         g.TranslateTransform(x,y);
-        g.ScaleTransform(.68f,.68f);
-        using(var pen=new Pen(color,2.8f){LineJoin=LineJoin.Round,StartCap=LineCap.Round,EndCap=LineCap.Round}){
-            if(keep){
-                g.DrawPolygon(pen,new[]{new Point(0,-13),new Point(11,-9),new Point(10,3),
-                    new Point(7,8),new Point(0,13),new Point(-7,8),new Point(-10,3),new Point(-11,-9)});
-                g.DrawLine(pen,-5,0,5,0);
-            }else if(swap){
-                foreach(int dy in new[]{-2,9})
-                    g.DrawLines(pen,new[]{new Point(-11,dy),new Point(0,dy-10),new Point(11,dy)});
-            }else{
-                g.DrawPolygon(pen,new[]{new Point(0,-14),new Point(14,11),new Point(-14,11)});
-                g.DrawLine(pen,0,-4,0,2);
-                g.DrawLine(pen,0,6,0,6.5f);
+        g.ScaleTransform(size,size);
+        using(var pen=new Pen(color,2.6f){LineJoin=LineJoin.Round,StartCap=LineCap.Round,EndCap=LineCap.Round}){
+            if(answer)g.DrawLines(pen,new[]{new PointF(-7,0),new PointF(-2,6),new PointF(8,-7)});
+            else{
+                g.DrawEllipse(pen,-9,-9,18,18);
+                using(var ink=new SolidBrush(color))
+                using(var f=new Font("Cambria",14f,FontStyle.Bold,GraphicsUnit.Pixel))
+                using(var c=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center})
+                    g.DrawString("?",f,ink,new RectangleF(-9,-9,18,18),c);
             }
         }
         g.Restore(state);
