@@ -289,10 +289,20 @@ sealed class Comparison {
 sealed class VerdictBanner {
     public readonly GearVerdict Kind;
     public readonly string Title,Detail,Condition;
+    readonly bool bow;
     public int Height {get{return Condition==null?76:98;}}
     public VerdictBanner(GearPick pick,int equipped,string slot,bool altEnabled){
         Kind=pick==null?GearVerdict.CheckFirst:pick.Verdict;
-        if(Kind==GearVerdict.CheckFirst){
+        bow=slot=="bows" && pick!=null && equipped!=0;
+        if(bow){
+            bool swap=Kind==GearVerdict.Replace,wait=Kind==GearVerdict.CheckFirst;
+            bool left=swap?equipped>0:equipped<0;
+            Title=wait?"CHECK FIRST":swap?"REPLACE":"KEEP";
+            Detail=(swap?"Equip":"Keep")+" the "+(left?"left":"right")+" bow";
+            if(wait)Detail+=" for now";
+            if(!wait || pick.Drawback!=null)Detail+="  ·  "+pick.Reason;
+            Condition=pick.Drawback ?? (wait?pick.Reason:null);
+        }else if(Kind==GearVerdict.CheckFirst){
             Title="CHECK FIRST";
             Detail=pick!=null?pick.Reason:slot=="rings"?"Cannot tell which ring is equipped":
                 altEnabled?"Hold Alt on worn gear, then retry Shift":"Cannot tell which item is equipped";
@@ -333,8 +343,8 @@ sealed class VerdictBanner {
                 using(var fit=new Font("Cambria",size,GraphicsUnit.Pixel))
                     g.DrawString(text,fit,white,new RectangleF(12,cy-13,476,26),fmt);
             };
-            if(Condition!=null)line(Condition,57);
-            line(compactAlt?"Alt match  ·  "+Detail:Detail,Height-19);
+            if(Condition!=null)line(Condition,bow?Height-19:57);
+            line(compactAlt?"Alt match  ·  "+Detail:Detail,bow?57:Height-19);
         }
     }
     static void Symbol(Graphics g,Color color,float x,float y,bool keep,bool swap){
