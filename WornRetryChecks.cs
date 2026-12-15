@@ -19,6 +19,17 @@ static class WornRetryChecks {
             Reader.RangePrefix("10(10-14)",label)=="10(10-14)","same-line and detached range tokens");
         foreach(var bad in new[]{"+31(32-35)","+31(20-30)","+31(35-30)","(30-35)","31%","31(30-35) TO COLD RESISTANCE"})
             expect(Reader.RangePrefix(bad,label)==null,"reject unsupported prefix "+bad);
+        // A one-letter label misread on the retry keeps its number only on
+        // the gap's own line, with the label the first read already had.
+        Func<string,Rectangle,string> repair=(text,box)=>WornReader.RepairLabels(new[]{new Fragment{Text=text,Box=box}},
+            new[]{new Stat{Text="to Maximum Life",Detail="value unclear",Box=new Rectangle(90,187,290,20)}})[0].Text;
+        var line=new Rectangle(60,186,330,22);
+        expect(repair("+90(85-94) TO MXXIMUM LIFE",line)=="+90(85-94) to Maximum Life","retry keeps a number when one label letter is misread");
+        expect(repair("+90(85-94) TO MXXIMUM LIFF",line)=="+90(85-94) TO MXXIMUM LIFF","two misread letters stay unrepaired");
+        expect(repair("+90(85-94) TO MAXIMUM MANA",line)=="+90(85-94) TO MAXIMUM MANA","a different stat is never renamed");
+        expect(repair("+90(85-94) TO MAXIMUM L1FE",line)=="+90(85-94) TO MAXIMUM L1FE","a digit in the label stays unrepaired");
+        expect(repair("+90(85-94) TO MXXIMUM LIFE",new Rectangle(60,230,330,22))=="+90(85-94) TO MXXIMUM LIFE","a row on another line is never repaired");
+        expect(repair("TO MXXIMUM LIFE",line)=="TO MXXIMUM LIFE","a label with no number is left alone");
         // Exercise Windows OCR with a missing leading value on the first
         // read. The two text widths exercise single and split columns.
         foreach(bool belt in new[]{true,false}){

@@ -1,0 +1,80 @@
+using System;
+using System.IO;
+using System.Linq;
+
+// The remembered PoB link: path only, read back at start, a newer save of the
+// same file adopted, a too-new tree refused, and nothing written into
+// profiles.tsv that an older FrostLens would reject.
+static class PobLinkChecks {
+    const string Xml="<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<PathOfBuilding2>\n"+
+        "<Build ascendClassName=\"Deadeye\" className=\"Ranger\" level=\"70\" targetVersion=\"0_1\" viewMode=\"IMPORT\"></Build>\n"+
+        "<Tree activeSpec=\"1\"><Spec treeVersion=\"{0}\" classId=\"2\"/></Tree>\n</PathOfBuilding2>\n";
+    public static void Run(Action<bool,string> expect){
+        string dir=Path.Combine(Path.GetTempPath(),"frostlens-link-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try{Checks(dir,expect);}
+        finally{Directory.Delete(dir,true);}
+    }
+    static void Checks(string dir,Action<bool,string> expect){
+        var now=new DateTime(2026,12,15,20,0,0,DateTimeKind.Utc);
+        expect(PobLink.Age(TimeSpan.FromSeconds(20))=="just now" && PobLink.Age(TimeSpan.FromMinutes(12))=="12 min ago" &&
+            PobLink.Age(TimeSpan.FromHours(5.5))=="5 h ago" && PobLink.Age(TimeSpan.FromDays(1.2))=="1 day ago" &&
+            PobLink.Age(TimeSpan.FromDays(9))=="9 days ago","save age reads in minutes, hours or days");
+        expect(PobLink.Newer("1_1","1_0") && PobLink.Newer("2_0","1_9") && !PobLink.Newer("1_0","1_0") &&
+            !PobLink.Newer("0_5","1_0") && !PobLink.Newer(null,"1_0") && !PobLink.Newer("1_1",""),
+            "a tree is refused only when it is later than the engine's newest");
+        string lua=Path.Combine(dir,"GameVersions.lua");
+        File.WriteAllText(lua,"treeVersionList = { \"0_1\", \"0_2\", \"0_5\", \"1_0\" }\nlatestTreeVersion = treeVersionList[#treeVersionList]\n");
+        expect(PobLink.LatestTree(lua)=="1_0","newest tree comes from the engine's GameVersions.lua");
+
+        string builds=Path.Combine(dir,"Builds");
+        Directory.CreateDirectory(builds);
+        string xml=Path.Combine(builds,"LabelDE.xml");
+        File.WriteAllText(xml,string.Format(Xml,"1_0"));
+        File.SetLastWriteTimeUtc(xml,now.AddHours(-3));
+        var b=new Build("Ice Shot Early"){PobPath=xml};
+        string line=Lens.CheckLink(b,"1_0",now);
+        expect(line=="PoB: LabelDE · Deadeye 70 · saved 3 h ago","tray line names the save, class, level and age: "+line);
+        expect(b.PobRevision==PobSwap.Fingerprint(xml),"a readable save gets its revision");
+        string first=b.PobRevision;
+        File.WriteAllText(xml,string.Format(Xml,"1_0").Replace("level=\"70\"","level=\"71\""));
+        File.SetLastWriteTimeUtc(xml,now.AddMinutes(-2));
+        line=Lens.CheckLink(b,"1_0",now);
+        expect(b.PobRevision!=null && b.PobRevision!=first && line=="PoB: LabelDE · Deadeye 71 · saved 2 min ago",
+            "a newer save of the same file is adopted without linking again");
+        File.WriteAllText(xml,string.Format(Xml,"1_1"));
+        line=Lens.CheckLink(b,"1_0",now);
+        expect(b.PobRevision==null && b.PobPath==xml && line.Contains("newer passive tree"),
+            "a tree newer than the engine is refused, the link is kept for the next save");
+        File.WriteAllText(xml,"<!DOCTYPE x [<!ENTITY a \"b\">]><PathOfBuilding2/>");
+        line=Lens.CheckLink(b,"1_0",now);
+        expect(b.PobRevision==null && line.Contains("could not be read"),"an unreadable save is refused");
+        var gone=new Build("Ice Shot Early"){PobPath=Path.Combine(builds,"missing.xml"),PobRevision="old"};
+        expect(Lens.CheckLink(gone,"1_0",now).Contains("not found") && gone.PobRevision==null,"a missing save is refused");
+        expect(PobLink.PobExe(xml)==null,"no Refresh item without PoB's own exe beside its Builds folder");
+        File.WriteAllText(Path.Combine(dir,"Path of Building-PoE2.exe"),"");
+        expect(PobLink.PobExe(xml)==Path.Combine(dir,"Path of Building-PoE2.exe"),"Refresh finds a portable PoB beside its Builds folder");
+        File.SetLastWriteTimeUtc(xml,now.AddDays(-1));
+        string newer=Path.Combine(builds,"Other.xml");
+        File.WriteAllText(newer,string.Format(Xml,"1_0"));
+        File.SetLastWriteTimeUtc(newer,now);
+        expect(PobLink.NewestSave(new[]{null,builds,Path.Combine(dir,"nope")})==newer,"the link dialog starts at the newest save");
+
+        // Round trip through the settings: path only, in its own file.
+        string tsv=Path.Combine(dir,"profiles.tsv");
+        var store=new Profiles(tsv);
+        store.Selected.PobPath=xml;
+        store.Save();store.SaveLinks();
+        string links=PobLink.FileFor(tsv);
+        expect(File.Exists(links) && File.ReadAllLines(links).SequenceEqual(new[]{store.Selected.Name+"\t"+xml}),
+            "the link file holds the preset name and path only");
+        expect(File.ReadAllLines(tsv).All(l=>l.IndexOf(".xml",StringComparison.OrdinalIgnoreCase)<0),"profiles.tsv stays in the format older builds read");
+        var again=new Profiles(tsv);
+        expect(again.Selected.PobPath==xml && again.Selected.PobRevision==null,"the link survives a restart; the revision is checked again");
+        again.Selected.SetImport("character|1");
+        again.SaveLinks();
+        expect(!File.Exists(links) && new Profiles(tsv).Selected.PobPath==null,"an import that drops the link drops it after a restart too");
+        File.WriteAllLines(links,new[]{"bad line","Ice Shot Early\trelative.xml","Ice Shot Early\t"+xml+"\textra"});
+        expect(new Profiles(tsv).All.All(x=>x.PobPath==null),"bad link lines are skipped");
+    }
+}

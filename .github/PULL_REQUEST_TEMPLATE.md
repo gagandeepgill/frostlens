@@ -23,7 +23,7 @@
 ## Verification
 
 <!-- Tested SHA, then each command and what it printed: bash build.sh test, ./bin/Check.exe gear-store, ./bin/Check.exe background,
-     and the PoB checks if touched. Cite the CI jobs (`build`, `pob`; `ocr` and `pob-integration` are known red) with the tested SHA. Say which ran on the owner's PC and which ran nowhere.
+     and the PoB checks if touched. Cite the CI jobs (`build`, and `pob` when PoB files change) with the tested SHA. Say which ran on the owner's PC and which ran nowhere.
      Anything that runs all the time: its interval and the CPU and RAM measured. -->
 
 ```

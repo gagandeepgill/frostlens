@@ -301,7 +301,7 @@ partial class Profiles {
         path=file;
         LoadGear();
         Selected=All[0];
-        if(!File.Exists(path))return;
+        if(!File.Exists(path)){RestoreLinks();return;}
         try{
             var lines=File.ReadAllLines(path);
             foreach(var line in lines.Skip(1)){
@@ -311,6 +311,7 @@ partial class Profiles {
             }
             Selected=All.FirstOrDefault(b=>b.Name==lines.First())??All[0];
         }catch(Exception){LoadError=true;}
+        RestoreLinks();
     }
     public void Save(){
         SaveGear();
@@ -319,5 +320,20 @@ partial class Profiles {
         var tmp=path+"."+Guid.NewGuid().ToString("N");
         File.WriteAllLines(tmp,new[]{Selected.Name}.Concat(All.Where(b=>b.Custom).Select(b=>string.Join("\t",b.Name,b.Want,b.Avoid,b.Gear))));
         if(File.Exists(path))File.Replace(tmp,path,null);else File.Move(tmp,path);
+    }
+    // Paths only; Lens checks each file (revision, tree) before using it.
+    void RestoreLinks(){
+        if(path==null)return;
+        try{
+            var links=PobLink.Read(PobLink.FileFor(path));
+            foreach(var b in All){
+                string linked;
+                if(links.TryGetValue(b.Name,out linked))b.PobPath=linked;
+            }
+        }catch(Exception){/* An unreadable link file only means not linked. */}
+    }
+    public void SaveLinks(){
+        if(path==null)return;
+        PobLink.Write(PobLink.FileFor(path),PobLink.Lines(All));
     }
 }
