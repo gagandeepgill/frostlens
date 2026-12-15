@@ -87,6 +87,12 @@ sealed class Comparison {
     public readonly Rectangle Cards;
 
     public readonly ShiftChecklist Checklist;
+    bool tracked;
+    // Called on the UI thread only after the originating hold is still valid.
+    public bool TrackEquipped(Build build){
+        tracked=equipped!=0 && build.Track(equipped<0?left:right);
+        return tracked;
+    }
     Comparison(Reference a,Reference b,int side,string[] keys,Rectangle cards,ShiftChecklist checklist){
         left=a;right=b;equipped=side;Keys=keys;Cards=cards;Checklist=checklist;
     }
@@ -104,6 +110,15 @@ sealed class Comparison {
 
     static bool Equipped(Fragment line){
         return Regex.IsMatch(line.Text.Trim(),@"^(currently\s+)?equipped\s*:?$",RegexOptions.IgnoreCase);
+    }
+    static bool Caption(Fragment[] lines,Item item){
+        var labels=lines.Where(Equipped).ToArray();
+        if(item==null || labels.Length!=1)return false;
+        var box=labels[0].Box;
+        var basis=item.BaseBox;
+        return box.Height>0 && basis.Height>0 && box.Bottom<=basis.Top &&
+            basis.Top-box.Bottom<=8*basis.Height &&
+            Math.Abs(box.Left+box.Width/2-basis.Left-basis.Width/2)<=4*basis.Height;
     }
     static async Task<Fragment[]> Lines(Bitmap frame,Rectangle rect){
         using(var roi=frame.Clone(rect,PixelFormat.Format32bppArgb))
@@ -127,7 +142,8 @@ sealed class Comparison {
         var second=await Lines(frame,b).ConfigureAwait(false);
         var l=model.Read(first.Where(line=>!Equipped(line)),build);
         var r=model.Read(second.Where(line=>!Equipped(line)),build);
-        return Match(l,r,first.Any(Equipped),second.Any(Equipped),build,Rectangle.Union(a,b));
+        if(first.Any(Equipped) && second.Any(Equipped))return null;
+        return Match(l,r,Caption(first,l),Caption(second,r),build,Rectangle.Union(a,b));
     }
 
     // No inferred direction from mouse position, equipment icons or saved gear.
@@ -216,9 +232,10 @@ sealed class Comparison {
                 label(pick.Reason,font,Ivory,250,42,468);
                 g.DrawLine(inset,24,56,476,56);
             }
-            label(equipped<0?"Equipped":equipped>0?"Candidate":"Left item",title,Ivory,89,23+offset,152);
+            string worn=tracked?"Equipped · tracked":"Equipped";
+            label(equipped<0?worn:equipped>0?"Candidate":"Left item",title,Ivory,89,23+offset,152);
             label(goals?Checklist.Profile:Reference.Label(left.Slot).ToUpperInvariant(),title,Ivory,250,23+offset,195);
-            label(equipped>0?"Equipped":equipped<0?"Candidate":"Right item",title,Ivory,411,23+offset,152);
+            label(equipped>0?worn:equipped<0?"Candidate":"Right item",title,Ivory,411,23+offset,152);
             if(goals){
                 string suffix="/"+Checklist.Total+(Checklist.Total==1?" target":" targets");
                 label(Checklist.Left+suffix,small,Ivory,89,46+offset,145);

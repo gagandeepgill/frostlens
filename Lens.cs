@@ -14,7 +14,7 @@ class Lens : ApplicationContext {
     readonly Marks marks=new Marks();
     Item latest;
     bool inline=true,details;
-    bool altEnabled=true,shiftEnabled=true,armed;
+    bool altEnabled=true,shiftEnabled=true,trackEquipped=true,armed;
     Hold current;
     long captureAt;
     const int AltDelayMs=125,ShiftDelayMs=110;
@@ -38,7 +38,7 @@ class Lens : ApplicationContext {
     Rectangle lastGame;
     static string config=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FrostLens","profiles.tsv");
 
-    readonly Profiles profiles=new Profiles(config);
+    readonly Profiles profiles;
     ToolStripMenuItem builds;
     void Choose(){
         if(choosing)return;
@@ -97,18 +97,22 @@ class Lens : ApplicationContext {
     [DllImport("user32.dll")]static extern bool DestroyIcon(IntPtr icon);
 #if TEST
     public Lens(bool preview,bool test){
+        profiles=new Profiles(null);
         Game.Mock=test;
     }
+    public Build TestBuild {get{return profiles.Selected;}}
     public bool Reading {get{return busy;}}
     public bool Showing {get;private set;}
     public Item TestItem {get{return latest;}}
     public void TestAltEnabled(bool value){altEnabled=value;Reset();}
     public void TestPause(bool value){paused=value;Reset();}
+    public void TestTracking(bool value){SetTracking(value);}
     public void TestShiftEnabled(bool value){shiftEnabled=value;Reset();}
     public void TestExpire(){expires=0;TestTick();}
     public void TestTick(){Tick(null,EventArgs.Empty);}
 #endif
     public Lens(bool preview){
+        profiles=new Profiles(config);
         var menu=new ContextMenuStrip();
         menu.Items.Add("FrostLens   /   Gear highlights").Enabled=false;
         menu.Items.Add(status);
@@ -121,6 +125,9 @@ class Lens : ApplicationContext {
         var shift=new ToolStripMenuItem("Compare visible items on Shift"){Checked=true,CheckOnClick=true};
         shift.Click+=(s,e)=>{shiftEnabled=shift.Checked;Reset();};
         menu.Items.Add(shift);
+        var track=new ToolStripMenuItem("Update equipped gear on Shift"){Checked=trackEquipped,CheckOnClick=true};
+        track.Click+=(s,e)=>SetTracking(track.Checked);
+        menu.Items.Add(track);
         var pause=new ToolStripMenuItem("Pause all item checks"){CheckOnClick=true};
         pause.Click+=(s,e)=>{paused=pause.Checked; Reset();Status(paused?"Paused":"Waiting for Path of Exile 2");};
         menu.Items.Add(pause);
@@ -150,10 +157,15 @@ class Lens : ApplicationContext {
         tray.Icon=MakeIcon();tray.Text="FrostLens  •  Alt to check  /  Shift to compare";
         tray.ContextMenuStrip=menu;tray.Visible=true;
         tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)Choose();};
-        tray.ShowBalloonTip(5000,"FrostLens","Hold Alt to check gear or Shift to compare. Each hold can read one screen area, even outside inventory. Release to clear. Disable either in the tray.",ToolTipIcon.Info);
+        tray.ShowBalloonTip(5000,"FrostLens","Hold Alt to check gear or Shift to compare. Shift remembers marked equipped items for this session. Each hold can read one screen area, even outside inventory. Settings are in the tray.",ToolTipIcon.Info);
         timer.Tick+=Tick;
         timer.Start();
         if(preview)Preview();
+    }
+    void SetTracking(bool enabled){
+        Reset();
+        trackEquipped=enabled;
+        if(!enabled)foreach(var build in profiles.All)build.ClearTracked();
     }
     void ImportGear(){
         if(choosing||closing)return;
@@ -188,7 +200,7 @@ class Lens : ApplicationContext {
         using(var stream=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("license"))){
             f.Controls.Add(new TextBox{Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
                 Font=new Font("Segoe UI",11),BackColor=Color.FromArgb(18,29,42),ForeColor=Color.AliceBlue,
-                Text="Hold Shift over an item to compare two visible English tooltips. Release Shift to clear. Each new hold can read one local screen crop, even if no items are visible. Turn this off in the tray menu. Left and right refer to screen position when the equipped label is missing.\r\n\r\nHover an identified item and hold Alt alone. Each hold reads at most one local screen crop, including outside inventory. Keep the pointer still. Release Alt to clear, then hold again for another item. Movement or an eight-second timeout also clears the highlights. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Import equipped gear from the tray using Path of Building 2, or check one equipped item by holding Alt. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to remember the item for this build until exit. Future checks compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Clear the reference after changing gear.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nNo images are stored. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
+                Text="Hold Shift over an item to compare two visible English tooltips. Release Shift to clear. Each new hold can read one local screen crop, even if no items are visible. Turn this off in the tray menu. Shift remembers the item marked Equipped for this build until exit. Check the slot again after swapping. Rings need a manual reference. Disable Update equipped gear on Shift to restore manual and imported references.\r\n\r\nHover an identified item and hold Alt alone. Each hold reads at most one local screen crop, including outside inventory. Keep the pointer still. Release Alt to clear, then hold again for another item. Movement or an eight-second timeout also clears the highlights. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Import equipped gear from the tray using Path of Building 2, or check one equipped item by holding Alt. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to remember the item for this build until exit. Future checks compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Shift can refresh the reference on your next comparison.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nNo images are stored. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
             f.ShowDialog();
         }
     }
@@ -280,10 +292,12 @@ class Lens : ApplicationContext {
             using(var b=Game.Take(crop)){
                 var pos=new Point(anchor.X-crop.X,anchor.Y-crop.Y);
                 if(requested==Hold.Shift){
-                    var build=profiles.Selected.Snapshot();
+                    var active=profiles.Selected;
+                    var build=active.Snapshot();
                     var comparison=await Task.Run(()=>Comparison.Read(b,pos,model,build));
-                    if(!Valid(revision,requested))return;
+                    if(!Valid(revision,requested) || active!=profiles.Selected)return;
                     if(comparison==null){Status("Need two readable items of the same type");return;}
+                    if(trackEquipped)comparison.TrackEquipped(active);
                     var box=comparison.Place(b,pos);
                     if(box.IsEmpty){Status("No space for comparison");return;}
 #if TEST

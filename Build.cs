@@ -10,6 +10,9 @@ class Build {
     public string Name, Want="", Avoid="", Gear="";
     public bool Crit, Hybrid, Custom, Mid;
     Dictionary<string,Reference> references=new Dictionary<string,Reference>();
+    // A fresh observation takes precedence while tracking is on. Keep the
+    // user's original manual or PoB reference available when they turn it off.
+    Dictionary<string,Reference> tracked=new Dictionary<string,Reference>();
     public int Ring=1;
     string Key(string slot){return slot=="rings" && Ring==2?"rings2":slot;}
     public Build ForRing(int n){
@@ -20,22 +23,42 @@ class Build {
     public Build Snapshot(){
         var draft=(Build)MemberwiseClone();
         draft.references=new Dictionary<string,Reference>(references);
+        draft.tracked=new Dictionary<string,Reference>(tracked);
         return draft;
     }
     public Reference Saved(string slot){
         Reference value;
-        return references.TryGetValue(Key(slot),out value)?value:null;
+        string key=Key(slot);
+        if(tracked.TryGetValue(key,out value))return value;
+        return references.TryGetValue(key,out value)?value:null;
     }
-    public void Remember(Reference r){references[Key(r.Slot)]=r;}
+    public bool IsTracked(string slot){return tracked.ContainsKey(Key(slot));}
+    public void ClearTracked(){tracked.Clear();}
+    public bool Track(Reference item){
+        // The equipped caption doesn't say which ring position it belongs to.
+        if(Custom || item==null || item.Slot=="rings" || !item.CanTrackOver(Saved(item.Slot)))return false;
+        tracked[item.Slot]=item;
+        return true;
+    }
+    public void Remember(Reference r){
+        string key=Key(r.Slot);
+        tracked.Remove(key);
+        references[key]=r;
+    }
     public void ReplaceGear(IEnumerable<Reference> pieces,Reference first,Reference second){
         var next=pieces.ToDictionary(r=>r.Slot);
         if(first!=null)next["rings"]=first;
         if(second!=null)next["rings2"]=second;
+        ClearTracked();
         references=next;
         if(first==null && second!=null)Ring=2;
         else if(second==null)Ring=1;
     }
-    public void Forget(string slot){references.Remove(Key(slot));}
+    public void Forget(string slot){
+        string key=Key(slot);
+        tracked.Remove(key);
+        references.Remove(key);
+    }
     public Build(string name){Name=name;}
     public static List<Build> Defaults(){
         return new List<Build>{

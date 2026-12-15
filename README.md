@@ -22,7 +22,15 @@ A trade-off means you gain one priority and lose another. More targets can still
 
 The columns follow the tooltips on screen. When exactly one card has a readable English “Equipped” or “Currently equipped” label, the other column shows the change from equipped to candidate. For example, 20% to 30% shows +10%, a gain of ten percentage points. Ranges keep both endpoints. Without that label, use **Left only** and **Right only**. FrostLens skips directional advice. When space is tight it drops shared rows first. If the whole checklist cannot fit, it falls back to a smaller numbers-only panel. The panel skips unknown values, mixed slots, ambiguous pairs and layouts with no space.
 
-Shift checks leave your last Alt item and saved references alone.
+### Automatic gear updates
+
+**Update equipped gear on Shift** is on by default. When one of the two cards has a clear equipped caption above its base, **Equipped · tracked** means FrostLens remembered that item for the active Ice Shot preset. The guide labels it **Seen on Shift**. Your next Alt comparison and later Shift recommendations use it. The last inspected Alt item stays separate.
+
+A swap becomes visible on your next Shift comparison for that slot. For example, after equipping a new chest, compare a chest before checking how a helmet fits your Hybrid setup. A recommendation alone never changes what FrostLens thinks you wear. It doesn't watch clicks, detect empty slots, or scan between checks. If a caption is missing or unclear, the previous reference can be stale.
+
+This works for bows, quivers, helmets, body armour, gloves, boots, belts and amulets. Rings still compare directly on Shift. Use the gear guide or a PoB import to assign Ring 1 and Ring 2. The caption alone can't distinguish them. FrostLens remembers one bow and one quiver per build. Recheck both after switching weapon sets.
+
+Right-click the snowflake and uncheck **Update equipped gear on Shift** to discard automatic readings for all presets and restore manual or imported references. Manually saving or clearing a slot replaces its automatic reading. Confirming a PoB import replaces that build's references. Gear stays in memory until exit. Restart FrostLens or import a fresh set when changing characters.
 
 ## Getting started with Ice Shot
 
@@ -41,7 +49,7 @@ Hover an identified item and hold **Alt**. Read the short check by the tooltip f
 3. Verify the character, league, active build and matched positions before choosing **Yes**. This replaces the current build’s references for this session and clears unmatched positions. Choose **No** to keep your existing set. The import uses weapon set 1, even if you’re playing with another set.
 4. Hover a candidate and hold **Alt**. The arrow goes from equipped to candidate. For boots, 20% → 30% means ten percentage points more movement speed. Click the snowflake for the full list of shared stats. Select Ring 1 or Ring 2 when comparing rings.
 
-This is a snapshot. Repeat the import after swapping gear or restarting FrostLens. No login or API key goes into FrostLens. If the file is missing, the base is unknown, or the values can’t be read, you can still set an individual reference.
+This is a snapshot. Repeat the import to refresh all slots together or after restarting FrostLens. No login or API key goes into FrostLens. If the file is missing, the base is unknown, or the values can’t be read, you can still set an individual reference.
 
 ### Set or clear one reference
 
@@ -49,7 +57,7 @@ This is a snapshot. Repeat the import after swapping gear or restarting FrostLen
 2. For rings, choose **Ring 1** or **Ring 2**. Select **Use as my …** and **Apply changes**.
 3. To remove a reference, select the gear type, choose **Clear**, then apply. **Undo** reverts a pending edit. **Cancel** exits without applying it.
 
-Each built-in Ice Shot profile can remember a bow, quiver, helmet, body armour, gloves, boots, belt, amulet and two rings. These references last until you close FrostLens. FrostLens can't see what you equip. You choose the references. Examples cannot replace real items.
+Each built-in Ice Shot profile can remember a bow, quiver, helmet, body armour, gloves, boots, belt, amulet and two rings. These references last until you close FrostLens. Shift refreshes supported slots when the equipped item is visible. Examples cannot replace real items.
 
 Compare only the numbers shown. FrostLens keeps physical and elemental bow damage rates separate and compares added attack damage within the same element. It uses displayed evasion, armour and energy shield totals. Unreadable or missing values don't become zero. It can't measure total character damage, resistance caps or all unique effects. Custom rules still highlight stats. The [comparison mockups](concepts/README.md) are separate experiments.
 
@@ -89,6 +97,10 @@ From Git Bash on x64 Windows with .NET Framework 4.8 and the Windows 10 SDK inst
     ./bin/Check.exe guide-stage
 
 Use the background command for generated equipment, OCR and detached picker checks. The three shift commands render PNGs offscreen. Other stages can open native test windows. No test requires PoE 2.
+
+## Automatic tracking checks, December 14, 2026
+
+Check.MotionChecks originally found no boots after a successful comparison. It now reads 63 life on the left and 105 after the equipped caption moves to the right. Canceled reads and focus loss leave the slot alone. Disabling tracking during recognition discards the pending update. Check.TrackingChecks verifies that a tracked evasion chest changes the next Hybrid helmet pick and replacing it reverses the advice. Check.BackgroundPickerChecks verifies the source label without opening a window. The OCR frames are generated. Actual game caption placement and timing still need the live check in #8.
 
 ## Shift recommendations, December 14, 2026
 

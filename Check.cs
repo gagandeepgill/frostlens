@@ -85,7 +85,7 @@ class Check {
         return b;
     }
     static Bitmap Pair(bool marker=true,int gap=20){return Boots(marker,gap,false);}
-    static Bitmap Boots(bool marker,int gap,bool trade){
+    static Bitmap Boots(bool marker,int gap,bool trade,bool wornRight=false,int captionY=264){
         var scene=new Bitmap(1920,1080);
         using(var g=Graphics.FromImage(scene))
         using(var f=new Font("Georgia",18,GraphicsUnit.Pixel))
@@ -104,7 +104,7 @@ class Check {
                 g.DrawRectangle(edge,x-270,294,540,326);
                 g.DrawLine(edge,x-270,352,x+270,352);
                 g.DrawLine(edge,x-170,460,x+170,460);
-                if(left && marker)g.DrawString("EQUIPPED",f,Brushes.White,x,264,fmt);
+                if(marker && left!=wornRight)g.DrawString("EQUIPPED",f,Brushes.White,x,captionY,fmt);
                 string[] lines={left?"DUSK STRIDE":"FROST MARCH","BOUND BOOTS","BOOTS",
                     left?"EVASION RATING: 279":"EVASION RATING: 345","REQUIRES: LEVEL 58, 33 DEX",
                     left?"20% INCREASED MOVEMENT SPEED":"30% INCREASED MOVEMENT SPEED",
@@ -128,6 +128,7 @@ class Check {
         using(var frame=Pair()){
             var pair=Comparison.Read(frame,pointer,model,build).Result;
             Expect(pair!=null,"two distinct boot cards detected");
+            Expect(build.Saved("boots")==null && pair.TrackEquipped(build) && build.Saved("boots").Get("Life")=="63","only commit a completed comparison");
             Console.WriteLine("Shift fixture "+pair.Cards+" "+string.Join(", ",pair.Keys.Select(k=>k+" "+pair.Delta(k))));
             var box=pair.Place(frame,pointer);
             Expect(pair.Checklist.Pick.Action=="Use candidate if your gear allows" && pair.Checklist.Pick.Reason=="−12% Fire resist  ·  −3 Dex",
@@ -147,11 +148,16 @@ class Check {
             Expect(pair.Delta("Move speed")=="+10%" && pair.Delta("Life")=="+42" && pair.Delta("Fire resist")=="−12%","OCR signed changes");
         }
         if(output!=null)return;
+        using(var misplaced=Boots(true,20,false,false,441)){
+            var bad=Comparison.Read(misplaced,pointer,model,build).Result;
+            Expect(bad!=null && !bad.TrackEquipped(build) && bad.Checklist.Pick==null,"ignore an equipped word in the tooltip body");
+        }
         using(var separated=Pair(true,235))
             Expect(Comparison.Read(separated,pointer,model,build).Result==null,"unrelated distant tooltips");
         using(var frame=Pair(false)){
             var neutral=Comparison.Read(frame,pointer,model,build).Result;
             Expect(neutral!=null&&neutral.Delta("Life")=="","missing label never establishes an equipped item");
+            Expect(!neutral.TrackEquipped(build) && build.Saved("boots").Get("Life")=="63","no label cannot change tracked gear");
             using(var layer=neutral.Render(neutral.Place(frame,pointer).Size))
                 Expect(layer.GetPixel(20,20).A>230,"unlabelled pair remains visible");
         }
@@ -282,6 +288,59 @@ class Check {
             Expect(!box.IsEmpty && box.Height<85,"tight space keeps shared numbers");
             using(var layer=dense.Render(box.Size))Expect(layer.GetPixel(20,20).A>230,"numeric fallback paints");
         }
+    }
+    static void TrackingChecks(Model model){
+        var presets=Build.Defaults();
+        var build=presets[2];
+        Func<string[],Item> read=lines=>model.Read(lines,build);
+        Func<Item,Item,Comparison> pair=(worn,candidate)=>Comparison.Match(worn,candidate,true,false,build,Rectangle.Empty);
+        var chest=read(Examples.Items[4]);
+        var plain=read(new[]{"Heavy Coat","Monastic Garb","Armour: 220","+54 to maximum Life"});
+        var manual=Reference.Read(plain);
+        var life=read(new[]{"Stone Guard","Ancestral Tiara","Evasion Rating: 121","+90 to maximum Life","+22 to Intelligence"});
+        var shield=read(new[]{"Frost Ward","Ancestral Tiara","Energy Shield: 212","+22 to Intelligence"});
+        build.Remember(manual);
+        Expect(pair(life,shield).Checklist.Pick.Action=="Keep equipped before Hybrid","no evasion on the original chest");
+        var swap=pair(chest,plain);
+        Expect(!build.IsTracked("body armours") && swap.TrackEquipped(build) && build.IsTracked("body armours"),"commit marked evasion chest");
+        Expect(pair(life,shield).Checklist.Pick.Action=="Use candidate for Hybrid","tracking one slot changes the next recommendation in another");
+        Expect(read(new[]{"Monastic Garb","Evasion Rating: 325","+71 to maximum Life"}).Changes.Any(t=>t.Contains("279 → 325")),"next Alt inspection uses the tracked reference");
+        var snapshot=build.Snapshot();
+        Expect(pair(plain,chest).TrackEquipped(build) && pair(life,shield).Checklist.Pick.Action=="Keep equipped before Hybrid","replacing tracked chest removes old evasion");
+        Expect(snapshot.Saved("body armours").Get("Evasion")=="279" && presets[0].Saved("body armours")==null,"isolated in-flight snapshot and independent builds");
+        swap.TrackEquipped(build);
+        build.ClearTracked();
+        Expect(build.Saved("body armours")==manual,"disable restores original reference");
+        swap.TrackEquipped(build);build.Remember(manual);
+        Expect(build.Saved("body armours")==manual && !build.IsTracked("body armours"),"explicit save overrides tracked gear");
+        swap.TrackEquipped(build);build.Forget("body armours");
+        Expect(build.Saved("body armours")==null,"clear removes both layers");
+        foreach(var lines in Examples.Items.Take(9)){
+            var item=read(lines);
+            if(item.Slot=="rings")continue;
+            Expect(pair(item,item).TrackEquipped(build) && build.Saved(item.Slot).Same(Reference.Read(item)),"track "+item.Slot);
+        }
+        var ring=read(Examples.Items[7]);
+        var first=Reference.Read(ring);
+        var second=Reference.Read(read(new[]{"Iron Ring","+75 to maximum Life"}));
+        build.ReplaceGear(new[]{manual},first,second);
+        Expect(build.Saved("body armours")==manual && build.Saved("boots")==null,"import replaces all automatic observations");
+        build.Ring=2;
+        Expect(!pair(ring,ring).TrackEquipped(build) && build.Saved("rings")==second && build.ForRing(1).Saved("rings")==first,"no guessed ring assignment");
+        var custom=new Build("Movement"){Custom=true,Want="movement speed"};
+        Expect(!swap.TrackEquipped(custom) && custom.Saved("body armours")==null,"custom profiles stay independent");
+        var old=read(new[]{"Old Pair","Bound Boots","+17 to maximum Life","25% increased Movement Speed"});
+        var other=read(new[]{"New Pair","Bound Boots","+85 to maximum Life"});
+        var prior=Reference.Read(old);
+        build.Remember(prior);
+        foreach(var bad in new[]{
+            new[]{"Old Pair","Bound Boots","+17 to maximum Life"},
+            new[]{"Bound Boots","+17 to maximum Life","+58 to maximum Life","25% increased Movement Speed"},
+            new[]{"Bound Boots","+25% to Cold and Fire Resistances"}}){
+            var comparison=pair(read(bad),other);
+            Expect(comparison!=null && !comparison.TrackEquipped(build) && build.Saved("boots")==prior,"skip partial, duplicate or numberless readings");
+        }
+        Expect(pair(other,old).TrackEquipped(build) && build.Saved("boots").Get("Move speed")==null,"a different pair replaces the whole reference");
     }
     static void PickChecks(Model model,string output=null){
         var presets=Build.Defaults();
@@ -454,6 +513,7 @@ class Check {
             Thread.Sleep(180);lens.TestTick();finish();
             Expect(Game.Shots==7 && !lens.Showing,"one Shift press reads once, single tooltip is insufficient");
             Game.ShiftDown=false;lens.TestTick();
+            var lastAlt=lens.TestItem;
             using(var pair=Pair()){
                 Game.Fixture=pair;Game.Pointer=new Point(1550,636);
                 Action<bool> shift=held=>{Game.ShiftDown=held;lens.TestTick();};
@@ -466,17 +526,34 @@ class Check {
                 shift(false);shift(true);settle();finish();
                 for(int i=0;i<15;i++)shift(true);
                 Expect(lens.Showing && Game.Shots==8,"one hold reads both cards once");
+                var boots=lens.TestBuild.Saved("boots");
+                Expect(boots!=null && boots.Get("Life")=="63" && boots.Get("Move speed")=="20%","Shift remembers only the marked equipped boots");
                 shift(false);
                 Expect(!lens.Showing,"release hides comparison");
+                lens.TestBuild.Forget("boots");
                 shift(true);settle();shift(false);finish();
                 Expect(!lens.Showing && Game.Shots==9,"release during OCR discards result");
                 shift(true);settle();Game.Fixture=null;lens.TestTick();finish();
                 Game.Fixture=pair;settle();settle();
                 Expect(!lens.Showing && Game.Shots==10,"focus loss cancels without rearming");
+                Expect(lens.TestBuild.Saved("boots")==null,"release and focus loss discard pending gear updates");
                 shift(false);shift(true);settle();finish();lens.TestExpire();settle();
                 Expect(!lens.Showing && Game.Shots==11,"timeout cannot repeat while held");
                 lens.TestShiftEnabled(false);shift(false);shift(true);settle();
                 Expect(!lens.Showing && Game.Shots==11,"Shift disabled");
+                lens.TestShiftEnabled(true);
+                using(var swapped=Boots(true,20,false,true)){
+                    Game.Fixture=swapped;
+                    shift(false);shift(true);settle();finish();
+                    var current=lens.TestBuild.Saved("boots");
+                    Expect(lens.Showing && Game.Shots==12 && current!=null && current.Get("Life")=="105" &&
+                        current.Get("Move speed")=="30%" && lens.TestItem==lastAlt,"next Shift refreshes a right-side swap without replacing the last Alt card");
+                    Game.Fixture=pair;
+                    shift(false);shift(true);settle();lens.TestTracking(false);finish();
+                    Expect(Game.Shots==13 && lens.TestBuild.Saved("boots")==null,"turning off tracking drops pending and previous observations");
+                    shift(false);shift(true);settle();finish();
+                    Expect(Game.Shots==14 && lens.Showing && lens.TestBuild.Saved("boots")==null,"comparison remains available without tracking");
+                }
                 shift(false);
             }
             Game.Mock=false;Game.Fixture=null;
@@ -644,7 +721,10 @@ class Check {
         Expect(blurry.State=="Check reading" && Reference.Read(blurry)==null && blurry.Focus.Contains("unclear"),"incomplete OCR");
         var path=System.IO.Path.Combine("bin",Guid.NewGuid().ToString("N")+".tsv");
         var temp=new Profiles(path);
-        temp.Selected.Remember(read);temp.Save();
+        temp.Selected.Remember(read);
+        Expect(temp.Selected.Track(Reference.Read(m.Read(Examples.Items[2],early))),"track session boots before saving settings");
+        temp.Save();
+        Expect(new Profiles(path).Selected.Saved("boots")==null,"automatic observations stay out of profiles");
         Expect(new Profiles(path).Selected.Saved("bows")==null,"session references stay out of profiles");
         System.IO.File.Delete(path);
         foreach(var b in builds)foreach(var data in Examples.Items){
@@ -796,6 +876,15 @@ class Check {
             button(root,"Apply changes").PerformClick();
         });
         Expect(build.Saved("rings")==null && build.ForRing(1).Saved("rings")==one,"clear only active ring");
+        var shown=model.Read(new[]{"Swift Steps","Bound Boots","25% increased Movement Speed","+62 to maximum Life"},build);
+        build.Track(Reference.Read(shown));
+        exercise(shown,root=>{
+            Expect(root.Controls.OfType<Panel>().SelectMany(p=>p.Controls.OfType<Label>()).Any(l=>l.Text.StartsWith("Seen on Shift") && l.Text.Contains(shown.Name)),
+                "gear guide identifies the automatic reference");
+            button(root,"Clear").PerformClick();
+            button(root,"Cancel").PerformClick();
+        });
+        Expect(build.IsTracked("boots"),"cancel leaves tracked boots in place");
     }
     static int checks;
     static void Expect(bool success,string description){
@@ -1104,6 +1193,7 @@ class Check {
         CompareChecks(m,null);
         ChecklistChecks(m,null);
         PickChecks(m);
+        TrackingChecks(m);
         AdvancedChecks(m);
         MotionChecks();
         Console.WriteLine(checks+" checks passed");

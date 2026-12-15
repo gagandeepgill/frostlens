@@ -154,10 +154,10 @@ class Picker:Form {
             reference.Text=!comparable?"Choose an Ice Shot gear slot for comparisons.":
                 clearing?"Apply to clear the saved "+slot+" for this build.":
                 pending!=null?"Apply to remember "+pending.Name+" for this session. "+pending.Summary:
-                saved!=null?"This session   ·   "+saved.Name+Environment.NewLine+saved.Summary:
+                saved!=null?(b.IsTracked(i.Slot)?"Seen on Shift   ·   ":"This session   ·   ")+saved.Name+Environment.NewLine+saved.Summary:
                 value!=null?"Use this "+slot+" as your reference? Check the numbers before saving.":
                 index<0?"No clear values for this "+slot+". Check the item in game.":
-                "Hold Alt over your "+slot+" in game, then reopen the guide to compare it.";
+                isRing?"Use Alt on a ring, then select its position here.":"Hold Shift to compare two items and remember your equipped "+slot+".";
             apply.Text=clearing || pending!=null || switchRing?"Apply changes":"Use this build";
             if(clearing || pending!=null){
                 // Preview the choice without mutating the active profile on Cancel.
