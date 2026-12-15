@@ -100,23 +100,26 @@ jobs:
         run: bash build.sh
 
       - name: Build the checks
+        id: checks
         run: bash build.sh test
 
       - name: Check.exe gear-store
         run: ./bin/Check.exe gear-store 2>&1 | tee gear-store.out
 
       - name: Check.exe gear-lab
+        if: ${{ !cancelled() && steps.checks.outcome == 'success' }}
         run: ./bin/Check.exe gear-lab 2>&1 | tee gear-lab.out
 
       - name: tests/new_candidate.py
+        if: ${{ !cancelled() && steps.checks.outcome == 'success' }}
         run: python -B tests/new_candidate.py 2>&1 | tee new-candidate.out
 
       - name: Check.exe (focused, needs OCR)
-        if: steps.probe.outputs.ocr == 'true'
+        if: ${{ !cancelled() && steps.checks.outcome == 'success' && steps.probe.outputs.ocr == 'true' }}
         run: ./bin/Check.exe 2>&1 | tee focused.out
 
       - name: Check.exe background (needs OCR)
-        if: steps.probe.outputs.ocr == 'true'
+        if: ${{ !cancelled() && steps.checks.outcome == 'success' && steps.probe.outputs.ocr == 'true' }}
         run: ./bin/Check.exe background 2>&1 | tee background.out
 
       - name: Summary
@@ -180,6 +183,7 @@ jobs:
         run: ./bin/Check.exe gear-lab integration 2>&1 | tee integration.out
 
       - name: tests/greatbow.py
+        if: ${{ !cancelled() }}
         run: python -I -B tests/greatbow.py 2>&1 | tee greatbow.out
 
       - name: Summary
