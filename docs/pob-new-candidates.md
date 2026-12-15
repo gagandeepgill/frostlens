@@ -71,6 +71,18 @@ A row such as `Adds 6(5-6) to 10(9-11) Cold Damage to Attacks` is proven in two 
 
 The ordinary checklist roll match (`MatchRoll`) is unchanged. Limits: checked on generated frames only; that the game prints a range after each of the two numbers is an assumption, and another layout refuses. A digit misread inside the same range passes unless a printed property catches it.
 
+## Plain Shift cards (card-plain)
+
+Plain Shift is judged by the linked character too (owner, 15 Dec 2026, "A: my character judges every Shift"). A plain card prints no roll ranges and no item level, so it cannot pass card-v1. `Model.VerifyPlain` proves what it can from the same capture: the card-v1 fields (card-v2 for a bow or quiver: the printed weapon numbers), every modifier row a plain modifier (`+110 to maximum Life`, `Adds 6 to 10 ...`) tagged `p`, and the same coverage gate. Only the spare is checked; the worn item must match one saved XML item exactly, as before.
+
+```
+["card-plain", slot, level, str, dex, int, quality, armour, evasion, energy_shield, (6 weapon fields,) "p", ...]
+```
+
+A spare the reader could not prove sends `["card-plain-none", reason]`. The worker (`plain_raw`): the leading rows are the base's implicits from PoB with each printed number inside PoB's range (`plain_fits`); every other row must match at least one prefix or suffix tier that can roll on the base, with every number inside that tier (`frostRollable` in `pob_range.lua`); 1 to 6 explicits; then the card-v1 checks (PoB parses every row, rows read back unchanged, printed quality, defences and weapon numbers equal PoB's, level and attributes met). A saved copy of the spare is matched with its printed quality. Plain answers name the failure for the banner: `PoB plain · worn item not in saved character`, `PoB plain · spare not proven`, `PoB plain · attributes too low for the spare`; Shift + Alt keeps its own lines. `PobJudge` (`PobLink.cs`) turns `PoB map · …` into the verdict: Swap when damage or toughness is up 2% or more and the other is not down more than 1%, otherwise Keep, and movement speed, Spirit, attributes or unchecked requirements veto a swap.
+
+Limit: with no ranges, a digit misread that still fits a real tier passes unless a printed property (quality, a defence, a weapon number) catches it: jewellery, belts and quivers print none.
+
 ## Known limits
 
 - With 1 to 6 modifiers a dropped row is caught by gate 1 (leftover pixels) and gate 4 only, not by a count of six.
@@ -82,4 +94,5 @@ The ordinary checklist roll match (`MatchRoll`) is unchanged. Limits: checked on
 
 - `python -B tests/new_candidate.py`: worker refusals and the exact item text (`CardTest`), ring-v1 unchanged (`RingTest`), saved worn quality (`WornTest`) and filled runes (`RuneTest`). Runs in the cloud.
 - `bash build.sh test`, `GearLabChecks.NewCandidate`: one generated card per slot accepted, then each OCR-dropped row, extra row, out-of-range roll, penalty row, non-rare title, clipped card and stray pixels rejected, and the request carries the proof or the reason. Runs on the owner's PC.
-- `./bin/Check.exe gear-lab integration`: real PoB 0.26.0, new ring absent from the XML, one row dropped gets none, worn gloves with quality, worn helmet with a Perfect Mind Rune against a fresh helmet card through `frostCard` (wrong energy shield or a missing rune row gets none), XML hash unchanged. Runs on the owner's PC.
+- `GearLabChecks.PlainCards` and `Judging`: every generated card as plain Shift prints it, dropped and extra rows refused; the verdict rule, wording and banner size. Cloud (mono) and CI.
+- `./bin/Check.exe gear-lab integration`: real PoB 0.26.0, a plain helmet card judged, a plain roll no tier holds refused, a worn item not in the save named, new ring absent from the XML, one row dropped gets none, worn gloves with quality, worn helmet with a Perfect Mind Rune against a fresh helmet card through `frostCard` (wrong energy shield or a missing rune row gets none), XML hash unchanged. Runs on the owner's PC.

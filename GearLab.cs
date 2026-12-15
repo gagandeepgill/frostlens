@@ -66,10 +66,16 @@ static class PobSwap {
             rolls=rolls.Where(s=>!System.Text.RegularExpressions.Regex.IsMatch(s,@"^Bow: Item Level [0-9]+$"));
         return head.Concat(rolls).ToArray();
     }
-    public static string Request(string path,Item worn,Item candidate){
+    // plain: a plain Shift pair. The third row always says so ("card-plain" with
+    // its proof, or "card-plain-none"), so the worker names why the character
+    // could not judge instead of the Shift + Alt line.
+    public static string Request(string path,Item worn,Item candidate,bool plain=false){
         using(var memory=new MemoryStream()){
             var rows=new[]{Evidence(worn),Evidence(candidate)};
-            if(candidate.CardProof!=null)
+            if(plain)
+                rows=new[]{rows[0],rows[1],candidate.CardProof!=null && candidate.CardProof[0]=="card-plain"?candidate.CardProof:
+                    new[]{"card-plain-none",candidate.CardRefusal ?? "unsupported item"}};
+            else if(candidate.CardProof!=null)
                 rows=new[]{rows[0],rows[1],candidate.CardProof};
             else if(candidate.CardRefusal!=null)
                 rows=new[]{rows[0],rows[1],new[]{"card-none",candidate.CardRefusal}};

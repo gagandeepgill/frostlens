@@ -779,5 +779,73 @@ class NewGreatbowTest(BowTest):
         self.refused("the range penalty row cannot be dropped")
 
 
+class PlainTest(CardSetup):
+    """card-plain: plain Shift judged by the linked character (no ranges on the card)."""
+    def setUp(self):
+        super().setUp()
+        self.proof = ["card-plain", "boots", "65", "0", "17", "0", "20", "0", "310", "0", "p", "p", "p"]
+        self.tiers = {"+110 to maximum life": 1, "+38% to cold resistance": 1, "+150 to evasion rating": 2}
+        lookup = unittest.mock.patch.object(swap, "rollable", lambda engine, base, line: self.tiers.get(line, 0))
+        lookup.start()
+        self.addCleanup(lookup.stop)
+
+    def test_complete_plain_card(self):
+        self.assertEqual(self.evaluate(), "PoB map · new item · Ice Shot DPS +0.0% · EHP +10.0%")
+        raw = self.engine.evaluate_candidate.call_args.args[1]
+        self.assertEqual(raw.splitlines(), ["Rarity: RARE", "Gale Stride", "Laced Boots", "Quality: 20",
+                                            "LevelReq: 65", "Implicits: 0", *self.candidate[2:]])
+
+    def test_a_row_no_tier_holds_is_the_spare(self):
+        self.tiers["+150 to evasion rating"] = 0
+        self.assertEqual(self.evaluate(), swap.PLAIN_SPARE)
+        self.engine.evaluate_candidate.assert_not_called()
+
+    def test_worn_not_saved_names_the_worn_item(self):
+        self.worn[2] = "+91 to maximum Life"
+        self.assertEqual(self.evaluate(), swap.PLAIN_WORN)
+
+    def test_no_proof_names_the_spare(self):
+        self.proof = ["card-plain-none", "card not fully read"]
+        self.assertEqual(self.evaluate(), swap.PLAIN_SPARE)
+
+    def test_implicit_from_pob_base_with_its_number_inside(self):
+        self.implicits = ["+(7-10) to Dexterity"]
+        self.candidate = ["Gale Stride", "Laced Boots", "+9 to Dexterity", "+110 to maximum Life"]
+        self.proof = self.proof[:10] + ["p", "p"]
+        self.assertIn("new item · Ice Shot DPS", self.evaluate())
+        self.assertIn("Implicits: 1", self.engine.evaluate_candidate.call_args.args[1])
+        for row in ("+11 to Dexterity", "+9 to Strength", "+9 to dexterity extra"):
+            self.candidate[2] = row
+            self.assertEqual(self.evaluate(), swap.PLAIN_SPARE, row)
+
+    def test_fields_and_tags(self):
+        good = list(self.proof)
+        for self.proof in (good[:-1], good + ["p"], good[:10] + ["p", "p", "100-119:t"],
+                           ["card-plain", "boots", "99"] + good[3:], ["card-plain", "flasks"] + good[2:]):
+            self.assertEqual(self.evaluate(), swap.PLAIN_SPARE, self.proof)
+        self.proof = good
+        self.seen["evasion"] = 311
+        self.assertEqual(self.evaluate(), swap.PLAIN_SPARE, "printed evasion must equal PoB's")
+
+    def test_level_and_attributes(self):
+        self.save("", level="60")
+        self.assertEqual(self.evaluate(), swap.PLAIN_SPARE)
+        self.save("")
+        self.metrics["Dex"] = 10
+        self.assertEqual(self.evaluate(), swap.PLAIN_NEEDS)
+
+    def test_saved_spare_with_quality_matches_its_copy(self):
+        saved = "\n".join(["Rarity: RARE", "Gale Stride", "Laced Boots", "Quality: 20", *self.candidate[2:]])
+        self.save("<Item>" + saved + "</Item>")
+        self.tiers.clear()
+        self.assertEqual(self.evaluate(), "PoB map · Ice Shot DPS +0.0% · EHP +10.0%")
+        self.assertEqual(self.engine.evaluate_candidate.call_args.args[1], saved)
+
+    def test_shift_alt_keeps_its_own_line(self):
+        self.proof = ["card-none", "card not fully read"]
+        self.worn[2] = "+91 to maximum Life"
+        self.assertEqual(self.evaluate(), swap.UNVERIFIED)
+
+
 if __name__ == "__main__":
     unittest.main()

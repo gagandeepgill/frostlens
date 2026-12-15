@@ -9,6 +9,8 @@ using System.Drawing;
 static class GearLabChecks {
     public static void Run(Model model,Action<bool,string> expect){
         NewCandidate(model,expect);
+        PlainCards(model,expect);
+        Judging(model,expect);
         PobLinkChecks.Run(expect);
         expect(Lens.BuildLine("326a600","15 Dec 2026",false)=="Build 326a600   /   15 Dec 2026","tray build line names a clean commit and its date");
         expect(Lens.BuildLine("326a600","15 Dec 13:40",true)=="Build 326a600 + local changes   /   built 15 Dec 13:40","tray build line flags edited files and the build time");
@@ -55,7 +57,9 @@ static class GearLabChecks {
             scan.Checklist.SwapRequest.Contains("card-v1"),"single generated frame through Windows OCR");
         var compact=Comparison.Match(old,next,true,false,early,Rectangle.Empty);
         var detail=Comparison.Match(next,old,false,true,early,Rectangle.Empty,true,true);
-        expect(compact.Checklist.Fit!=null && compact.Checklist.SwapRequest==null,"compact fit without PoB");
+        expect(compact.Checklist.Fit!=null && compact.Checklist.Plain && compact.Checklist.Simulation==null &&
+            compact.Checklist.SwapRequest.Contains("card-plain-none"),"plain Shift asks the linked character, no PoB line");
+        expect(compact.Verdict.Basis==PobJudge.Checking,"plain Shift says it is checking with the character");
         expect(detail.Checklist.SwapRequest!=null && detail.Checklist.LeftFit==compact.Checklist.RightFit,"detail follows caption");
         expect(detail.Checklist.SwapRequest.IndexOf(old.Name)<detail.Checklist.SwapRequest.IndexOf(next.Name),"request order");
         using(var layer=detail.Render(new Size(500,410)))expect(layer.Height==410,"single detailed surface");
@@ -65,8 +69,8 @@ static class GearLabChecks {
         expect(unknown.Checklist.Fit==null && unknown.Checklist.SwapRequest==null,"unknown side");
         expect(Lens.SwapDeadline(8000,350,detail.Checklist)==20000,"allow a ten-second saved swap to finish");
         expect(Lens.SwapDeadline(8000,8000,detail.Checklist)==8000,"never revive an expired comparison");
-        expect(Lens.SwapDeadline(8000,350,compact.Checklist)==8000 &&
-            Lens.SwapDeadline(8000,350,unknown.Checklist)==8000,"ordinary and unsupported reads keep their timeout");
+        expect(Lens.SwapDeadline(8000,350,compact.Checklist)==20000,"plain Shift waits for the character too");
+        expect(Lens.SwapDeadline(8000,350,unknown.Checklist)==8000,"unsupported reads keep their timeout");
         early.SetImport("another set");
         expect(early.PobPath==null,"loadout change clears link");
         foreach(var build in Build.Defaults())
@@ -86,7 +90,7 @@ static class GearLabChecks {
     };
     // drawn is what the frame shows; text is what OCR returned. A row that
     // OCR dropped still leaves its pixels on the card.
-    static Item Detailed(Model model,string[] text,bool yellow=true,bool missed=false,bool clipped=false,string[] drawn=null){
+    static Item Detailed(Model model,string[] text,bool yellow=true,bool missed=false,bool clipped=false,string[] drawn=null,bool plain=false){
         var crop=new Rectangle(12,clipped?0:10,480,500);
         drawn=drawn ?? text;
         using(var frame=new Bitmap(510,530)){
@@ -116,7 +120,7 @@ static class GearLabChecks {
                 if(missed)g.FillRectangle(Brushes.White,80,91,70,4);
             }
             Item item=model.Read(rows,Build.Defaults()[0]);
-            model.VerifyCandidate(item,rows,frame,crop);
+            model.VerifyCandidate(item,rows,frame,crop,plain);
             return item;
         }
     }
@@ -180,6 +184,110 @@ static class GearLabChecks {
         new[]{"Gale Stride","Laced Boots","Boots","Quality: +12%","Evasion Rating: 260","Requires: Level 65, 17 Dex",
             "+110 (100-119) to maximum Life","+38 (36-40)% to Cold Resistance","+150 (147-176) to Evasion Rating"},
     };
+    // The same cards as plain Shift prints them: no roll ranges, no item level.
+    static string[] PlainCard(string[] card){
+        return card.Where(s=>!s.StartsWith("Item Level")).Select(s=>System.Text.RegularExpressions.Regex.Replace(s,@"\s*\(\d+-\d+\)","")).ToArray();
+    }
+    static Item Plain(Model model,string[] text,string[] drawn=null,bool clipped=false,bool yellow=true){
+        return Detailed(model,text,yellow,false,clipped,drawn,true);
+    }
+    // card-plain (plain Shift judged by the linked character): every slot's
+    // generated card proven row by row, and every way a row can go missing refused.
+    static void PlainCards(Model model,Action<bool,string> expect){
+        Func<Item,bool> proven=i=>i!=null && i.CardProof!=null && i.CardProof[0]=="card-plain";
+        foreach(var full in new[]{advanced}.Concat(cards)){
+            var card=PlainCard(full);
+            string slot=card[2];
+            var item=Plain(model,card);
+            int mods=card.Count(s=>System.Text.RegularExpressions.Regex.IsMatch(s,@"^(?:[+]?[1-9][0-9]{0,2}%? [a-zA-Z ]+|Adds [1-9][0-9]{0,3} to [1-9][0-9]{0,3} [a-zA-Z ]+)$"));
+            expect(proven(item) && item.CardProof.Skip(item.Slot=="bows" || item.Slot=="quivers"?16:10).All(t=>t=="p") &&
+                item.CardProof.Length==(item.Slot=="bows" || item.Slot=="quivers"?16:10)+mods,"plain card proven: "+slot);
+            if(!proven(item))continue;
+            for(int drop=0;drop<card.Length;drop++){
+                if(drop==2)continue;
+                expect(!proven(Plain(model,card.Where((s,i)=>i!=drop).ToArray(),card)),slot+" plain card dropped row "+drop);
+            }
+            foreach(var extra in new[]{"Sockets: S","Corrupted","-15% to Fire Resistance","+10 (1-2) to Dexterity","1.5% of Damage Leeched as Life"})
+                expect(!proven(Plain(model,card.Concat(new[]{extra}).ToArray())),slot+" plain card unexpected row "+extra);
+            expect(!proven(Plain(model,card,clipped:true)),slot+" plain card clipped");
+            expect(!proven(Plain(model,card,yellow:false)),slot+" plain card non-rare title");
+            // The detailed proof never accepts a plain card, and the plain proof never a detailed one.
+            expect(Detailed(model,card).CardProof==null,slot+" plain rows cannot pass the Shift + Alt proof");
+            expect(!proven(Plain(model,full)) || full.All(s=>!s.Contains("(")),slot+" a range row is not a plain card");
+        }
+        var helmet=PlainCard(cards.First(c=>c[2]=="Helmet"));
+        expect(string.Join("|",Plain(model,helmet).CardProof)=="card-plain|helmets|65|0|40|0|20|0|310|0|p|p|p","plain helmet fields");
+        var bow=Plain(model,PlainCard(cards.First(c=>c[0]=="Storm Branch")));
+        expect(proven(bow) && string.Join("|",bow.CardProof.Take(16))=="card-plain|bows|59|0|104|0|20|0|0|0|92|156|0|14-32|500|120",
+            "plain bow carries its printed weapon numbers");
+    }
+    // The owner's verdict rule and the banner it writes (plan picture 4 and 5).
+    static void Judging(Model model,Action<bool,string> expect){
+        expect(PobJudge.Swap(2.0,-1.0) && PobJudge.Swap(-1.0,2.0) && PobJudge.Swap(6.2,1.4),"up 2% and the other not down more than 1%: swap");
+        expect(!PobJudge.Swap(1.9,1.9) && !PobJudge.Swap(3.0,-1.1) && !PobJudge.Swap(-1.1,5.0) && !PobJudge.Swap(0.4,-0.2),"anything else keeps yours");
+        var a=PobJudge.Parse("PoB map · Ice Shot DPS +6.2% · EHP +1.4%");
+        expect(a!=null && a.Skill=="Ice Shot" && a.Dps==6.2 && a.Ehp==1.4 && !a.NewItem,"worker result line");
+        var b=PobJudge.Parse("PoB map · new item · Ice Shot (in range) DPS -4.0% · EHP +0.5%");
+        expect(b!=null && b.NewItem && b.Dps==-4.0 && b.Skill=="Ice Shot","new item, in range");
+        foreach(var bad in new[]{null,"","PoB unavailable · No verified saved pair",PobJudge.WornNotSaved,"PoB map · Ice Shot DPS +6% · EHP +1.4%",
+            "PoB map · Ice Shot DPS +6.2% · EHP +1.4% extra"})
+            expect(PobJudge.Parse(bad)==null,"not a result: "+(bad??"null"));
+        expect(PobJudge.Detail(a,true,null)=="Ice Shot damage +6.2% · toughness +1.4%.","swap reason");
+        expect(PobJudge.Detail(b,false,null)=="Worse for you: Ice Shot damage −4.0% · toughness +0.5%.","worse reason");
+        expect(PobJudge.Detail(PobJudge.Parse("PoB map · Ice Shot DPS +3.0% · EHP -2.1%"),false,null)==
+            "A trade: Ice Shot damage +3.0% · toughness −2.1%.","trade reason");
+        expect(PobJudge.Detail(PobJudge.Parse("PoB map · Ice Shot DPS +0.4% · EHP -0.2%"),false,null)==
+            "No real difference: Ice Shot damage +0.4% · toughness −0.2%.","no real difference");
+        expect(PobJudge.Detail(PobJudge.Parse("PoB map · Ice Shot DPS +1.5% · EHP +0.5%"),false,null)==
+            "Too small a gain: Ice Shot damage +1.5% · toughness +0.5%.","small gain");
+        expect(PobJudge.Priorities("Ice Shot · Early",false)=="Judged by your Ice Shot · Early priorities · no character linked","no character linked");
+        expect(PobJudge.Fallback(PobJudge.WornNotSaved,"body armours")=="Judged by priorities · your saved character has other body armour","worn not in the save");
+        expect(PobJudge.Fallback("PoB unavailable · Local engine missing","boots")=="Judged by priorities · Path of Building unavailable","engine missing");
+        expect(PobJudge.Character(new PobLink.Info{Level=70,Class="Deadeye",Saved=new DateTime(2026,12,13,12,0,0,DateTimeKind.Utc)},
+            new DateTime(2026,12,15,13,0,0,DateTimeKind.Utc))=="Level 70 Deadeye, saved 2 days ago","character line");
+        // A plain pair, worn boots known, linked character.
+        var early=Build.Defaults()[0];
+        early.PobPath="linked.xml";
+        var worn=model.Read(new[]{"Winter Step","Bound Boots","20% increased Movement Speed","+63 to maximum Life","+38% to Fire Resistance"},early);
+        var spare=model.Read(new[]{"Light Step","Bound Boots","20% increased Movement Speed","+105 to maximum Life","+38% to Fire Resistance"},early);
+        var slow=model.Read(new[]{"Dull Step","Bound Boots","10% increased Movement Speed","+120 to maximum Life","+40% to Fire Resistance"},early);
+        Func<Item,Comparison> pair=next=>Comparison.Match(worn,next,true,false,early,Rectangle.Empty);
+        var p=pair(spare);
+        expect(p!=null && p.Checklist.Plain && p.Verdict!=null && p.Verdict.Basis==PobJudge.Checking && p.Verdict.Reserve,"plain pair waits for the character");
+        int height=p.Verdict.Height;
+        var log=p.Judge("PoB map · Ice Shot DPS +0.3% · EHP +2.6%","Level 70 Deadeye, saved 2 days ago");
+        expect(p.Verdict.Kind==GearVerdict.Replace && p.Verdict.Title==VerdictBanner.Swap && p.Verdict.Winner==1 &&
+            p.Verdict.Detail=="Ice Shot damage +0.3% · toughness +2.6%." &&
+            p.Verdict.Basis=="Judged by Path of Building with your character · Level 70 Deadeye, saved 2 days ago","character says swap");
+        expect(log=="swap","press log line holds no numbers");
+        expect(p.Verdict.Height==height,"the banner keeps the size it was placed with");
+        p.Verdict.Tagged=true;
+        expect(p.TagParts(1)[0].Key.StartsWith("SWAP TO THIS"),"the spare's tag follows the character");
+        var q=pair(spare);
+        q.Judge("PoB map · Ice Shot DPS +3.0% · EHP -2.1%",null);
+        expect(q.Verdict.Kind==GearVerdict.Keep && q.Verdict.Title==VerdictBanner.Keep && q.Verdict.Winner==-1 &&
+            q.Verdict.Basis=="Judged by Path of Building with your character","a trade keeps yours");
+        var v=pair(slow);
+        v.Judge("PoB map · Ice Shot DPS +4.0% · EHP +3.0%",null);
+        expect(v.Verdict.Kind==GearVerdict.Keep && v.Verdict.Detail=="Ice Shot damage +4.0%, but you'd lose 10% movement speed.","movement speed keeps its veto");
+        var w=pair(spare);
+        string title=w.Verdict.Title,detail=w.Verdict.Detail;
+        w.Judge(PobJudge.WornNotSaved,null);
+        expect(w.Verdict.Title==title && w.Verdict.Detail==detail && w.Verdict.Basis.StartsWith("Judged by priorities · your saved character has other "),"no answer keeps the priority verdict and says why");
+        var n=pair(spare);
+        n.Judge(PobJudge.Needs,null);
+        expect(n.Verdict.Kind==GearVerdict.Keep && n.Verdict.Winner==-1 && n.Verdict.Detail=="Your character's attributes are too low for the spare.",
+            "attributes too low keeps yours");
+        var u=pair(spare);
+        u.Judge(PobJudge.Unlinked,null);
+        expect(u.Verdict.Basis=="Judged by priorities · your saved character can't be read (see the tray)","unusable save");
+        early.PobPath=null;
+        var none=pair(spare);
+        expect(none!=null && !none.Checklist.Plain && none.Checklist.SwapRequest==null &&
+            none.Verdict.Basis=="Judged by your Ice Shot · Early priorities · no character linked" && !none.Verdict.Reserve,"no character linked: today's verdict, said plainly");
+        var detailed=Comparison.Match(worn,spare,true,false,Build.Defaults()[0],Rectangle.Empty,true,true);
+        expect(detailed.Verdict==null || detailed.Verdict.Basis==null,"Shift + Alt keeps its own PoB line");
+    }
     static int FirstModifier(string[] card){
         return Array.FindIndex(card,s=>s.Contains("(") && !s.StartsWith("Requires"));
     }
@@ -433,7 +541,20 @@ static class GearLabChecks {
         expect(PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,crown),CancellationToken.None)
             .Contains("unavailable"),"printed energy shield must equal PoB's");
         crown.CardProof[9]="78";
+        // card-plain through real PoB: the same helmet as plain Shift prints it.
+        var plainCrown=Plain(model,new[]{"Frost Circlet","Beaded Circlet","Helmet","Quality: +20%","Energy Shield: 78",
+            "Requires: Level 16, 25 Int","+30 to maximum Energy Shield","+35 to maximum Life","+13% to Fire Resistance","+10 to Intelligence"});
+        expect(plainCrown!=null && plainCrown.CardProof!=null && plainCrown.CardProof[0]=="card-plain","plain helmet card proven by the reader");
+        string plainAnswer=PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,plainCrown,true),CancellationToken.None);
+        Console.WriteLine("plain: "+plainAnswer);
+        expect(plainAnswer.StartsWith("PoB map · new item · ") && PobJudge.Parse(plainAnswer)!=null,"plain helmet judged by the character");
+        var tooHigh=Plain(model,new[]{"Frost Circlet","Beaded Circlet","Helmet","Quality: +20%","Energy Shield: 78",
+            "Requires: Level 16, 25 Int","+30 to maximum Energy Shield","+35 to maximum Life","+63% to Fire Resistance","+10 to Intelligence"});
+        expect(PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,tooHigh,true),CancellationToken.None)==PobJudge.SpareNotProven,
+            "a plain roll no tier can hold is refused");
         wornHelmet.Stats.RemoveAll(x=>x.Text=="+50 to Maximum Mana");
+        expect(PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,plainCrown,true),CancellationToken.None)==PobJudge.WornNotSaved,
+            "plain Shift names a worn item that isn't the saved one");
         expect(PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,crown),CancellationToken.None)
             .Contains("unavailable"),"worn card missing its rune row");
         expect(PobSwap.Fingerprint(build.PobPath)==hash,"saved file unchanged after the rune checks");
