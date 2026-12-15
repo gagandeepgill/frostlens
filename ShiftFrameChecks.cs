@@ -146,7 +146,10 @@ static class ShiftFrameChecks {
                 int lower=Math.Max(l.Worn.Bounds.Bottom,l.Spare.Bounds.Bottom);
                 expect(!box.IsEmpty && !box.Contains(l.Pointer) && !box.IntersectsWith(l.Worn.Bounds) && !box.IntersectsWith(l.Spare.Bounds),
                     "panel clear of both "+l.Name+" cards and the pointer "+box);
-                if(box.Top>=lower)expect(box.Top-lower<=H/24,"panel hugs the lower "+l.Name+" card, not the sand "+box.Top+" vs "+lower);
+                // Body armour and quiver have room below. Before the card end
+                // fix the found worn card reached the screen edge.
+                if(l.Name!="gloves" || box.Top>=lower)
+                    expect(box.Top>=lower && box.Top-lower<=H/24,"panel hugs the lower "+l.Name+" card, not the sand "+box.Top+" vs "+lower);
                 var worn=model.Read(l.Worn.Rows,build);
                 expect(build.Inspect(l.Slot,worn),"save the worn "+l.Name+" on Alt");
                 var sided=Comparison.Read(scene,l.Pointer,model,build).Result;
