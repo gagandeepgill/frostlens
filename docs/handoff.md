@@ -45,8 +45,8 @@ Windows protects `%LOCALAPPDATA%\FrostLens\profiles.gear` with current-user DPAP
 
 A complete reference covers supported comparison values. It does not certify every modifier, eligibility or actual character DPS. On restart, fresh icon or item evidence may be required before using a reference to identify a side. Identical art can hide a swap. Inspect just the changed item. Pausing preserves automatic references. Turning off tracking clears them across presets.
 
-- [PoB item import](../README.md#load-your-equipped-gear-together) uses the private `poe_api_response.json` from a desktop PoB 2 item import. Verify character, weapon set and preset before replacing references.
-- [PoB calculations](../README.md#visible-fit-and-saved-pob-swaps) use a trusted saved XML linked per session and preset. Both rare bows must already be in the XML. [New rings](../README.md#new-rings-in-shift--alt) have narrow eligibility rules. Reject incomplete matches and verify restoration. The [Greatbow simulation](../README.md#greatbow-range-and-quality) handles the range penalty in a private worker. In-range DPS cannot predict misses from shorter reach. Maximum quality is a limit.
+- [PoB item import](guide/gear-references.md#load-your-equipped-gear-together) uses the private `poe_api_response.json` from a desktop PoB 2 item import. Verify character, weapon set and preset before replacing references.
+- [PoB calculations](guide/pob-swaps.md) use a trusted saved XML linked per session and preset. Both rare bows must already be in the XML. [New rings](guide/pob-swaps.md#new-rings-in-shift--alt) have narrow eligibility rules. Reject incomplete matches and verify restoration. The [Greatbow simulation](guide/pob-swaps.md#greatbow-range-and-quality) handles the range penalty in a private worker. In-range DPS cannot predict misses from shorter reach. Maximum quality is a limit.
 - The bundled roll data and visible fit scoring have separate license notices. Retain `Exile-UI-LICENSE.txt` and `Path-of-Upgrading-LICENSE.txt`. Do not upload local copies of external engines.
 
 ## What failed and how to reproduce it
@@ -72,7 +72,7 @@ bash build.sh test
 ./bin/Check.exe background
 ```
 
-The last release passed 156 focused checks and 3,068 background checks. The counts overlap. The native guide was also checked with synthetic data for partial display, Clear, Apply and reopen. There was no GitHub CI on #50. The [validation section](../README.md#build-and-validation) lists generated previews and native checks. For optional PoB integration use 64-bit Python 3.13 and the pinned dependencies from `bash setup-pob.sh`, then run `./bin/Check.exe gear-lab integration`, `python -B tests/new_candidate.py` and `python -I -B tests/greatbow.py`.
+The last release passed 156 focused checks and 3,068 background checks. The counts overlap. The native guide was also checked with synthetic data for partial display, Clear, Apply and reopen. There was no GitHub CI on #50. The [validation section](build.md) lists generated previews and native checks. For optional PoB integration use 64-bit Python 3.13 and the pinned dependencies from `bash setup-pob.sh`, then run `./bin/Check.exe gear-lab integration`, `python -B tests/new_candidate.py` and `python -I -B tests/greatbow.py`.
 
 The app is a singleton. Starting another copy can open the existing picker. To verify an authorized upgrade, check the running executable path, build hash and save state before and after restarting only that instance. Never infer a successful upgrade from the tray icon alone.
 
