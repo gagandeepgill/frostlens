@@ -10,7 +10,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 
-class Lens : ApplicationContext {
+partial class Lens : ApplicationContext {
     readonly Marks marks=new Marks();
     Item latest;
     bool inline=true,details,confirmLeft;
@@ -51,43 +51,6 @@ class Lens : ApplicationContext {
     void WarnSave(){
         if(tray.Visible)tray.ShowBalloonTip(5000,"Gear not saved","Windows could not update saved gear. Check the FrostLens tray menu.",ToolTipIcon.Warning);
     }
-    void ClearPreset(){
-        var b=profiles.Selected;
-        if(b.Custom)return;
-        choosing=true;Reset();
-        try{
-            if(MessageBox.Show("Remove saved gear and unlink PoB for "+b.Name+"? Other builds and your PoB files will stay unchanged.",
-                "Clear saved gear",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-            b.ClearGear();lastAlt.Visible=false;
-            latest=null;ClosePob();SaveGear();MenuBuilds();
-        }finally{choosing=false;}
-    }
-    void Choose(){
-        if(choosing)return;
-        choosing=true;Reset();
-        using(var picker=new Picker(profiles,model,latest)){
-            if(picker.ShowDialog()==DialogResult.OK) SelectBuild(picker.Choice);
-            choosing=false;
-        }
-    }
-    void SelectBuild(Build b){
-        Reset();profiles.Selected.ConfirmedStats=null;profiles.Selected=b;
-        RefreshPob();lastAlt.Visible=false;
-        bool failed=profiles.GearError;
-        try{profiles.Save();}catch(Exception){MessageBox.Show("The profile is active for this session. Windows could not save it.","FrostLens");}
-        if(!failed && profiles.GearError)WarnSave();
-        MenuBuilds();
-    }
-    void MenuBuilds(){
-        builds.Text="Switch build    /    "+profiles.Selected.Name;
-        builds.DropDownItems.Clear();
-        foreach(var b in profiles.All){
-            string label=b.Name+(b.Source==null?"":"   /   "+b.LoadoutLabel);
-            var li=new ToolStripMenuItem(label.Replace("&","&&")){Checked=b==profiles.Selected};
-            li.Click+=(s,e)=>SelectBuild(b);builds.DropDownItems.Add(li);
-        }
-        builds.DropDownItems.Add("Manage custom builds…",null,(s,e)=>Choose());
-    }
     [STAThread] static void Main(string[] args){
         Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
         Application.EnableVisualStyles();
@@ -108,19 +71,6 @@ class Lens : ApplicationContext {
             }catch(Exception ex){MessageBox.Show(ex.Message,"FrostLens could not start");}
         }
     }
-    static Icon MakeIcon(){
-        using(var b=new Bitmap(32,32))
-        using(var g=Graphics.FromImage(b))
-        using(var p=new Pen(Color.FromArgb(127,224,255),2.6f)){
-            g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            g.FillEllipse(Brushes.MidnightBlue,0,0,32,32);
-            g.TranslateTransform(16,16);
-            for(int n=0;n<6;n++){g.DrawLine(p,0,0,13,0);g.DrawLine(p,7,0,10,-4);g.DrawLine(p,7,0,10,4);g.RotateTransform(60);}
-            IntPtr ptr=b.GetHicon();
-            try{using(var ic=Icon.FromHandle(ptr)) return (Icon)ic.Clone();}finally{DestroyIcon(ptr);}
-        }
-    }
-    [DllImport("user32.dll")]static extern bool DestroyIcon(IntPtr icon);
 #if TEST
     public Lens(bool preview,bool test,string testProfile=null){
         profiles=new Profiles(testProfile);
@@ -142,96 +92,7 @@ class Lens : ApplicationContext {
 #endif
     public Lens(bool preview){
         profiles=new Profiles(config);
-        var menu=new ContextMenuStrip();
-        menu.Items.Add("FrostLens   /   Gear highlights").Enabled=false;
-        menu.Items.Add(status);
-        menu.Items.Add(gearStatus);
-        menu.Items.Add(lastAlt);
-        var clear=menu.Items.Add("Clear saved gear for this build…",null,(s,e)=>ClearPreset());
-        var import=new ToolStripMenuItem("Import equipped gear from PoB 2…");
-        import.DropDownItems.Add("Weapon set 1…",null,(s,e)=>ImportGear(1));
-        import.DropDownItems.Add("Weapon set 2…",null,(s,e)=>ImportGear(2));
-        menu.Items.Add(import);
-        menu.Items.Add("Link saved PoB build for Shift + Alt…",null,(s,e)=>LinkPob());
-        menu.Items.Add("Unlink PoB build",null,(s,e)=>{
-            Reset();profiles.Selected.PobPath=profiles.Selected.PobRevision=null;ClosePob();
-        });
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Show sample for 12 seconds",null,(s,e)=>Preview());
-        var stats=new ToolStripMenuItem("Confirm totals for next comparison…");
-        menu.Items.Add(stats);
-        stats.Click+=(s,e)=>{
-            if(choosing || closing)return;
-            choosing=true;Reset();
-            try{Requirements.Confirm(profiles.Selected);}
-            finally{choosing=false;}
-        };
-        var alt=new ToolStripMenuItem("Check one item on Alt"){Checked=true,CheckOnClick=true};
-        alt.Click+=(s,e)=>{altEnabled=alt.Checked;Reset();};
-        menu.Items.Add(alt);
-        var shift=new ToolStripMenuItem("Compare visible items on Shift"){Checked=true,CheckOnClick=true};
-        shift.Click+=(s,e)=>{shiftEnabled=shift.Checked;Reset();};
-        menu.Items.Add(shift);
-        var left=new ToolStripMenuItem("My equipped item is on the left in backpack comparisons"){
-            CheckOnClick=true,Checked=confirmLeft,
-            ToolTipText="Leave off if the tooltips switch sides. This session only. Manual comparisons never save gear."};
-        left.Click+=(s,e)=>{confirmLeft=left.Checked;Reset();};
-        menu.Items.Add(left);
-        shift.ToolTipText="Hold Shift + Alt for detailed comparisons with both checks enabled. Clicking clears the details.";
-        var scan=new ToolStripMenuItem("Check inventory on I"){Checked=true,CheckOnClick=true};
-        scan.Click+=(s,e)=>{inventoryKey=scan.Checked;Reset();};
-        menu.Items.Add(scan);
-        var track=new ToolStripMenuItem("Track equipped gear"){Checked=trackEquipped,CheckOnClick=true};
-        track.Click+=(s,e)=>{
-            if(!track.Checked && profiles.All.Any(b=>b.HasTracked) &&
-                MessageBox.Show("Turning off tracking clears automatic readings for every build. Use Pause all item checks to keep them. Turn tracking off?",
-                    "Track equipped gear",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){
-                track.Checked=true;return;
-            }
-            scan.Enabled=track.Checked;SetTracking(track.Checked);
-        };
-        menu.Items.Add(track);
-        var pause=new ToolStripMenuItem("Pause all item checks"){CheckOnClick=true};
-        pause.Click+=(s,e)=>{paused=pause.Checked; Reset();RefreshPob();Status(paused?"Paused":"Waiting for Path of Exile 2");};
-        menu.Items.Add(pause);
-        var highlight=new ToolStripMenuItem("Highlight priorities inside tooltip"){Checked=true,CheckOnClick=true};
-        highlight.Click+=(s,e)=>{inline=highlight.Checked;Reset();};
-        menu.Items.Add(highlight);
-        var legend=new ToolStripMenuItem("Show color legend"){Checked=true,CheckOnClick=true};
-        legend.Click+=(s,e)=>{marks.ShowLegend=legend.Checked;Reset();};
-        menu.Items.Add(legend);
-        var show=new ToolStripMenuItem("Show item details beside tooltip"){CheckOnClick=true};
-        show.Click+=(s,e)=>{details=show.Checked;Reset();};
-        menu.Items.Add(show);
-        var compact=new ToolStripMenuItem("Compact side panel"){CheckOnClick=true};
-        compact.Click+=(s,e)=>{panel.Compact=compact.Checked;Reset();};
-        menu.Items.Add(compact);
-        builds=new ToolStripMenuItem();MenuBuilds();menu.Items.Add(builds);
-        var stage=new ToolStripMenuItem{CheckOnClick=true};
-        menu.Opening+=(s,e)=>{
-            var b=profiles.Selected;
-            gearStatus.Visible=profiles.GearError || !b.Custom;
-            gearStatus.Text=profiles.GearError?"Gear file unavailable  /  Changes are temporary":
-                b.SaveProgress+(b.Inventory.Pending.Count>0?"   /   "+b.Inventory.Pending.Count+" to recheck":"");
-            clear.Visible=!b.Custom;
-            stats.Enabled=!b.Custom && shiftEnabled;
-            stats.Text=b.ConfirmedStats==null?"Confirm totals for next comparison…":"Update confirmed totals for next comparison…";
-            stage.Visible=!b.Custom && (b.Hybrid || b.Crit);
-            stage.Text=b.Hybrid?"I use Ghost Dance now":"I use critical hits now";
-            stage.Checked=b.StageConfirmed;
-        };
-        stage.Click+=(s,e)=>{Reset();profiles.Selected.StageConfirmed=stage.Checked;};
-        menu.Items.Add(stage);
-        var market=new ToolStripMenuItem("Greatbow prices • Conquerors of Wraeclast");
-        market.DropDownItems.Add("Compare +3 Greatbows on Trade",null,(s,e)=>OpenLink(Market.Greatbows));
-        market.DropDownItems.Add("Compare +3 bows with an extra arrow",null,(s,e)=>OpenLink(Market.ArrowBows));
-        market.DropDownItems.Add("Dec 14 asks only • no confirmed sales").Enabled=false;
-        menu.Items.Add(market);
-        menu.Items.Add("Gear guide and build settings…",null,(s,e)=>Choose());
-        menu.Items.Add("Fubgun’s Ice Shot guide",null,(s,e)=>OpenLink("https://mobalytics.gg/poe-2/builds/ice-shot-deadeye"));
-        menu.Items.Add("Guide and data license",null,(s,e)=>Guide());
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Exit FrostLens",null,(s,e)=>ExitThread());
+        var menu=TrayMenu();
         tray.Icon=MakeIcon();tray.Text="FrostLens  •  Alt to check  /  Shift to compare";
         tray.ContextMenuStrip=menu;tray.Visible=true;
         tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)Choose();};
@@ -263,22 +124,6 @@ class Lens : ApplicationContext {
             try{session.Warm();}
             catch(Exception){/* A later manual comparison can retry. */}
         });
-    }
-    void LinkPob(){
-        if(choosing || closing)return;
-        choosing=true;Reset();
-        try{
-            using(var dialog=new OpenFileDialog{Title="Link this preset to a saved PoB 2 build",
-                Filter="PoB 2 build (*.xml)|*.xml",RestoreDirectory=true}){
-                if(dialog.ShowDialog()!=DialogResult.OK)return;
-                string hash=PobSwap.Fingerprint(dialog.FileName);
-                profiles.Selected.PobPath=dialog.FileName;
-                profiles.Selected.PobRevision=hash;
-                RefreshPob();
-                Status("PoB linked for "+profiles.Selected.Name);
-            }
-        }catch(Exception){Status("Could not link build");}
-        finally{choosing=false;}
     }
     // Only a linked swap needs
     // more time, and a late result must never revive an expired hold.
@@ -327,56 +172,6 @@ class Lens : ApplicationContext {
             catch(Exception){Reset();}
         }
     }
-    void ImportGear(int weaponSet){
-        if(choosing||closing)return;
-        if(profiles.Selected.Custom){
-            MessageBox.Show("Select an Ice Shot build to compare equipped items.","FrostLens");
-            return;
-        }
-        choosing=true;Reset();
-        try{
-            using(var dialog=new OpenFileDialog{
-                Title="Choose poe_api_response.json after importing your character in Path of Building 2",
-                Filter="Character response (*.json)|*.json",FileName="poe_api_response.json",RestoreDirectory=true}){
-                if(dialog.ShowDialog()!=DialogResult.OK)return;
-                Equipment gear;
-                using(var file=File.OpenRead(dialog.FileName))gear=Equipment.Read(file,model,weaponSet);
-                var build=profiles.Selected;
-                if(MessageBox.Show(gear.Preview(build),"FrostLens   /   Check your gear",MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-                gear.Apply(build);lastAlt.Visible=false;
-                SaveGear();
-                ClosePob();
-                latest=null;
-                MenuBuilds();
-                Status(gear.Count+" positions loaded");
-            }
-        }catch(Exception){
-            MessageBox.Show("No gear changed. In Path of Building 2, import your character’s items, then choose the new poe_api_response.json. A character list or build XML won’t work.","FrostLens");
-        }finally{choosing=false;}
-    }
-    void OpenLink(string url){
-        try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
-        catch(Exception){MessageBox.Show("The default browser could not open the link.","FrostLens");}
-    }
-    void Guide(){
-        using(var f=new Form{Text="FrostLens   /   Gear highlights",StartPosition=FormStartPosition.CenterScreen,Width=630,Height=580})
-        using(var stream=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("license"))){
-            f.Controls.Add(new TextBox{Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
-                Font=new Font("Segoe UI",11),BackColor=Color.FromArgb(18,29,42),ForeColor=Color.AliceBlue,
-                Text="FrostLens is independent and has no affiliation with or endorsement from Grinding Gear Games.\r\n\r\nPress I once to open inventory. After a short delay FrostLens checks the ten supported slots on the right. It uses saved stats and flags icon changes. Hidden modifiers require a PoB import or a tooltip. Pressing I in chat or to close inventory can also trigger one local capture. Disable Check inventory on I in the tray to stop it.\r\n\r\nHold Shift over an item to compare two visible English tooltips. Hold Shift + Alt for a detailed comparison with both checks enabled. Adding the second key starts a new comparison if the first check already ran. Release either key or click to clear details. Release both before checking again. Each new hold can read one local screen crop, even if no items are visible. Turn this off in the tray menu. Alt and Shift check visible equipment icons in that same crop. Changed icons flag old stats for review. Hold Alt over the equipped item to refresh it. The left ring is Ring 1 and the right is Ring 2. Shift can remember a marked equipped item outside the ring slots. Turning tracking off restores only unchanged manual and imported references.\r\n\r\nHover an identified item and hold Alt alone. Each hold reads at most one local screen crop, including outside inventory. Keep the pointer still. Release Alt to clear, then hold again for another item. Movement or an eight-second timeout also clears the highlights. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Import equipped gear from the tray using Path of Building 2, or check one equipped item by holding Alt. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to save the item for this build on this PC. Press I after a restart to check for changed icons. Use Alt again after a swap, especially when two items look alike. Future checks compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Shift can refresh the reference on your next comparison.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nNo images are stored. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
-            f.ShowDialog();
-        }
-    }
-    void Status(string message){
-        if(status.Text==message)return;
-        status.Text=message;tray.Text=TrayText(message);
-    }
-    // A long tooltip must never tear down the overlay after a successful read.
-    internal static string TrayText(string message){
-        string text="FrostLens • "+message;
-        return text.Length<=63?text:text.Substring(0,char.IsHighSurrogate(text[61])?61:62)+"…";
-    }
     void HideAll(){
 #if TEST
         Showing=false;TestSummary=null;
@@ -389,76 +184,6 @@ class Lens : ApplicationContext {
         previewUntil=time.ElapsedMilliseconds+12000;
         var demo=model.Read(new[]{"Frost Stride","Bound Boots","Boots","Evasion Rating: 279","30% increased Movement Speed","+105 to maximum Life","+38% to Fire Resistance","+24 to Dexterity","20% increased Spell Damage"},profiles.Selected);
         panel.Present(demo,Screen.FromPoint(Game.Mouse).WorkingArea,Rectangle.Empty,Game.Mouse,true,profiles.Selected);
-    }
-    public static async Task<Item> WornRead(Bitmap screen,Rectangle card,Model model,Build build,Item first){
-        if(first==null || first.State!="Check reading" || !first.ExactBase)return first;
-        using(var roi=screen.Clone(card,PixelFormat.Format32bppArgb)){
-            var gaps=first.Stats.Where(s=>s.Detail=="value unclear").ToArray();
-            var rows=await Reader.Advanced(roi,gaps).ConfigureAwait(false);
-            var next=model.Read(rows,build);
-            return CompleteRetry(first,next)?next:first;
-        }
-    }
-    // Re-read only a failed, previously saved slot, from the same capture.
-    // A few pixels of padding can change how Windows groups words. Accept a
-    // whole independent reading only if it agrees with every stored value.
-    public static async Task<Item> WornSlot(Bitmap screen,Rectangle card,Model model,Build build,Item first,string slot){
-        var item=await WornRead(screen,card,model,build,first).ConfigureAwait(false);
-        var prior=build.AtPosition(slot);
-        if(prior==null || !prior.MissingFrom(item))return item;
-        int pad=Math.Max(2,screen.Height/400);
-        foreach(int shift in new[]{pad,-pad}){
-            var bounds=card;
-            bounds.Offset(shift,0);
-            bounds.Intersect(new Rectangle(Point.Empty,screen.Size));
-            if(bounds.Width<=0)continue;
-            var retry=await Read(screen,bounds,model,build).ConfigureAwait(false);
-            if(retry==null || retry.Slot!=item.Slot)continue;
-            retry=await WornRead(screen,bounds,model,build,retry).ConfigureAwait(false);
-            if(!prior.RecoveredBy(retry) || !RequirementsAgree(item.Needs,retry.Needs,prior.Needs))continue;
-            int dx=bounds.X-card.X;
-            foreach(var row in retry.Stats)row.Box.Offset(dx,0);
-            for(int i=0;i<retry.TextBoxes.Length;i++)retry.TextBoxes[i].Offset(dx,0);
-            retry.BaseBox.Offset(dx,0);
-            retry.TitleBox.Offset(dx,0);
-            return retry;
-        }
-        return item;
-    }
-    internal static bool RequirementsAgree(Requirements first,Requirements retry,Requirements saved){
-        if(first==null)return saved==null || retry!=null && retry.Summary==saved.Summary;
-        if(retry==null)return false;
-        if(retry.Summary==first.Summary)return true;
-        return first.Summary=="unclear" && saved!=null && retry.Summary==saved.Summary;
-    }
-    static bool PercentageRow(Stat stat){
-        return System.Text.RegularExpressions.Regex.IsMatch(stat.Text,@"(?i)^(?:increased |reduced |to critical (?:hit chance|damage bonus)|to (?:fire|cold|lightning|chaos|all elemental) resistance)");
-    }
-    public static bool CompleteRetry(Item first,Item next){
-        if(first==null || next==null || !first.ExactBase || !next.ExactBase ||
-            next.Name!=first.Name || next.Base!=first.Base || next.Slot!=first.Slot ||
-            !first.Properties.SequenceEqual(next.Properties) ||
-            (first.Needs==null?"":first.Needs.Summary)!=(next.Needs==null?"":next.Needs.Summary) ||
-            next.State=="Check reading" || next.Stats.Count!=first.Stats.Count)return false;
-        // Accept only a numeric prefix on the same line. A range that failed
-        // validation in Model still has parentheses and cannot qualify here.
-        for(int i=0;i<first.Stats.Count;i++){
-            var prior=first.Stats[i];
-            var after=next.Stats[i];
-            if(after.Text==prior.Text)continue;
-            if(prior.Detail!="value unclear" || !after.Text.EndsWith(" "+prior.Text,StringComparison.OrdinalIgnoreCase) ||
-                !prior.Box.IsEmpty && !prior.Box.IntersectsWith(after.Box))return false;
-            string prefix=after.Text.Substring(0,after.Text.Length-prior.Text.Length-1);
-            if(!System.Text.RegularExpressions.Regex.IsMatch(prefix,PercentageRow(prior)?
-                @"^\+?[0-9]{1,3}(?:[.,][0-9]{1,2})?%$":@"^\+?[1-9][0-9]{0,3}$"))return false;
-        }
-        return true;
-    }
-    public static async Task<Item> Read(Bitmap screen,Rectangle card,Model model,Build build){
-        using(var roi=screen.Clone(card,PixelFormat.Format32bppArgb)){
-            var lines=await Reader.Scan(roi).ConfigureAwait(false);
-            return model.Read(lines,build);
-        }
     }
     // Sample taps more frequently while the game is active. Keep the usual
     // foreground checks at their prior cadence unless the gesture changes.
@@ -696,11 +421,11 @@ class Lens : ApplicationContext {
                 }
                 Item item=null;
                 if(!rc.IsEmpty){
-                    if(rows==null)item=await Task.Run(()=>Read(b,rc,model,build));
+                    if(rows==null)item=await Task.Run(()=>WornReader.Read(b,rc,model,build));
                     else item=await Task.Run(()=>model.Read(rows,build));
                 }
                 if(hovered!=null && item!=null && (hovered=="rings2"?"rings":hovered)==item.Slot)
-                    item=await WornSlot(b,rc,model,build,item,hovered);
+                    item=await WornReader.WornSlot(b,rc,model,build,item,hovered);
                 if(revision!=version)return;
                 if(hasPanel && item!=null)SetHoldArea(b,pos,crop,false,true,item.Slot);
                 if(!Valid(revision,requested) || active!=profiles.Selected)return;

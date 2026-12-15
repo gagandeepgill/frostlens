@@ -107,7 +107,7 @@ partial class Check {
         var other=model.Read(new[]{"Tide String","Broadhead Quiver","Adds 1 to 3 Physical Damage to Attacks",
             "Adds 2 to 3 Physical Damage to Attacks","Adds 8 to 11 Fire Damage to Attacks",
             "10% increased Critical Hit Chance for Attacks"},build);
-        Expect(!Lens.CompleteRetry(missed,equipped("34","10% ")) && Lens.CompleteRetry(missed,worn),
+        Expect(!WornReader.CompleteRetry(missed,equipped("34","10% ")) && WornReader.CompleteRetry(missed,worn),
             "a complete quiver retry cannot replace an existing roll");
         var footer=new Fragment{Text="CAN ONLY BE EQUIPPED IF YOU ARE WIELDING A",Box=new Rectangle(15,330,240,20)};
         Expect(Comparison.Restriction(footer,worn),"quiver usage text is not an equipped caption");

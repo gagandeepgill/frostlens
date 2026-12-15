@@ -65,7 +65,7 @@ partial class Check {
                 using(var marks=new Marks())
                 using(var sample=Sample()){
                     var regionBox=Detect.Find(sample,new Point(1210,864),1369);
-                    var gear=Lens.Read(sample,regionBox,mm,testStore.Selected).Result;
+                    var gear=WornReader.Read(sample,regionBox,mm,testStore.Selected).Result;
                     var region=new Rectangle(833,263,716,560);
                     f.Paint+=(s,e)=>e.Graphics.DrawImageUnscaled(sample,-region.X,-region.Y);
                     Action sync=()=>{var bounds=regionBox;bounds.Offset(f.PointToScreen(Point.Empty));bounds.Offset(-region.X,-region.Y);using(var card=sample.Clone(regionBox,PixelFormat.Format32bppArgb))marks.Present(gear,card,bounds,new Rectangle(bounds.Left,bounds.Top-180,1800,1369),Point.Empty,testStore.Selected);};
@@ -101,7 +101,7 @@ partial class Check {
         using(var sample=Sample()){
             var cursor=new Point(1210,864);
             var box=Detect.Find(sample,cursor,sample.Height);
-            AltFrame(sample,box,cursor,Lens.Read(sample,box,m,def[0]).Result,def[0],folder==null?null:folder+"/Alt-Early-Skull-Wrap.png");
+            AltFrame(sample,box,cursor,WornReader.Read(sample,box,m,def[0]).Result,def[0],folder==null?null:folder+"/Alt-Early-Skull-Wrap.png");
         }
         using(var scene=new Bitmap(1800,1369)){
             using(var g=Graphics.FromImage(scene))
@@ -119,7 +119,7 @@ partial class Check {
             using(var g=Graphics.FromImage(scene))g.DrawLine(Pens.Gold,552,288,1248,288);
             var area=Detect.Find(scene,new Point(900,1016),1369);
             Expect(area.Top<230&&area.Bottom>=835,"full Greatbow card "+area);
-            var item=Lens.Read(scene,area,m,def[0]).Result;
+            var item=WornReader.Read(scene,area,m,def[0]).Result;
             Expect(item!=null&&item.Slot=="bows"&&item.Stats.Count==11,"Greatbow OCR");
             Expect(Math.Abs(Market.PhysicalDps(item)-334.645)<.001,"Greatbow pDPS "+item.Summary);
             Expect(Market.Estimate(item,Market.Checked).Contains("12–15"),"priced Greatbow");
@@ -256,7 +256,7 @@ partial class Check {
             var sw=Stopwatch.StartNew();
             var rc=Detect.Find(b,new Point(1210,864),b.Height);
             Expect(!rc.IsEmpty && rc.Contains(1190,510),"card located");
-            var actual=Lens.Read(b,rc,m,def[0]).Result;
+            var actual=WornReader.Read(b,rc,m,def[0]).Result;
             Expect(actual!=null&&actual.Name=="Skull Wrap"&&actual.Stats.Count==6,"Windows OCR six lines");
             for(int j=0;j<6;j++)Expect(actual.Stats[j].Text==x.Stats[j].Text,"OCR "+j+" "+actual.Stats[j].Text);
             bool tip;
