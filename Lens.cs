@@ -234,14 +234,14 @@ class Lens : ApplicationContext {
         }
     }
     // Sample taps more frequently while the game is active. Keep the usual
-    // foreground checks at their prior cadence unless the I key changes.
+    // foreground checks at their prior cadence unless the gesture changes.
     long nextTick;
-    bool lastInventory;
+    Hold lastGesture;
     void Pulse(object sender,EventArgs e){
         bool watch=!lastGame.IsEmpty && !paused && !choosing && inventoryKey && trackEquipped;
-        bool pressed=watch && Game.InventoryPressed;
-        if(time.ElapsedMilliseconds<nextTick && pressed==lastInventory)return;
-        lastInventory=pressed;
+        var gesture=watch?Game.Inspection:Hold.None;
+        if(time.ElapsedMilliseconds<nextTick && gesture==lastGesture)return;
+        lastGesture=gesture;
         Tick(sender,e);
         nextTick=time.ElapsedMilliseconds+60;
         timer.Interval=!lastGame.IsEmpty && inventoryKey && trackEquipped?15:65;
@@ -364,7 +364,8 @@ class Lens : ApplicationContext {
                     var canInspect=altEnabled && trackEquipped;
                     var comparison=await Task.Run(()=>Comparison.Read(b,pos,model,build,canInspect));
                     if(!Valid(revision,requested) || active!=profiles.Selected)return;
-                    if(inventory)active.Inventory=build.Inventory;
+                    // A Shift crop without inventory must not reuse an observation from a prior gesture.
+                    if(trackEquipped)active.Inventory=build.Inventory;
                     if(comparison==null){Status("Need two readable items of the same type");return;}
                     if(trackEquipped)comparison.TrackEquipped(active);
                     var box=comparison.Place(b,pos);

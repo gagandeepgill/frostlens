@@ -54,11 +54,28 @@ static class InventoryChecks {
             var inventory=new Inventory();
             expect(inventory.Read(scene,pointer,card(10),false).Result=="bows" && inventory.Pending.Count==0,
                 "nearby Alt establishes a clean bow baseline");
+            var crop=Inventory.Crop(new Rectangle(Point.Empty,scene.Size));
+            using(var panel=scene.Clone(crop,scene.PixelFormat))
+            using(var extra=Check.Sample(true)){
+                // Only the rightmost part of this tooltip reaches the inventory crop.
+                using(var g=Graphics.FromImage(panel))
+                    g.DrawImage(extra,new Rectangle(1850-686-crop.Left,150,686,400),
+                        new Rectangle(847,352,686,400),GraphicsUnit.Pixel);
+                expect(inventory.ScanPanel(panel).Result==9 && inventory.Pending.Count==0,
+                    "a clipped tooltip covering the bow leaves its saved icon alone");
+                using(var g=Graphics.FromImage(panel))g.FillRectangle(Brushes.Black,72,150,3,3);
+                expect(inventory.ScanPanel(panel).Result==9 && inventory.Pending.Count==0,
+                    "a small break in a clipped title border still protects the hidden bow");
+                var fresh=new Inventory();
+                expect(fresh.ScanPanel(panel).Result==9,"a hidden bow cannot seed the first inventory scan");
+                using(var clear=scene.Clone(crop,scene.PixelFormat))
+                    expect(fresh.ScanPanel(clear).Result==10 && fresh.Pending.Count==0,
+                        "uncovering the bow establishes a clean baseline");
+            }
             using(var g=Graphics.FromImage(scene)){
                 g.FillRectangle(Brushes.Black,1811,163,125,256);
                 g.FillRectangle(Brushes.Silver,1875,166,59,248);
             }
-            var crop=Inventory.Crop(new Rectangle(Point.Empty,scene.Size));
             using(var panel=scene.Clone(crop,scene.PixelFormat)){
                 expect(inventory.ScanPanel(panel).Result==10 && inventory.Pending.Count==1 && inventory.Pending.Contains("bows"),
                     "the first inventory scan after nearby Alt detects only the changed bow");
@@ -66,6 +83,60 @@ static class InventoryChecks {
             using(var g=Graphics.FromImage(scene))g.FillRectangle(Brushes.Black,1811,163,125,256);
             expect(new Inventory().Read(scene,pointer,card(10),false).Result==null,
                 "nearby Alt ignores a blank bow slot");
+        }
+    }
+
+    static void StableIcons(Model model,Action<bool,string> expect){
+        using(var scene=Scene())
+        using(var frame=scene.Clone(Inventory.Crop(new Rectangle(Point.Empty,scene.Size)),scene.PixelFormat)){
+            var build=Build.Defaults()[0];
+            var item=model.Read(Examples.Items[4],build);
+            var chest=Reference.Read(item);
+            var box=new Rectangle(370,295,126,194);
+            Action<int,int,int,bool> paint=(left,width,high,tint)=>{
+                using(var g=Graphics.FromImage(frame))
+                using(var dark=new SolidBrush(Color.FromArgb(32,32,32)))
+                using(var light=new SolidBrush(Color.FromArgb(high,high,high)))
+                using(var hover=new SolidBrush(Color.FromArgb(96,112,180,180))){
+                    g.FillRectangle(dark,box);
+                    g.FillRectangle(light,box.X+left*box.Width/8,box.Y,width*box.Width/8,box.Height);
+                    if(tint)g.FillRectangle(hover,box);
+                }
+            };
+            Action scan=()=>{
+                var draft=build.Snapshot();
+                expect(draft.Inventory.ScanPanel(frame).Result==10,"all ten slot regions are visible");
+                draft.FilterChanges();
+                build.Inventory=draft.Inventory;
+            };
+            const string key="body armours";
+            foreach(bool tinted in new[]{false,true}){
+                build.ReplaceGear(new[]{chest},null,null);
+                paint(0,4,48,tinted);scan();
+                paint(0,4,48,!tinted);scan();
+                expect(build.Saved(key)==chest,"the same dim icon survives a uniform hover tint in either direction");
+                paint(4,4,156,false);scan();
+                expect(build.NeedsCheck(key),"a different shape still masks the saved stats after tinting");
+            }
+            build.ReplaceGear(new[]{chest},null,null);
+            paint(0,4,156,false);scan();
+            paint(0,5,156,false);scan();
+            expect(build.Saved(key)==chest,"eight changed samples alone do not discard a reference");
+            var confirmed=build.Snapshot();
+            paint(1,4,156,false);scan();
+            expect(build.NeedsCheck(key),"two small changes cannot hide a 16-sample difference from the original icon");
+            var pending=build.Snapshot();
+            expect(pending.Track(chest),"marked Shift can confirm a pending item with its icon covered");
+            build=pending;
+            scan();
+            expect(!build.NeedsCheck(key),"a confirmed covered item does not inherit the previous icon");
+            build=confirmed;
+            paint(0,5,156,false);scan();
+            expect(build.Inspect(key,item),"a complete inspection confirms the current shape");
+            paint(1,4,156,false);scan();
+            expect(build.Saved(key)!=null,"compare against the last confirmed shape after inspection");
+            paint(0,0,156,false);scan();
+            expect(build.NeedsCheck(key),"removing an item masks its saved stats");
         }
     }
 
@@ -126,6 +197,16 @@ static class InventoryChecks {
             expect(Game.Shots==4,"pause cancels a queued tap");
             key(true);Game.ShiftDown=true;lens.TestTick();Game.ShiftDown=false;key(false);settle();
             expect(Game.Shots==4,"I chord cannot start Shift or scan equipment");
+            lens.TestPulse();Game.InventoryDown=true;lens.TestPulse();
+            Game.ShiftDown=true;lens.TestPulse();Game.ShiftDown=false;lens.TestPulse();
+            Game.InventoryDown=false;lens.TestPulse();settle();
+            expect(Game.Shots==4 && !lens.Showing,"short Shift chord during I must cancel the pending capture");
+            Game.InventoryDown=true;lens.TestPulse();Game.InventoryDown=false;lens.TestPulse();
+            Game.AltDown=true;lens.TestPulse();Game.AltDown=false;lens.TestPulse();settle();
+            expect(Game.Shots==4 && !lens.Showing,"short Alt after releasing I supersedes the queued inventory read");
+            Game.InventoryDown=true;lens.TestPulse();Game.InventoryDown=false;lens.TestPulse();
+            Game.OtherKey=true;lens.TestPulse();Game.OtherKey=false;lens.TestPulse();settle();
+            expect(Game.Shots==4 && !lens.Showing,"Escape after I release cancels the delayed panel read");
             lens.TestInventoryKey(false);key(false);key(true);key(false);settle();
             expect(Game.Shots==4 && profile.Saved("boots")==boots,"the I toggle disables only this shortcut");
             lens.TestInventoryKey(true);key(false);key(true);key(false);
@@ -146,11 +227,15 @@ static class InventoryChecks {
             settle();
             expect(lens.Showing && profile.SeenOnAlt("body armours") && Game.Shots==7,"Alt still reads a new tooltip after I");
             Game.AltDown=false;
+            key(false);Game.AltDown=true;lens.TestPulse();Game.AltDown=false;lens.TestPulse();
+            Game.InventoryDown=true;lens.TestPulse();Game.InventoryDown=false;lens.TestPulse();settle();
+            expect(Game.Shots==8 && lens.TestSummary!=null,"release Alt then tap I between normal ticks");
             key(false);Game.Fixture=null;Game.Mock=false;
         }
     }
     public static void Run(Model model,Action<bool,string> expect){
         NearbyTooltip(expect);
+        StableIcons(model,expect);
         InventoryKey(model,expect);
         using(var scene=Scene())
         using(var lens=new Lens(false,true)){
