@@ -1,6 +1,5 @@
 using System;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Linq;
 
 static class WornRetryChecks {
@@ -26,24 +25,21 @@ static class WornRetryChecks {
             var rows=belt?new[]{"IRON KNOT","DOUBLE BELT","+24 TO STRENGTH","+90(85-94) TO MAXIMUM LIFE","+31(30-35)% TO FIRE RESISTANCE"}:
                 new[]{"FROST GRIP","BOUND CUFFS","ARMOUR: 89","+95 TO MAXIMUM LIFE","10(10-14)% INCREASED CRITICAL HIT CHANCE FOR ATTACKS"};
             using(var screen=new Bitmap(692,390))
-            using(var family=new FontFamily("Georgia"))
+            using(var font=new Font("Georgia",belt?21:22,GraphicsUnit.Pixel))
             using(var blue=new SolidBrush(Color.FromArgb(152,152,255)))
             using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}){
                 var fragments=new Fragment[rows.Length];
                 using(var g=Graphics.FromImage(screen)){
                     g.Clear(Color.Black);
-                    // Fill glyph outlines rather than DrawString. A DrawString
-                    // card's pixels can depend on earlier drawing in the process:
-                    // on the GitHub runner the first draw differed from identical
-                    // later draws in 67 pixels, and OCR read MXXIMUM from it.
-                    g.SmoothingMode=SmoothingMode.AntiAlias;
+                    // Draw without antialiasing. Antialiased edge pixels can depend
+                    // on earlier drawing in the process: on the GitHub runner the
+                    // first draw of this card differed from identical later draws
+                    // in 67 grey edge pixels, and OCR read MXXIMUM from it.
+                    g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.SingleBitPerPixelGridFit;
                     for(int j=0;j<rows.Length;j++){
                         int y=65+j*44;
                         string text=rows[j];
-                        using(var path=new GraphicsPath()){
-                            path.AddString(text,family,(int)FontStyle.Regular,belt?21:22,new PointF(346,y),fmt);
-                            g.FillPath(j<2?Brushes.Gold:blue,path);
-                        }
+                        g.DrawString(text,font,j<2?Brushes.Gold:blue,346,y,fmt);
                         if(j==4 || belt && j==3)text=text.Substring(text.IndexOf(' ')+1);
                         fragments[j]=new Fragment{Text=text,Box=new Rectangle(90,y-10,belt?290:435,20)};
                     }
