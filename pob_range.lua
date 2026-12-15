@@ -74,6 +74,7 @@ function frostBonded()
     local modDB = build.calcsTab.mainEnv.modDB
     return require("dkjson").encode(
         (modDB:Flag(nil, "CanUseBonded") or modDB:Flag(nil, "SocketedIdolsUseBondedModifiers")) and true or false)
+end
 
 -- card-v1 two-number rows: count PoB's single-line item modifiers whose text,
 -- lower-cased, equals the line and whose weights let them roll on the base
