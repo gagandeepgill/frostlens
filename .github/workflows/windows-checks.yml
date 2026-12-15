@@ -103,6 +103,9 @@ jobs:
           ./bin/Check.exe bin/preview.png
           test -s bin/preview.png
           echo "preview export still works"
+          # Replay frames are private and never on the runner: only the wiring is checked here.
+          mkdir -p empty-replay; code=0; ./bin/Check.exe replay empty-replay || code=$?
+          [[ $code == 2 ]] || { echo "replay on an empty folder exited $code, not 2"; exit 1; }
 
       - name: Check.exe gear-lab
         run: ./bin/Check.exe gear-lab 2>&1 | tee gear-lab.out
