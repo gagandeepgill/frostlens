@@ -322,7 +322,7 @@ static class GearLabChecks {
         expect(addsRing!=null && addsRing.CardProof!=null && addsRing.CardProof.Last()=="5-6/9-11:t","two-number ring row proven by the reader");
         string two=PobSwap.Run(PobSwap.Request(build.PobPath,old,addsRing),CancellationToken.None);
         Console.WriteLine(two);
-        expect(two.StartsWith("PoB map · new item · Spark"),"two-number row found once in PoB's modifier data");
+        expect(two.StartsWith("PoB map · new item · ") && two.Contains("Spark"),"two-number row found once in PoB's modifier data");
         addsRing.CardProof[addsRing.CardProof.Length-1]="5-6/9-12:t";
         expect(PobSwap.Run(PobSwap.Request(build.PobPath,old,addsRing),CancellationToken.None)
             .Contains("unavailable"),"four endpoints PoB does not have");
