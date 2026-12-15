@@ -14,9 +14,10 @@ class Lens : ApplicationContext {
     readonly Marks marks=new Marks();
     Item latest;
     bool inline=true,details;
-    bool shown,comparing,shiftEnabled=true,shiftArmed;
-    long compareAt;
-    ScanKey key;
+    bool altEnabled=true,shiftEnabled=true,armed;
+    Hold current;
+    long captureAt;
+    const int AltDelayMs=125,ShiftDelayMs=110;
     readonly PanelView panel=new PanelView();
     readonly NotifyIcon tray=new NotifyIcon();
     readonly Model model=new Model();
@@ -42,7 +43,6 @@ class Lens : ApplicationContext {
     void Choose(){
         if(choosing)return;
         choosing=true;Reset();
-        if(key!=null)key.Enable(false);
         using(var picker=new Picker(profiles,model,latest)){
             if(picker.ShowDialog()==DialogResult.OK) SelectBuild(picker.Choice);
             choosing=false;
@@ -100,8 +100,10 @@ class Lens : ApplicationContext {
         Game.Mock=test;
     }
     public bool Reading {get{return busy;}}
-    public bool Showing {get{return shown;}}
-    public void TestPress(){Scan(false);}
+    public bool Showing {get;private set;}
+    public Item TestItem {get{return latest;}}
+    public void TestAltEnabled(bool value){altEnabled=value;Reset();}
+    public void TestPause(bool value){paused=value;Reset();}
     public void TestShiftEnabled(bool value){shiftEnabled=value;Reset();}
     public void TestExpire(){expires=0;TestTick();}
     public void TestTick(){Tick(null,EventArgs.Empty);}
@@ -113,6 +115,9 @@ class Lens : ApplicationContext {
         menu.Items.Add("Import equipped gear from PoB 2…",null,(s,e)=>ImportGear());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Show sample for 12 seconds",null,(s,e)=>Preview());
+        var alt=new ToolStripMenuItem("Check one item on Alt"){Checked=true,CheckOnClick=true};
+        alt.Click+=(s,e)=>{altEnabled=alt.Checked;Reset();};
+        menu.Items.Add(alt);
         var shift=new ToolStripMenuItem("Compare visible items on Shift"){Checked=true,CheckOnClick=true};
         shift.Click+=(s,e)=>{shiftEnabled=shift.Checked;Reset();};
         menu.Items.Add(shift);
@@ -142,11 +147,10 @@ class Lens : ApplicationContext {
         menu.Items.Add("Guide and data license",null,(s,e)=>Guide());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit FrostLens",null,(s,e)=>ExitThread());
-        tray.Icon=MakeIcon();tray.Text="FrostLens  •  Shift compare  /  Ctrl+F8 item check";
+        tray.Icon=MakeIcon();tray.Text="FrostLens  •  Alt to check  /  Shift to compare";
         tray.ContextMenuStrip=menu;tray.Visible=true;
         tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)Choose();};
-        key=new ScanKey(()=>Scan(false));
-        tray.ShowBalloonTip(5000,"FrostLens","Hold Shift over gear to compare both tooltips in one local screen read. Disable Shift in the tray menu.",ToolTipIcon.Info);
+        tray.ShowBalloonTip(5000,"FrostLens","Hold Alt to check gear or Shift to compare. Each hold can read one screen area, even outside inventory. Release to clear. Disable either in the tray.",ToolTipIcon.Info);
         timer.Tick+=Tick;
         timer.Start();
         if(preview)Preview();
@@ -158,7 +162,6 @@ class Lens : ApplicationContext {
             return;
         }
         choosing=true;Reset();
-        if(key!=null)key.Enable(false);
         try{
             using(var dialog=new OpenFileDialog{
                 Title="Choose poe_api_response.json after importing your character in Path of Building 2",
@@ -185,7 +188,7 @@ class Lens : ApplicationContext {
         using(var stream=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("license"))){
             f.Controls.Add(new TextBox{Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
                 Font=new Font("Segoe UI",11),BackColor=Color.FromArgb(18,29,42),ForeColor=Color.AliceBlue,
-                Text="Hold Shift over an item to compare two visible English tooltips. Release Shift to clear. Each new hold reads one local screen crop, even if no items are visible. Turn this off in the tray menu. Left and right refer to screen position when the equipped label is missing.\r\n\r\nHover an identified item and press Ctrl+F8 once. Each press takes one local screen crop. Hold still while reading. Moving away or waiting eight seconds clears the highlights. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Import equipped gear from the tray using Path of Building 2, or check one equipped item with Ctrl+F8. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to remember the item for this build until exit. Future checks compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Clear the reference after changing gear.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nNo images are stored. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
+                Text="Hold Shift over an item to compare two visible English tooltips. Release Shift to clear. Each new hold can read one local screen crop, even if no items are visible. Turn this off in the tray menu. Left and right refer to screen position when the equipped label is missing.\r\n\r\nHover an identified item and hold Alt alone. Each hold reads at most one local screen crop, including outside inventory. Keep the pointer still. Release Alt to clear, then hold again for another item. Movement or an eight-second timeout also clears the highlights. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Import equipped gear from the tray using Path of Building 2, or check one equipped item by holding Alt. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to remember the item for this build until exit. Future checks compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Clear the reference after changing gear.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nNo images are stored. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
             f.ShowDialog();
         }
     }
@@ -193,11 +196,15 @@ class Lens : ApplicationContext {
         if(status.Text==message)return;
         status.Text=message;tray.Text="FrostLens • "+message;
     }
-    void HideAll(){shown=false;marks.Hide();panel.Hide();}
-    void Reset(){version++;compareAt=0;shiftArmed=false;comparing=false;previewUntil=0;HideAll();expires=0;}
+    void HideAll(){
+#if TEST
+        Showing=false;
+#endif
+        marks.Hide();panel.Hide();
+    }
+    void Reset(){version++;captureAt=0;armed=false;current=Hold.None;previewUntil=0;HideAll();expires=0;}
     void Preview(){
         Reset();
-        if(key!=null)key.Enable(false);
         previewUntil=time.ElapsedMilliseconds+12000;
         var demo=model.Read(new[]{"Frost Stride","Bound Boots","Boots","Evasion Rating: 279","30% increased Movement Speed","+105 to maximum Life","+38% to Fire Resistance","+24 to Dexterity","20% increased Spell Damage"},profiles.Selected);
         panel.Present(demo,Screen.FromPoint(Game.Mouse).WorkingArea,Rectangle.Empty,Game.Mouse,true,profiles.Selected);
@@ -223,62 +230,64 @@ class Lens : ApplicationContext {
         catch(InvalidOperationException){}
         catch(System.ComponentModel.Win32Exception){}
         if(!active){
-            if(key!=null)key.Enable(false);
             if(!lastGame.IsEmpty){Reset();lastGame=Rectangle.Empty;}
             Status(paused?"Paused":"Waiting for Path of Exile 2");return;
         }
         if(game!=lastGame){Reset();lastGame=game;}
-        bool hotkey=key==null||key.Enable(true);
-        if((busy||shown||comparing) && !Still(game))Reset();
-        // Leave Shift with the game. Require a release while focused before
-        // accepting another press, including after movement or cancellation.
-        if(shiftEnabled){
-            if(!Game.ShiftHeld)shiftArmed=true;
-            else if(shiftArmed){
-                Reset();
-                comparing=true;
-                anchor=Game.Mouse;
-                compareAt=time.ElapsedMilliseconds+110;
-                expires=compareAt+8000;
-            }else if(compareAt!=0 && time.ElapsedMilliseconds>=compareAt && !busy){
-                compareAt=0;
-                Scan(true);
-            }
+        var down=Game.Inspection;
+        if(current!=Hold.None && (down!=current || !Still(game)))Reset();
+        // A neutral sample in the foreground is required after every hold,
+        // cancelled read, focus change or chord. A held key never rearms.
+        if(down==Hold.None){
+            armed=true;
+            Status(altEnabled?(shiftEnabled?"Alt to check  /  Shift to compare":"Hold Alt to check gear"):
+                shiftEnabled?"Hold Shift to compare":"Item checks off");
+            return;
         }
-        if(!busy&&!shown && !comparing)Status(!hotkey?"Ctrl+F8 unavailable":
-            shiftEnabled?"Shift to compare  /  Ctrl+F8 to check":"Hover gear and press Ctrl+F8");
+        if(armed){
+            armed=false;
+            if(down==Hold.Blocked || (down==Hold.Alt && !altEnabled) || (down==Hold.Shift && !shiftEnabled))return;
+            current=down;
+            anchor=Game.Mouse;
+            captureAt=time.ElapsedMilliseconds+(down==Hold.Alt?AltDelayMs:ShiftDelayMs);
+            expires=captureAt+8000;
+        }
+        if(captureAt!=0 && time.ElapsedMilliseconds>=captureAt && !busy){
+            // Consume the request before capture. Even an empty crop or OCR error
+            // must wait for a new manual press.
+            captureAt=0;
+            Scan(current);
+        }
     }
     bool Still(Rectangle game){
         var mouse=Game.Mouse;
-        return (!comparing||Game.ShiftHeld) && game==lastGame && time.ElapsedMilliseconds<expires &&
+        return game==lastGame && time.ElapsedMilliseconds<expires &&
             Math.Abs(mouse.X-anchor.X)<=6 && Math.Abs(mouse.Y-anchor.Y)<=6;
     }
-    async void Scan(bool pair){
+    bool Valid(int revision,Hold requested){
+        Rectangle game;
+        return !closing && revision==version && current==requested &&
+            Game.Active(out game) && Still(game) && Game.Inspection==requested;
+    }
+    async void Scan(Hold requested){
         if(closing||choosing||busy||paused||previewUntil!=0)return;
+        int revision=version;
         try{
-            Rectangle game;
-            if(!Game.Active(out game)||game!=lastGame)return;
-            if(!pair){
-                Reset();
-                anchor=Game.Mouse;
-                expires=time.ElapsedMilliseconds+8000;
-            }
-            int revision=version;
+            var game=lastGame;
             var crop=Detect.Crop(game,anchor);
-            if(!Game.Active(out game)||!Still(game))return;
+            if(!Valid(revision,requested)){Reset();return;}
             busy=true;
             using(var b=Game.Take(crop)){
                 var pos=new Point(anchor.X-crop.X,anchor.Y-crop.Y);
-                if(pair){
+                if(requested==Hold.Shift){
                     var build=profiles.Selected;
                     var comparison=await Task.Run(()=>Comparison.Read(b,pos,model,build));
-                    if(closing||revision!=version||!Game.Active(out game)||!Still(game))return;
+                    if(!Valid(revision,requested))return;
                     if(comparison==null){Status("Need two readable items of the same type");return;}
                     var box=comparison.Place(b,pos);
                     if(box.IsEmpty){Status("No space for comparison");return;}
-                    shown=true;
 #if TEST
-                    if(Game.Mock)return;
+                    if(Game.Mock){Showing=true;return;}
 #endif
                     box.Offset(crop.Location);
                     using(var layer=comparison.Render(box.Size))marks.ShowLayer(layer,box.Location);
@@ -289,11 +298,11 @@ class Lens : ApplicationContext {
                 if(rc.IsEmpty){Status("No tooltip found");return;}
                 var selected=profiles.Selected;
                 Item item=await Task.Run(()=>Read(b,rc,model,selected));
-                if(closing||revision!=version||!Game.Active(out game)||!Still(game))return;
+                if(!Valid(revision,requested))return;
                 if(item==null){Status("No readable gear");return;}
-                latest=item;shown=true;
+                latest=item;
 #if TEST
-                if(Game.Mock)return;
+                if(Game.Mock){Showing=true;return;}
 #endif
                 using(var original=b.Clone(rc,PixelFormat.Format32bppArgb)){
                     rc.Offset(crop.Location);
@@ -304,41 +313,12 @@ class Lens : ApplicationContext {
                 Status(item.State+" • "+item.Matched+" matches");
             }
         }catch(Exception ex){
-            if(!closing){Reset();TraceHover(ex.GetType().Name);Status("Check failed");}
+            if(!closing && revision==version){Reset();TraceHover(ex.GetType().Name);Status("Check failed");}
         }finally{busy=false;}
     }
     protected override void ExitThreadCore(){
-        closing=true;version++;key.Dispose();timer.Stop();timer.Dispose();marks.Dispose();panel.Dispose();request.Dispose();
+        closing=true;version++;timer.Stop();timer.Dispose();marks.Dispose();panel.Dispose();request.Dispose();
         tray.Visible=false;tray.Icon.Dispose();tray.ContextMenuStrip.Dispose();tray.Dispose();
         base.ExitThreadCore();
     }
-}
-
-// Register only while the game is foreground. MOD_NOREPEAT prevents held-key scans.
-sealed class ScanKey:NativeWindow,IDisposable {
-    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr window,int id,uint modifiers,uint key);
-    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr window,int id);
-    const int Id=1,Hotkey=0x0312;
-    const uint ControlNoRepeat=0x0002|0x4000;
-    readonly Action press;
-    bool enabled;
-    public ScanKey(Action press){
-        this.press=press;
-        CreateHandle(new CreateParams{Parent=new IntPtr(-3)});
-    }
-    public bool Enable(bool value){
-        if(value!=enabled){
-            if(value)enabled=RegisterHotKey(Handle,Id,ControlNoRepeat,(uint)Keys.F8);
-            else{UnregisterHotKey(Handle,Id);enabled=false;}
-        }
-        return enabled;
-    }
-    protected override void WndProc(ref Message m){
-        if(m.Msg==Hotkey && m.WParam.ToInt32()==Id){
-            if(enabled)press();
-            return;
-        }
-        base.WndProc(ref m);
-    }
-    public void Dispose(){Enable(false);DestroyHandle();}
 }

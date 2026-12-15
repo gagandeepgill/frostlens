@@ -62,7 +62,7 @@ class Check {
         }
         Expect(read(payload.Replace("'realm':'poe2'","'realm':'pc','skills':[]")).Count==10,"platform realm with PoE 2 skills");
     }
-    public static Bitmap Sample(){
+    public static Bitmap Sample(bool advanced=false){
         var b=new Bitmap(1800,1369);
         using(var g=Graphics.FromImage(b))
         using(var font=new Font("Georgia",21,GraphicsUnit.Pixel))
@@ -74,6 +74,7 @@ class Check {
             g.DrawRectangle(Pens.Gold,848,352,684,71);
             int y=360;
             string[] rows={"SKULL WRAP","MONASTIC GARB","BODY ARMOUR","EVASION RATING: 279","ENERGY SHIELD: 87","REQUIRES: LEVEL 58, 33 DEX, 33 INT","+56 TO EVASION RATING","+18 TO MAXIMUM ENERGY SHIELD","+16 TO MAXIMUM LIFE","35% REDUCED ATTRIBUTE REQUIREMENTS","17.5 LIFE REGENERATION PER SECOND","+34 TO STUN THRESHOLD"};
+            if(advanced)rows[8]="+16 (13-19) TO MAXIMUM LIFE";
             for(int i=0;i<rows.Length;i++){
                 if(i==2)y+=22;
                 if(i==5||i==6)y+=12;
@@ -175,6 +176,43 @@ class Check {
             Expect(Comparison.Match(a,b,true,false,build,new Rectangle(0,0,800,600)).Place(frame,Point.Empty).IsEmpty,"skip when no space");
         }
     }
+    static void AdvancedChecks(Model model){
+        var build=Build.Defaults()[0];
+        using(var frame=Sample(true)){
+            var gameHeight=frame.Height;
+            var card=Detect.Find(frame,new Point(1210,864),gameHeight);
+            var seen=Lens.Read(frame,card,model,build).Result;
+            var life=seen.Stats.Single(s=>s.Text.ToLowerInvariant().Contains("maximum life"));
+            var read=Reference.Read(seen);
+            Expect(read!=null && read.Get("Life")=="16","Windows OCR keeps the actual life roll in "+life.Text);
+            using(var original=frame.Clone(card,PixelFormat.Format32bppArgb))
+            using(var layer=Marks.Render(seen,original,gameHeight,build,false)){
+                var band=Marks.Band(life,seen,card.Size,gameHeight);
+                Expect(!band.IsEmpty && band.IntersectsWith(life.Box) &&
+                    Enumerable.Range(band.Left,band.Width).Any(x=>layer.GetPixel(x,band.Top+band.Height/2).A>0),
+                    "advanced modifier text receives a visible tint on its own line");
+            }
+        }
+        var box=new Rectangle(126,170,300,20);
+        var advanced=model.Read(new[]{
+            new Fragment{Text="Frost March"},new Fragment{Text="Bound Boots"},
+            new Fragment{Text="T2  30(26-30)% increased Movement Speed",Box=box},
+            new Fragment{Text="+105 (100–109) to maximum Life T3",Box=new Rectangle(150,202,256,20)},
+            new Fragment{Text="+26% (25-29)% to Fire Resistance",Box=new Rectangle(134,234,286,20)},
+            new Fragment{Text="T10",Box=new Rectangle(10,266,34,19)}},build);
+        var values=Reference.Read(advanced);
+        Expect(values!=null && values.Get("Move speed")=="30%" && values.Get("Life")=="105" &&
+            values.Get("Fire resist")=="26%","advanced rows use actual values, never tier or range endpoints");
+        Expect(advanced.Stats.Count==3 && advanced.Stats[0].Box==box && advanced.TextBoxes.Length==4,
+            "keep original OCR geometry and reserve tier label space");
+        var both=model.Read(new[]{"Iron Ring","Adds 5(4-6) to 9(8-10) Cold Damage to Attacks"},build);
+        Expect(Reference.Read(both).Get("Cold to attacks")=="5–9","advanced damage keeps both actual values");
+        foreach(string invalid in new[]{"35(20-30)% increased Movement Speed","25(30-20)% increased Movement Speed",
+            "(20-30)% increased Movement Speed","25(20-30)% increased Movement Speed while moving"}){
+            var suspect=model.Read(new[]{"Bound Boots",invalid},build);
+            Expect(Reference.Read(suspect)==null,"no guessing about "+invalid);
+        }
+    }
     // Drive the actual timer path on synthetic frames without touching the system cursor.
     static void MotionChecks(){
         using(var frame=Sample())
@@ -189,54 +227,72 @@ class Check {
             };
             lens.TestTick();Thread.Sleep(135);lens.TestTick();finish();
             Expect(Game.Shots==0,"no screen read without a manual keypress");
-            lens.TestPress();lens.TestPress();finish();
-            Expect(lens.Showing && Game.Shots==1,"one capture despite overlapping requests");
-            for(int i=0;i<20;i++)lens.TestTick();
-            Expect(lens.Showing && Game.Shots==1,"no periodic reread");
-            Game.Pointer=new Point(1240,910);lens.TestTick();
-            Expect(!lens.Showing && Game.Shots==1,"motion clears marks without scanning");
-            lens.TestPress();finish();lens.TestExpire();
-            Expect(!lens.Showing && Game.Shots==2,"expire without reading again");
-            lens.TestPress();Game.Fixture=null;lens.TestTick();finish();
-            lens.TestPress();
-            Expect(!lens.Showing && Game.Shots==3,"focus loss during OCR and inactive press");
-            Game.Fixture=frame;lens.TestTick();lens.TestPress();
-            Game.Pointer=new Point(1210,864);lens.TestTick();finish();
-            Expect(!lens.Showing && Game.Shots==4,"discard delayed result after motion");
+            Action<bool> alt=held=>{Game.AltDown=held;lens.TestTick();};
+            Action settle=()=>{Thread.Sleep(155);lens.TestTick();};
+            alt(true);alt(false);settle();
+            Expect(Game.Shots==0,"a short Alt tap never captures");
+            alt(true);
+            Expect(Game.Shots==0,"wait for the advanced tooltip to draw");
+            settle();finish();
+            Expect(lens.Showing && Game.Shots==1,"Alt hold checks one item");
+            for(int i=0;i<20;i++)alt(true);
+            Expect(lens.Showing && Game.Shots==1,"no periodic reread while Alt is held");
+            var first=lens.TestItem;
+            alt(false);
+            Expect(!lens.Showing && first!=null && first==lens.TestItem,"release clears marks but keeps last checked item");
+            alt(true);settle();alt(false);finish();
+            Expect(!lens.Showing && Game.Shots==2 && lens.TestItem==first,"release during recognition discards late result");
+            alt(true);settle();finish();lens.TestExpire();settle();
+            Expect(!lens.Showing && Game.Shots==3,"Alt timeout never rearms");
+            alt(false);alt(true);settle();Game.Fixture=null;lens.TestTick();finish();
+            Game.Fixture=frame;alt(true);settle();
+            Expect(!lens.Showing && Game.Shots==4,"Alt held across focus loss");
+            alt(false);alt(true);settle();Game.Pointer=new Point(1240,910);lens.TestTick();finish();settle();
+            Expect(!lens.Showing && Game.Shots==5,"discard delayed result after motion");
+            alt(false);alt(true);Game.Pointer=new Point(1210,864);settle();settle();
+            Expect(!lens.Showing && Game.Shots==5,"motion cancels pending Alt check");
+            alt(false);alt(true);Game.ShiftDown=true;lens.TestTick();Game.ShiftDown=false;settle();
+            Expect(Game.Shots==5,"Alt and Shift cannot turn into a separate check");
+            alt(false);Game.OtherKey=true;alt(true);Game.OtherKey=false;settle();
+            Expect(Game.Shots==5,"ignore shortcut chords until release");
+            alt(false);alt(true);lens.TestPause(true);settle();lens.TestPause(false);settle();settle();
+            Expect(Game.Shots==5,"unpausing while held cannot capture");
+            lens.TestAltEnabled(false);alt(false);alt(true);settle();
+            Expect(Game.Shots==5,"Alt disabled");
+            lens.TestAltEnabled(true);alt(false);
             using(var blank=new Bitmap(frame.Width,frame.Height)){
-                Game.Fixture=blank;lens.TestPress();finish();
+                Game.Fixture=blank;alt(true);settle();finish();
                 Thread.Sleep(450);lens.TestTick();finish();
-                Expect(!lens.Showing && Game.Shots==5,"blank screen never retries");
+                Expect(!lens.Showing && Game.Shots==6,"blank screen never retries");
             }
-            Game.Fixture=frame;
+            Game.Fixture=frame;alt(false);
             Game.ShiftDown=true;lens.TestTick();
             Thread.Sleep(180);lens.TestTick();finish();
-            Expect(Game.Shots==6 && !lens.Showing,"one Shift press reads once, single tooltip is insufficient");
+            Expect(Game.Shots==7 && !lens.Showing,"one Shift press reads once, single tooltip is insufficient");
             Game.ShiftDown=false;lens.TestTick();
             using(var pair=Pair()){
                 Game.Fixture=pair;Game.Pointer=new Point(1550,636);
                 Action<bool> shift=held=>{Game.ShiftDown=held;lens.TestTick();};
-                Action settle=()=>{Thread.Sleep(145);lens.TestTick();};
                 shift(true);settle();
-                Expect(Game.Shots==6,"ignore Shift already held when activated");
+                Expect(Game.Shots==7,"ignore Shift already held when activated");
                 shift(false);shift(true);shift(false);settle();
-                Expect(Game.Shots==6,"short tap cancelled before capture");
+                Expect(Game.Shots==7,"short tap cancelled before capture");
                 shift(true);Game.Pointer=new Point(1560,636);settle();settle();
-                Expect(Game.Shots==6,"motion cancels pending capture without rearming");
+                Expect(Game.Shots==7,"motion cancels pending capture without rearming");
                 shift(false);shift(true);settle();finish();
                 for(int i=0;i<15;i++)shift(true);
-                Expect(lens.Showing && Game.Shots==7,"one hold reads both cards once");
+                Expect(lens.Showing && Game.Shots==8,"one hold reads both cards once");
                 shift(false);
                 Expect(!lens.Showing,"release hides comparison");
                 shift(true);settle();shift(false);finish();
-                Expect(!lens.Showing && Game.Shots==8,"release during OCR discards result");
+                Expect(!lens.Showing && Game.Shots==9,"release during OCR discards result");
                 shift(true);settle();Game.Fixture=null;lens.TestTick();finish();
                 Game.Fixture=pair;settle();settle();
-                Expect(!lens.Showing && Game.Shots==9,"focus loss cancels without rearming");
+                Expect(!lens.Showing && Game.Shots==10,"focus loss cancels without rearming");
                 shift(false);shift(true);settle();finish();lens.TestExpire();settle();
-                Expect(!lens.Showing && Game.Shots==10,"timeout cannot repeat while held");
+                Expect(!lens.Showing && Game.Shots==11,"timeout cannot repeat while held");
                 lens.TestShiftEnabled(false);shift(false);shift(true);settle();
-                Expect(!lens.Showing && Game.Shots==10,"Shift disabled");
+                Expect(!lens.Showing && Game.Shots==11,"Shift disabled");
                 shift(false);
             }
             Game.Mock=false;Game.Fixture=null;
@@ -264,6 +320,7 @@ class Check {
                 f.Text="FrostLens • Motion check   /   "+e.X+", "+e.Y+"   /   display "+shown;
             };
             timer.Tick+=(s,e)=>{
+                Game.AltDown=(Control.ModifierKeys & Keys.Alt)!=0;
                 lens.TestTick();
                 var stamp=lens.Showing;
                 if(stamp==prior)return;
@@ -859,6 +916,7 @@ class Check {
         if(background)BackgroundPickerChecks(m);
         else GuidePickerChecks(m);
         CompareChecks(m,null);
+        AdvancedChecks(m);
         MotionChecks();
         Console.WriteLine(checks+" checks passed");
     }

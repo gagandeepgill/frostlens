@@ -12,6 +12,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading.Tasks;
 
+enum Hold { None, Alt, Shift, Blocked }
 static class Game {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr w,out Rectangle rc);
@@ -20,18 +21,28 @@ static class Game {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr w,StringBuilder text,int length);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr mode);
 #if TEST
-    public static bool Mock,ShiftDown;
+    public static bool Mock,ShiftDown,AltDown,OtherKey;
     public static int Shots;
     public static Bitmap Fixture;
     public static Point Pointer;
 #endif
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
-    public static bool ShiftHeld { get {
+    static bool Down(Keys key){return GetAsyncKeyState((int)key)<0;}
+    // Observe the current down state only. Never claim a key or send input.
+    public static Hold Inspection { get {
 #if TEST
-        if(Mock)return ShiftDown;
+        if(Mock)return Classify(AltDown,ShiftDown,OtherKey);
 #endif
-        return GetAsyncKeyState((int)Keys.ShiftKey)<0;
+        bool alt=Down(Keys.Menu),shift=Down(Keys.ShiftKey);
+        if(!alt&&!shift)return Hold.None;
+        return Classify(alt,shift,Down(Keys.ControlKey)||Down(Keys.LWin)||Down(Keys.RWin)||
+            Down(Keys.Tab)||Down(Keys.F4)||Down(Keys.Escape)||Down(Keys.Space)||
+            Down(Keys.Enter)||Down(Keys.PrintScreen));
     }}
+    static Hold Classify(bool alt,bool shift,bool blocked){
+        if(blocked || (alt && shift))return Hold.Blocked;
+        return alt?Hold.Alt:shift?Hold.Shift:Hold.None;
+    }
     public static Point Mouse { get {
 #if TEST
         if(Mock)return Pointer;

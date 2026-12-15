@@ -19,7 +19,7 @@ static class Guide {
         }
         if(unclear){
             i.Focus="Check the unclear number in game";
-            i.Why="I couldn't read every value. Hold Alt to check the item.";
+            i.Why="Check the original numbers or release Alt and try again.";
             return;
         }
         if(b.Custom){
