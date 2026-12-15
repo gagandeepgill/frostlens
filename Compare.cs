@@ -89,6 +89,7 @@ sealed class Comparison {
     readonly Reference left,right;
     readonly int equipped; // -1 left, +1 right, 0 unknown
     readonly bool altMatch;
+    readonly Reference caption;
     public readonly bool LeftConfirmed;
     public readonly string[] Keys;
     public readonly Rectangle Cards;
@@ -98,14 +99,15 @@ sealed class Comparison {
     bool tracked;
     // Called on the UI thread only after the originating hold is still valid.
     public bool TrackEquipped(Build build){
-        tracked=!LeftConfirmed && !altMatch && equipped!=0 && build.Track(equipped<0?left:right);
+        tracked=caption!=null && build.Track(caption);
         return tracked;
     }
-    Comparison(Reference a,Reference b,int side,string[] keys,Rectangle cards,ShiftChecklist checklist,bool fromAlt,bool altEnabled,bool leftConfirmed){
+    Comparison(Reference a,Reference b,int side,string[] keys,Rectangle cards,ShiftChecklist checklist,bool fromAlt,bool altEnabled,bool leftConfirmed,Reference marked,bool incomplete){
+        caption=marked;
         altMatch=fromAlt;LeftConfirmed=leftConfirmed;
         left=a;right=b;equipped=side;Keys=keys;Cards=cards;Checklist=checklist;
         if(checklist.Pick!=null || (side==0 && checklist.Total>0))
-            Verdict=new VerdictBanner(checklist.Pick,side,a.Slot,altEnabled);
+            Verdict=new VerdictBanner(checklist.Pick,side,a.Slot,altEnabled,incomplete);
     }
     public static Comparison Match(Item a,Item b,bool wornLeft,bool wornRight,Build build,Rectangle cards,bool allowAlt=true,bool detailed=false,bool confirmLeft=false){
         if(a==null || b==null || a.Slot!=b.Slot || wornLeft&&wornRight)return null;
@@ -122,10 +124,15 @@ sealed class Comparison {
         bool fromAlt=side!=0 && !wornLeft && !wornRight;
         bool manual=side==0 && confirmLeft && !build.Custom && a.Slot!="rings";
         if(manual)side=-1;
+        // Keep a real caption for deferred tracking. Neither inferred nor
+        // manually confirmed sides may write back to the live build.
+        var marked=wornLeft?l:wornRight?r:null;
+        bool incomplete=side!=0 && !fromAlt && build.IncompleteCaption(side<0?l:r);
+        if(incomplete)side=0;
         var keys=l.Shared(r,build).ToArray();
         var checklist=new ShiftChecklist(a,b,l,r,side,build,detailed);
         if(keys.Length==0 && checklist.Total==0)return null;
-        return new Comparison(l,r,side,keys,cards,checklist,fromAlt,allowAlt && !build.Custom,manual);
+        return new Comparison(l,r,side,keys,cards,checklist,fromAlt,allowAlt && !build.Custom,manual && !incomplete,marked,incomplete);
     }
 
     static bool Equipped(Fragment line){
@@ -336,8 +343,14 @@ sealed class VerdictBanner {
     public readonly string Title,Detail,Condition,Requirement;
     readonly bool bow;
     public int Height {get{return 76+(Condition==null?0:22)+(Requirement==null?0:24);}}
-    public VerdictBanner(GearPick pick,int equipped,string slot,bool altEnabled){
+    public VerdictBanner(GearPick pick,int equipped,string slot,bool altEnabled,bool incomplete=false){
         Kind=pick==null?GearVerdict.CheckFirst:pick.Verdict;
+        if(incomplete){
+            Title="CHECK FIRST";
+            Detail=(altEnabled?"Hold Alt on equipped ":"Recheck equipped ")+Reference.Label(slot);
+            Condition="Incomplete reading";
+            return;
+        }
         bow=slot=="bows" && pick!=null && equipped!=0;
         if(bow){
             bool swap=Kind==GearVerdict.Replace,wait=Kind==GearVerdict.CheckFirst;

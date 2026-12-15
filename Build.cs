@@ -49,6 +49,15 @@ class Build {
     public bool NeedsCheck(string slot){return Inventory.Pending.Contains(Key(slot));}
     public bool SeenOnAlt(string slot){return !NeedsCheck(slot) && Inventory.Inspected.Contains(Key(slot));}
     public void ClearTracked(){tracked.Clear();Inventory=new Inventory();}
+    // Check the snapshot without invalidating a live reference during OCR.
+    public bool IncompleteCaption(Reference next){
+        if(Custom)return false;
+        var previous=Stored(next.Slot);
+        if(previous!=null && !next.CanTrackOver(previous))return true;
+        // A caption establishes a worn ring, never its position.
+        var second=next.Slot=="rings"?Stored("rings2"):null;
+        return second!=null && !next.CanTrackOver(second);
+    }
     bool AcceptReading(string key,Reference next){
         if(next!=null && next.CanTrackOver(Stored(key)))return true;
         // An incomplete new reading cannot confirm the older Alt identity.

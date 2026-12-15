@@ -123,6 +123,41 @@ class Check {
         }
         return scene;
     }
+    static void PartialEquippedChecks(Model model){
+        foreach(bool detailed in new[]{false,true})
+        foreach(bool left in new[]{false,true}){
+            var build=Build.Defaults()[0];
+            var full=model.Read(new[]{"Dusk Stride","Bound Boots","30% increased Movement Speed",
+                "+63 to maximum Life","+38% to Fire Resistance"},build);
+            var partial=model.Read(new[]{"Dusk Stride","Bound Boots","+63 to maximum Life"},build);
+            var other=model.Read(new[]{"Ash Stride","Bound Boots","15% increased Movement Speed","+63 to maximum Life"},build);
+            Expect(build.Inspect("boots",full),"seed worn boots");
+            Func<Item,Item,Comparison> compare=(worn,candidate)=>Comparison.Match(left?worn:candidate,left?candidate:worn,
+                left,!left,build.Snapshot(),Rectangle.Empty,true,detailed);
+            Expect(compare(full,other).Verdict.Title=="KEEP","complete 30 vs 15 speed");
+            var uncertain=compare(partial,other);
+            Expect(uncertain.Verdict.Title=="CHECK FIRST" && uncertain.Verdict.Detail.Contains("boots") &&
+                uncertain.Checklist.Pick==null && !uncertain.Checklist.Rows.Any(row=>row.Key=="Gain" || row.Key=="Lose"),
+                "partial equipped boots cannot authorize a replacement, left="+left+" detailed="+detailed);
+            var manual=Comparison.Match(partial,other,false,false,build.Snapshot(),Rectangle.Empty,true,detailed,true);
+            Expect(!manual.LeftConfirmed && manual.Checklist.Pick==null && !manual.TrackEquipped(build),"manual left also rejects incomplete reading");
+            var disabled=Comparison.Match(partial,other,true,false,build.Snapshot(),Rectangle.Empty,false,detailed);
+            Expect(disabled.Checklist.Pick==null && !disabled.Verdict.Detail.Contains("Alt"),"no disabled Alt prompt");
+            Expect(build.SeenOnAlt("boots") && build.Saved("boots").Get("Move speed")=="30%","cancel before writeback");
+            Expect(!uncertain.TrackEquipped(build) && build.NeedsCheck("boots") && build.Saved("boots")==null,"hide rejected reference");
+            Expect(compare(partial,other).Checklist.Pick==null && !build.Inspect("boots",partial),"pending keeps completeness guard");
+            Expect(compare(other,full).TrackEquipped(build) && build.Saved("boots").Get("Move speed")=="15%","different named pair can replace");
+            var ring=model.Read(new[]{"Sun Band","Iron Ring","+50 to maximum Life","+30% to Cold Resistance"},build);
+            var spare=model.Read(new[]{"Moon Band","Iron Ring","+70 to maximum Life","+32% to Cold Resistance"},build);
+            Expect(build.Inspect("rings",ring) && build.Inspect("rings2",spare),"both ring positions confirmed");
+            build.Ring=left?1:2;
+            var rings=compare(ring,spare);
+            Expect(rings.Checklist.Pick!=null && !rings.TrackEquipped(build) && build.SeenOnAlt("rings"),"ring caption has no write position");
+            var shortRing=model.Read(new[]{"Sun Band","Iron Ring","+50 to maximum Life"},build);
+            Expect(compare(shortRing,spare).Checklist.Pick==null && build.ForRing(1).SeenOnAlt("rings") &&
+                build.ForRing(2).SeenOnAlt("rings"),"partial ring checks both without assigning one");
+        }
+    }
     static void AltMatchChecks(Model model){
         var build=Build.Defaults()[0];
         var rows=new[]{"Dusk Stride","Bound Boots","Evasion Rating: 279","20% increased Movement Speed",
@@ -1384,6 +1419,7 @@ class Check {
         Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
         var m=new Model();
         var def=Build.Defaults();
+        PartialEquippedChecks(m);
         StatGuideChecks(m);
         string folder=background && args.Length==2?args[1]:null;
         using(var sample=Sample()){
