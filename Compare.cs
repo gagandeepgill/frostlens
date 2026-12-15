@@ -255,6 +255,9 @@ sealed class Comparison {
         var second=cardsText[1];
         var l=model.Read(first.Where(line=>!Equipped(line)),build);
         var r=model.Read(second.Where(line=>!Equipped(line)),build);
+#if TEST
+        TestRows=new[]{Describe(first,l),Describe(second,r)};
+#endif
         if(first.Any(Equipped) && second.Any(Equipped))return null;
         // A card sized to a long line can run past the fixed-width crop.
         // Re-read cut rows from each card's measured width, same capture.
@@ -283,6 +286,14 @@ sealed class Comparison {
         int usual=guessSide && noMarker?UsualSide(frame.Size,mouse):0;
         return Match(l,r,Caption(first,l),Caption(second,r),build,cards,noMarker && altEnabled,detailed,usual);
     }
+#if TEST
+    // What OCR returned for each card of the last Shift read, and which stats
+    // the model took from it (replay prints this when no comparison is built).
+    internal static string[] TestRows;
+    static string Describe(Fragment[] rows,Item item){
+        return string.Join(" ; ",rows.Select(f=>f.Text))+" => "+(item==null?"no item":item.Slot+" ["+string.Join(", ",item.Stats.Select(t=>t.Text))+"]");
+    }
+#endif
     // The detected bottom, cut at the first row below the last read text
     // where the card's dark background ends. Only ever shortens the card.
     internal static int CardEnd(Bitmap frame,Rectangle found,Item item,Fragment[] rows,Rectangle crop){

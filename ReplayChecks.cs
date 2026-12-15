@@ -162,7 +162,7 @@ static class ReplayChecks {
         Game.Fixture=frame;Game.Pointer=pointer;
         Game.ShiftDown=Game.AltDown=Game.InventoryDown=Game.OtherKey=Game.ClickDown=false;
         lens.TestTick();
-        lens.TestComparison=null;lens.TestClearHint();
+        lens.TestComparison=null;lens.TestClearHint();Comparison.TestRows=null;
         Game.InventoryDown=s.Gesture=="I";
         Game.AltDown=s.Gesture=="Alt"||s.Gesture=="Detail";
         Game.ShiftDown=s.Gesture=="Shift"||s.Gesture=="Detail";
@@ -190,6 +190,8 @@ static class ReplayChecks {
                 var side=(int)typeof(Comparison).GetField("equipped",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(cmp);
                 a.Worn=side<0?"left":side>0?"right":"unknown";
             }
+            // Say why a Shift read built no comparison: each card's OCR rows.
+            if(cmp==null && Comparison.TestRows!=null)a.Status+=" | left: "+Comparison.TestRows[0]+" | right: "+Comparison.TestRows[1];
             var hint=lens.TestHint;
             a.Hint=hint==null?"none":hint==ShiftHint.Held?"held":"one-card";
         }
