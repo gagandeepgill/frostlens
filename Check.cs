@@ -536,6 +536,26 @@ class Check {
             Expect(result.Kind==GearVerdict.CheckFirst && result.Detail.Contains("Keep") && result.Condition!=null,
                 "an unsafe bow swap offers conservative guidance");
         }
+        foreach(string unclear in new[]{"Reduced Projectile Range","to Accuracy Rating","50% Projectile Range"}){
+            var result=pair(weak,bow(335,131,new[]{unclear}));
+            Expect(result==null || result.Verdict.Kind==GearVerdict.CheckFirst,"do not skip an unclear cost: "+unclear);
+        }
+        var multi=bow(200,165,new[]{"Bow Attacks fire 2 additional Arrows"});
+        var single=bow(335,131,new[]{"Bow Attacks fire an additional Arrow",range});
+        Expect(pair(multi,single).Verdict.Kind==GearVerdict.CheckFirst,"a lower arrow count blocks a swap");
+        var losingElement=pair(bow(200,165,new[]{"Elemental Damage: 20-40"}),
+            bow(335,131,new[]{"Elemental Damage: 15-35",range}));
+        Expect(losingElement.Verdict.Kind==GearVerdict.CheckFirst,"physical gains cannot erase elemental losses");
+        var livingCost=pair(weak,bow(335,131,new[]{range,"10% reduced Mana Recovery"}));
+        Expect(livingCost.Verdict.Kind==GearVerdict.CheckFirst,"an unpriced second penalty blocks a swap");
+        Expect(pair(bow(200,165,new[]{range}),strong).Verdict.Condition.Contains("on both"),
+            "the same range modifier on both bows is not a new loss");
+        Expect(keep.Verdict.Detail.Contains("135 more bow DPS"),"KEEP explains the worn advantage instead of a swap delta");
+        var lowerSkill=bow(200,165,new[]{"+2 to Level of all Projectile Skills"});
+        Expect(pair(lowerSkill,levels).Verdict.Detail.Contains("+1 projectile skill level"),"one skill level at equal DPS");
+        var moreDamage=bow(200,131,new[]{range,"Elemental Damage: 100-140"});
+        var smallGain=bow(200,165,new[]{"Elemental Damage: 90-130"});
+        Expect(pair(smallGain,moreDamage).Verdict.Kind==GearVerdict.CheckFirst,"use combined weapon DPS for the 10% threshold");
         foreach(var extra in new[]{"Bow Attacks fire an additional Arrow","+2 to Level of all Projectile Skills",
             "+20 to Dexterity","+20% to Fire Resistance"}){
             var risk=pair(bow(200,165,new[]{extra}),strong);

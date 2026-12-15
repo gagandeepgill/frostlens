@@ -71,15 +71,25 @@ sealed class GearPick {
         return item.Properties.Any(p=>p.StartsWith("Physical Damage",StringComparison.OrdinalIgnoreCase) && read.Get("Physical damage/sec")==null ||
             p.StartsWith("Elemental Damage",StringComparison.OrdinalIgnoreCase) && read.Get("Elemental damage/sec")==null);
     }
-    static bool Arrow(Item item){
-        return item.Stats.Any(s=>Regex.IsMatch(s.Text,@"additional (arrow|projectile)",RegexOptions.IgnoreCase));
+    static int? Arrows(Item item){
+        int total=0;
+        foreach(var stat in item.Stats){
+            if(!Regex.IsMatch(stat.Text,@"additional (arrow|projectile)",RegexOptions.IgnoreCase))continue;
+            var match=Regex.Match(stat.Text,@"(?:^| )(an|[1-9]) additional (?:arrow|projectile)s?$",RegexOptions.IgnoreCase);
+            if(!match.Success)return null;
+            string count=match.Groups[1].Value;
+            total+=count.Length==2?1:int.Parse(count,CultureInfo.InvariantCulture);
+        }
+        return total;
     }
     static Edges Compare(Item worn,Item next,Reference a,Reference b){
         var edges=new Edges();
         bool bow=a.Slot=="bows";
         if(bow){
             if(BadDamage(worn,a) || BadDamage(next,b))edges.Unknown="bow damage";
-            if(Arrow(worn) && !Arrow(next))edges.Compare("Extra arrow",-1);
+            var current=Arrows(worn);var candidate=Arrows(next);
+            if(!current.HasValue || !candidate.HasValue)edges.Unknown="arrow count";
+            else if(current>candidate)edges.Compare("Extra arrow",-1);
             // Local damage modifiers and attack speed already feed the totals.
             foreach(string key in new[]{"Physical damage/sec","Elemental damage/sec","Projectile levels"}){
                 var x=a.Get(key);var y=b.Get(key);
@@ -162,6 +172,8 @@ sealed class GearPick {
     }
     static bool UnclearBow(Item item,Reference read){
         return item.Stats.Any(s=>
+            Regex.IsMatch(s.Text,"projectile range",RegexOptions.IgnoreCase) &&
+            !Regex.IsMatch(s.Text,@"^[1-9][0-9]?% (reduced|increased) projectile range$",RegexOptions.IgnoreCase) ||
             Regex.IsMatch(s.Text,@"\baccuracy\b",RegexOptions.IgnoreCase) && read.Get("Accuracy")==null ||
             Regex.IsMatch(s.Text,@"level.*projectile",RegexOptions.IgnoreCase) && read.Get("Projectile levels")==null);
     }
@@ -169,7 +181,7 @@ sealed class GearPick {
     // Both directions evaluate the stronger bow against the same alternative.
     // A range cost is a playstyle trade. These cutoffs estimate neither hit
     // chance nor character DPS. No other penalty gets this exception.
-    static GearPick BowCost(Item winner,Reference best,Reference other,bool swap){
+    static GearPick BowCost(Item winner,Item alternative,Reference best,Reference other,bool swap){
         const int maxAccuracyLoss=50,maxRangeLoss=50;
         var penalties=winner.Stats.Where(BowPenalty).ToArray();
         var accuracy=other.Get("Accuracy");
@@ -183,7 +195,8 @@ sealed class GearPick {
             if(penalties.Length!=1 || !range.Success)
                 return new GearPick("Keep equipped for now",penalties.Length==1 && penalties[0].Text.Length<=46?
                     penalties[0].Text:"Several penalties could offset the gain");
-            warning="−"+range.Groups[1].Value+"% projectile range";
+            bool shared=alternative.Stats.Any(s=>s.Text==penalties[0].Text);
+            warning=range.Groups[1].Value+"% reduced "+(shared?"range on both":"projectile range");
             if(Number(range.Groups[1].Value)>maxRangeLoss)
                 return new GearPick("Keep equipped for now",warning);
         }
@@ -194,7 +207,8 @@ sealed class GearPick {
         bool skill=levels>0 && dps>=baseline;
         if(loss>maxAccuracyLoss || !damage && !skill)
             return new GearPick("Keep equipped for now",loss>maxAccuracyLoss?"Too much accuracy lost":"Too little gain",drawback:warning);
-        string why=damage?"+"+(dps-baseline)+" bow DPS":"+"+levels+" projectile skill level"+(levels==1?"":"s");
+        string gain=(swap?"+":"")+(damage?dps-baseline:levels)+(swap?" ":" more ");
+        string why=gain+(damage?"bow DPS":"projectile skill level"+(levels==1?"":"s"));
         return new GearPick(swap?"Use candidate":"Keep equipped",why,swap?GearVerdict.Replace:GearVerdict.Keep,drawback:warning);
     }
 
@@ -211,10 +225,10 @@ sealed class GearPick {
         bool penalty=penalties.Length>0;
         if(a.Slot=="bows"){
             if(UnclearBow(worn,a) || UnclearBow(next,b))
-                return new GearPick("Keep equipped for now","Cannot read accuracy or projectile levels");
+                return new GearPick("Keep equipped for now","Check range, accuracy and skill levels");
             if(active.Wins && cost!="")return new GearPick("Keep equipped for now",cost.Length>48?"Check lost stats and requirements":cost);
             if(active.Wins || active.Loses){
-                var choice=active.Wins?BowCost(next,b,a,true):BowCost(worn,a,b,false);
+                var choice=active.Wins?BowCost(next,worn,b,a,true):BowCost(worn,next,a,b,false);
                 if(choice!=null)return choice;
             }
         }
