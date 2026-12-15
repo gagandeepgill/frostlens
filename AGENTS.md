@@ -1,0 +1,36 @@
+# FrostLens development
+
+Windows tray app for Path of Exile 2: a C# (.NET Framework 4.8) click-through overlay that reads item tooltips on a deliberate keypress and advises which gear to wear. Optional Path of Building (PoB) helpers in Python and Lua. It is for the owner's personal use. Current state, design decisions and open work: [the handoff](docs/handoff.md). Player behavior: [README](README.md).
+
+## Hard rules
+
+- Never read game memory or packets, inject, modify the client or send input to the game. Read only visible pixels, at most one local screen crop per fresh manual I, Alt or Shift press, and reprocess that same image for OCR retries. No hover scanning or timer capture. See [the screen reading policy](README.md#screen-reading-policy); no individual GGG approval is claimed.
+- While Path of Exile 2 runs, only the one installed FrostLens runs beside it: no second copy, test build, recorder or measuring script, or ad-hoc command that names the game. Build in a clean checkout away from the running executable. Test offline from saved frames, generated checks and synthetic data while the owner plays. Ask separately before any new live session, recording or deployment, and never restart the running app while the owner plays.
+- Keep private data out of the repo: `profiles.gear` and `profiles.tsv`, `poe_api_response.json`, saved PoB XML, character JSON, screenshots, captured frames and crops, logs and local copies of external engines. Back up the save locally before a migration test and use an isolated profile for development. Never overwrite an unreadable or externally changed save.
+- Keep `Exile-UI-LICENSE.txt`, `Path-of-Upgrading-LICENSE.txt` and the pinned PoB engine versions intact.
+- Never manufacture an upgrade. Never fill an unseen number from the save. When identity or a roll is missing, show the evidence and a next step.
+- Design before code: mock UI changes on real PoE 2 tooltip frames, or write a plan for non-UI work, present it as a one-page visual explainer, and wait for the owner's go-ahead before committing.
+- Make three self-critique passes and fix what you can: correctness, data preservation, then each claim against its evidence. Report only the gaps that need the owner or their PC.
+- Keep the app light on CPU and RAM. Anything that runs all the time (key timer, worker, poll) needs its interval and measured cost in the PR.
+- Get 1920x1080, English client, windowed or borderless, right-aligned inventory flawless before other layouts.
+
+## Where things are
+
+- Start with [the handoff](docs/handoff.md): where work stopped, gestures, source map, what failed and how to reproduce it.
+- Build and checks: Git Bash on x64 Windows, .NET Framework 4.8, Windows 10 SDK, English OCR. `bash build.sh`, `bash build.sh test`, `./bin/Check.exe gear-store`, `./bin/Check.exe background`. PoB extras: `bash setup-pob.sh`, then `./bin/Check.exe gear-lab integration`, `python -B tests/new_candidate.py`, `python -I -B tests/greatbow.py`. There is no GitHub CI: paste counts and exit status in the PR.
+- Cloud threads cannot build or run the C# app (it needs Windows `csc.exe` and WinRT OCR). They can read, plan, mock, review and edit; a build or check run goes to the owner's PC through a Remote Control session, and the PR says which checks ran where.
+- Owner decisions already made: [docs/decisions.md](docs/decisions.md), newest first, with the date and the owner's words. Add a line when the owner decides something that will matter after the thread ends.
+- Keep new docs under 15 KB: start a new note rather than grow one past it.
+
+## Branches and PRs
+
+After the go-ahead, work on a descriptive branch from updated main, one implementation owner per checkout, and keep the primary checkout clean. Preserve other sessions' work. Open a draft PR filled from the template, then read back the published diff and post a comment review (correctness, data preservation and evidence, separately). The owner merges and deploys. After a merge, remove the clean worktree and delete the local branch, but first move any frames, crops or saves in it to a local folder outside the worktree and say where. On the owner's PC, never touch their own checkout or the running executable. To verify an authorized upgrade, check the running executable path, build hash and save state before and after restarting only that instance.
+
+## Models and threads
+
+In Claude sessions (owner's decisions, carried over from Maple Pal Field Guide):
+
+- Pick the model for the job when the thread starts: plans, audits and designs on Fable at medium effort; research on Opus at medium; builds, fixes, reader work, mocks and reviews on Opus at medium; recipe jobs (measuring recordings, doc splits, clean-up, to-do lists) on Sonnet at medium. A session on a PC is started with the full model id.
+- Never change your own model. After two failed tries at the same check, stop and hand up with your notes. Hard-to-undo changes never go below Opus.
+- One goal per thread. After a merge, or at about 40 replies, write a short handoff note (goal, done, open, decisions, files, what not to redo) and let the next ask start a new thread from it.
+- The owner prefers parallel investigations for hard problems. Bulk reading that would flood the thread (frames, long logs, long file lists) may go to the `recording-reader` or `lookup` helper in `.claude/agents/`; each returns a summary only.

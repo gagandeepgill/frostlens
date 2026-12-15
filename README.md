@@ -2,7 +2,7 @@
 
 FrostLens is an independent project. Grinding Gear Games has no affiliation with it and does not endorse it.
 
-For development, start with the [project handoff](CLAUDE.md). It covers the current build, design decisions, test evidence and open work.
+For development, start with the [project rules](AGENTS.md) and [handoff](docs/handoff.md). The handoff covers the current build, design decisions, test evidence and open work.
 
 ## Inspect with Alt
 
