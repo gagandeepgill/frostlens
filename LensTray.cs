@@ -152,6 +152,27 @@ partial class Lens {
         menu.Items.Add("Fubgun’s Ice Shot guide",null,(s,e)=>OpenLink("https://mobalytics.gg/poe-2/builds/ice-shot-deadeye"));
         menu.Items.Add("Guide and data license",null,(s,e)=>Guide());
         menu.Items.Add(new ToolStripSeparator());
+        var keep=new ToolStripMenuItem("Keep my last 20 reads for testing"){CheckOnClick=true,
+            ToolTipText="Saves the screen area each I, Alt or Shift press already read, with where the pointer was and what FrostLens said. On this PC only. The oldest is deleted after 20. Off at every start."};
+        var openReads=new ToolStripMenuItem("Open saved reads",null,(s,e)=>OpenReads());
+        var deleteReads=new ToolStripMenuItem("Delete saved reads…",null,(s,e)=>DeleteReads());
+        keep.Click+=(s,e)=>{
+            reads.On=keep.Checked;
+            if(keep.Checked && !keptBefore){
+                keptBefore=true;
+                tray.ShowBalloonTip(5000,"Keeping your last 20 reads","Each press saves the screen area it read to "+reads.Root+" on this PC. Untick to stop.",ToolTipIcon.Info);
+            }
+        };
+        menu.Items.Add(keep);
+        menu.Items.Add(openReads);
+        menu.Items.Add(deleteReads);
+        menu.Opening+=(s,e)=>{
+            int count=reads.Count();
+            openReads.Visible=deleteReads.Visible=keep.Checked || count>0;
+            openReads.Text="Open saved reads   /   "+count+" of "+SavedReads.Keep;
+            deleteReads.Enabled=count>0;
+        };
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit FrostLens",null,(s,e)=>ExitThread());
         return menu;
     }
@@ -208,9 +229,54 @@ partial class Lens {
         using(var stream=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("license"))){
             f.Controls.Add(new TextBox{Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
                 Font=new Font("Segoe UI",11),BackColor=Color.FromArgb(18,29,42),ForeColor=Color.AliceBlue,
-                Text="FrostLens is independent and has no affiliation with or endorsement from Grinding Gear Games.\r\n\r\nPress I once to open inventory. After a short delay FrostLens checks the ten supported slots on the right. It uses saved stats and flags icon changes. Hidden modifiers require a PoB import or a tooltip. Pressing I in chat or to close inventory can also trigger one local capture. Disable Check inventory on I in the tray to stop it.\r\n\r\nHold Shift over an item to compare two visible English tooltips. Hold Shift + Alt for a detailed comparison with both checks enabled. Adding the second key starts a new comparison if the first check already ran. Release either key or click to clear details. Release both before checking again. Each new hold can read one local screen crop, even if no items are visible. Turn this off in the tray menu. Alt and Shift check visible equipment icons in that same crop. Changed icons flag old stats for review. Hold Alt over the equipped item to refresh it. The left ring is Ring 1 and the right is Ring 2. Shift can remember a marked equipped item outside the ring slots. Turning tracking off restores only unchanged manual and imported references.\r\n\r\nHover an identified item and hold Alt alone. Each hold reads at most one local screen crop, including outside inventory. Keep the pointer still. Release Alt to clear, then hold again for another item. Movement or an eight-second timeout also clears the highlights. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Import equipped gear from the tray using Path of Building 2, or check one equipped item by holding Alt. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to save the item for this build on this PC. Press I after a restart to check for changed icons. Use Alt again after a swap, especially when two items look alike. Future checks compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Shift can refresh the reference on your next comparison.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nNo images are stored. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
+                Text="FrostLens is independent and has no affiliation with or endorsement from Grinding Gear Games.\r\n\r\nPress I once to open inventory. After a short delay FrostLens checks the ten supported slots on the right. It uses saved stats and flags icon changes. Hidden modifiers require a PoB import or a tooltip. Pressing I in chat or to close inventory can also trigger one local capture. Disable Check inventory on I in the tray to stop it.\r\n\r\nHold Shift over an item to compare two visible English tooltips. Hold Shift + Alt for a detailed comparison with both checks enabled. Adding the second key starts a new comparison if the first check already ran. Release either key or click to clear details. Release both before checking again. Each new hold can read one local screen crop, even if no items are visible. Turn this off in the tray menu. Alt and Shift check visible equipment icons in that same crop. Changed icons flag old stats for review. Hold Alt over the equipped item to refresh it. The left ring is Ring 1 and the right is Ring 2. Shift can remember a marked equipped item outside the ring slots. Turning tracking off restores only unchanged manual and imported references.\r\n\r\nHover an identified item and hold Alt alone. Each hold reads at most one local screen crop, including outside inventory. Keep the pointer still. Release Alt to clear, then hold again for another item. Movement or an eight-second timeout also clears the highlights. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Import equipped gear from the tray using Path of Building 2, or check one equipped item by holding Alt. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to save the item for this build on this PC. Press I after a restart to check for changed icons. Use Alt again after a swap, especially when two items look alike. Future checks compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Shift can refresh the reference on your next comparison.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nNo images are stored unless you tick Keep my last 20 reads for testing. Then the screen area each press read stays in your FrostLens folder on this PC, newest 20 only. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
             f.ShowDialog();
         }
+    }
+    // Saved reads: the press's own crop and answer, only while the tick is on.
+    SavedReads reads=new SavedReads(SavedReads.DefaultRoot);
+#if TEST
+    public SavedReads TestReads {get{return reads;}}
+    public void TestKeepReads(string root,bool on){reads=new SavedReads(root){On=on};}
+#endif
+    SavedReads.Read reading;
+    bool keptBefore;
+    void KeepRead(Hold requested,Rectangle game,Rectangle crop){
+        reading=null;
+        if(!reads.On)return;
+        var active=profiles.Selected;
+        reading=new SavedReads.Read{Gesture=requested,At=DateTime.Now,Game=game.Size,
+            Pointer=new Point(anchor.X-game.X,anchor.Y-game.Y),Origin=new Point(crop.X-game.X,crop.Y-game.Y),
+            Stamp=BuildInfo.Sha+(BuildInfo.Dirty?"+local":""),Build=active.Custom?0:profiles.All.IndexOf(active)+1};
+    }
+    void Observe(string field,string value){if(reading!=null)reading.Observe(field,value);}
+    void Say(string message){Status(message);Observe("status",message);}
+    // Called once per press, after the answer is shown. Hands the crop over
+    // instead of copying it; without the tick the crop is freed as before.
+    void HandRead(Bitmap shot){
+        var read=reading;reading=null;
+        if(shot==null)return;
+        if(read==null){shot.Dispose();return;}
+        read.Observe("pending",SavedReads.Slots(profiles.Selected.Inventory.Pending));
+        read.Frame=shot;
+        reads.Save(read);
+    }
+    void OpenReads(){
+        try{
+            Directory.CreateDirectory(reads.Root);
+            Process.Start(new ProcessStartInfo(reads.Root){UseShellExecute=true});
+        }catch(Exception){MessageBox.Show("Windows could not open "+reads.Root+".","FrostLens");}
+    }
+    void DeleteReads(){
+        if(choosing || closing)return;
+        int count=reads.Count();
+        if(count==0)return;
+        choosing=true;Reset();
+        try{
+            if(MessageBox.Show("Delete the "+count+" saved read"+(count==1?"":"s")+" on this PC?","Delete saved reads",
+                MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            if(reads.DeleteAll()>0)MessageBox.Show("Some saved reads are in use and were kept. Close the folder and try again.","FrostLens");
+        }finally{choosing=false;}
     }
     void Status(string message){
         if(status.Text==message)return;

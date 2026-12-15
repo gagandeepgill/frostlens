@@ -6,7 +6,7 @@ using System.Windows.Forms;
 using System.Diagnostics;
 
 static class InventoryChecks {
-    static Bitmap Scene(){
+    internal static Bitmap Scene(){
         var frame=new Bitmap(2560,1369);
         using(var card=Check.Sample(true))
         using(var g=Graphics.FromImage(frame))

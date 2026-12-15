@@ -45,7 +45,8 @@ partial class Check {
         }
         if(args.Length>0 && args[0]=="slots"){
             SlotHoverChecks.Run(Expect);
-            Console.WriteLine(checks+" slot hover checks passed");
+            SavedReadsChecks.Run(Expect);
+            Console.WriteLine(checks+" slot hover and saved read checks passed");
             return;
         }
         if(args.Length>0 && args[0]=="gear-lab"){
@@ -119,6 +120,7 @@ partial class Check {
         var def=Build.Defaults();
         SlotHoverChecks.Run(Expect);
         SlotHoverChecks.Covered(Expect);
+        SavedReadsChecks.Run(Expect);
         UtilityChecks(m);
         BowIdentityChecks(m);
         PartialEquippedChecks(m);
