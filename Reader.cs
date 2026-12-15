@@ -151,6 +151,7 @@ static class Reader {
     }
 #if TEST
     public static int TestHits,TestRight;
+    public static volatile ManualResetEventSlim TestHold;
     public static bool TestFailure;
     public static void TestReset(){
         lock(recent){recent.Clear();order.Clear();TestHits=TestRight=0;TestFailure=false;}
@@ -182,6 +183,12 @@ static class Reader {
     }
     public static Task<Fragment[]> Heading(Bitmap b){return Read(b,1,heading,175,5);}
     static async Task<Fragment[]> Read(Bitmap input,double scale,Lane lane,int threshold,int factor){
+#if TEST
+        // A check that must act while recognition is still running holds it
+        // here, before the result cache, and releases it when it is done.
+        var hold=TestHold;
+        if(hold!=null)await Task.Run(()=>hold.Wait()).ConfigureAwait(false);
+#endif
         string key=Key(input,scale,threshold,factor);
         Fragment[] lines;
         if(key!=null)lock(recent){

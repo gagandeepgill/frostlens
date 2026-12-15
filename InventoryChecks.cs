@@ -322,11 +322,18 @@ static class InventoryChecks {
             expect(Game.Shots==4 && !lens.Showing,"Escape after I release cancels the delayed panel read");
             lens.TestInventoryKey(false);key(false);key(true);key(false);settle();
             expect(Game.Shots==4 && profile.Saved("boots")==boots,"the I toggle disables only this shortcut");
-            lens.TestInventoryKey(true);key(false);key(true);key(false);
-            Thread.Sleep(260);lens.TestTick();
-            if(!(Game.Shots==5 && lens.Reading))Console.WriteLine("  inventory OCR started: shots="+Game.Shots+" reading="+lens.Reading+" showing="+lens.Showing);
-            expect(Game.Shots==5 && lens.Reading,"inventory OCR started");
-            lens.TestTracking(false);settle();
+            // Hold OCR so the scan is still running when tracking is turned
+            // off. A cached heading read can otherwise finish within the tick.
+            using(var hold=new ManualResetEventSlim(false)){
+                Reader.TestHold=hold;
+                try{
+                    lens.TestInventoryKey(true);key(false);key(true);key(false);
+                    Thread.Sleep(260);lens.TestTick();
+                    expect(Game.Shots==5 && lens.Reading,"inventory OCR started");
+                    lens.TestTracking(false);
+                }finally{Reader.TestHold=null;hold.Set();}
+                settle();
+            }
             expect(!lens.Showing && profile.NeedsCheck("body armours") && profile.Saved("body armours")==null && profile.Saved("boots")==boots,
                 "disabling tracking discards late results and restores only unchanged gear");
             key(false);key(true);key(false);settle();

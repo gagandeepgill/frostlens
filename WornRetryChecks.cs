@@ -23,6 +23,7 @@ static class WornRetryChecks {
         Console.WriteLine("  retry "+(next==null?"rejected":"accepted: "+next.State));
         if(next!=null)foreach(var s in next.Stats)Console.WriteLine("    ["+s.Text+"] "+s.Detail);
     }
+    static Bitmap First;
     static string Hash(Bitmap b){
         using(var ms=new System.IO.MemoryStream()){
             b.Save(ms,System.Drawing.Imaging.ImageFormat.Bmp);
@@ -43,6 +44,17 @@ static class WornRetryChecks {
                 for(int j=0;j<rows.Length;j++)g.DrawString(rows[j],font,j<2?Brushes.Gold:blue,346,65+j*44,fmt);
             }
             Console.WriteLine("  re-render "+k+" hash "+Hash(again)+" font "+font.Name+" "+font.Size+" "+font.Unit);
+            if(k==0 && First!=null){
+                int n=0,maxd=0;var box=Rectangle.Empty;
+                for(int y=0;y<again.Height;y++)for(int x=0;x<again.Width;x++){
+                    var a=First.GetPixel(x,y);var c=again.GetPixel(x,y);
+                    int d=Math.Max(Math.Abs(a.R-c.R),Math.Max(Math.Abs(a.G-c.G),Math.Abs(a.B-c.B)));
+                    if(d==0)continue;n++;maxd=Math.Max(maxd,d);
+                    var r=new Rectangle(x,y,1,1);box=box.IsEmpty?r:Rectangle.Union(box,r);
+                }
+                Console.WriteLine("  first render differs in "+n+" pixels, max "+maxd+", within "+box);
+                for(int j=0;j<5;j++){int m=0;for(int y=65+j*44-15;y<65+j*44+15;y++)for(int x=0;x<again.Width;x++)if(First.GetPixel(x,y)!=again.GetPixel(x,y))m++;Console.WriteLine("    row "+j+": "+m);}
+            }
         }
         foreach(string face in new[]{"Georgia","Palatino Linotype","Times New Roman"})
         foreach(int size in new[]{19,20,21,22,23,24})
@@ -89,6 +101,7 @@ static class WornRetryChecks {
                 }
                 var initial=model.Read(fragments,build);
                 string before=Hash(screen);
+                if(belt)First=(Bitmap)screen.Clone();
                 var full=Lens.WornRead(screen,new Rectangle(Point.Empty,screen.Size),model,build,initial).Result;
                 var saved=Reference.Read(full,true);
                 bool ok=initial.State=="Check reading" && saved!=null && !saved.Ambiguous &&
