@@ -122,7 +122,7 @@ sealed class Comparison {
     readonly int equipped; // -1 left, +1 right, 0 unknown
     readonly bool altMatch;
     readonly Reference caption;
-    public readonly bool LeftConfirmed;
+    public readonly bool SideGuessed;
     public string Slot {get{return left.Slot;}}
     // Which card was taken as the worn one: -1 left, +1 right, 0 unknown.
     public int Side {get{return equipped;}}
@@ -137,14 +137,14 @@ sealed class Comparison {
         tracked=caption!=null && build.Track(caption);
         return tracked;
     }
-    Comparison(Reference a,Reference b,int side,string[] keys,Rectangle cards,ShiftChecklist checklist,bool fromAlt,bool altEnabled,bool leftConfirmed,Reference marked,bool incomplete,string altProblem=null){
+    Comparison(Reference a,Reference b,int side,string[] keys,Rectangle cards,ShiftChecklist checklist,bool fromAlt,bool altEnabled,bool sideGuessed,Reference marked,bool incomplete,string altProblem=null){
         caption=marked;
-        altMatch=fromAlt;LeftConfirmed=leftConfirmed;
+        altMatch=fromAlt;SideGuessed=sideGuessed;
         left=a;right=b;equipped=side;Keys=keys;Cards=cards;Checklist=checklist;
         if(incomplete || checklist.Pick!=null || (side==0 && checklist.Total>0 && !Utility.Supports(a.Slot)))
             Verdict=new VerdictBanner(checklist.Pick,side,a.Slot,altEnabled,incomplete,a,b,altProblem);
     }
-    public static Comparison Match(Item a,Item b,bool wornLeft,bool wornRight,Build build,Rectangle cards,bool allowAlt=true,bool detailed=false,bool confirmLeft=false){
+    public static Comparison Match(Item a,Item b,bool wornLeft,bool wornRight,Build build,Rectangle cards,bool allowAlt=true,bool detailed=false,int usual=0){
         if(a==null || b==null || a.Slot!=b.Slot || wornLeft&&wornRight)return null;
         var l=Reference.Read(a,forChecklist:true);
         var r=Reference.Read(b,forChecklist:true);
@@ -168,8 +168,12 @@ sealed class Comparison {
             if(saved!=null)side=saved.MatchesAlt(l)?-1:saved.MatchesAlt(r)?1:0;
         }
         bool fromAlt=side!=0 && !wornLeft && !wornRight;
-        bool manual=side==0 && confirmLeft && !build.Custom && a.Slot!="rings";
-        if(manual)side=-1;
+        // Guess only without any Alt evidence: a save that matches neither
+        // card, a failed or partial Alt or a recheck keeps its warning.
+        bool manual=side==0 && usual!=0 && !build.Custom && a.Slot!="rings" && !build.SeenOnAlt(a.Slot) &&
+            !build.Inventory.FailedAlt.Contains(a.Slot) && !build.NeedsCheck(a.Slot) &&
+            (build.Saved(a.Slot)==null || !build.Saved(a.Slot).Partial);
+        if(manual)side=usual;
         // Keep a real caption for deferred tracking. Neither inferred nor
         // manually confirmed sides may write back to the live build.
         var marked=wornLeft?l:wornRight?r:null;
@@ -225,33 +229,7 @@ sealed class Comparison {
             basis.Top-box.Bottom<=8*basis.Height &&
             Math.Abs(box.Left+box.Width/2-basis.Left-basis.Width/2)<=4*basis.Height;
     }
-    // A wide stash bow can extend beyond the detected title. Only accept
-    // a complete row from the same pixels that contains the original text.
-    static async Task<Item> BowEdges(Bitmap frame,Rectangle crop,int minX,int maxX,Fragment[] rows,Item item,Model model,Build build){
-        if(item==null || item.Slot!="bows")return item;
-        var clipped=rows.Where(f=>f.Box.Width>crop.Width*.90 &&
-            (f.Box.Left<f.Box.Height/2 || f.Box.Right>crop.Width-f.Box.Height/2)).ToArray();
-        if(clipped.Length==0)return item;
-        int pad=Math.Max(10,frame.Height/90);
-        int x=Math.Max(minX,crop.Left-pad);
-        var wider=Rectangle.FromLTRB(x,crop.Top,Math.Min(maxX,crop.Right+pad),crop.Bottom);
-        Fragment[] retry;
-        using(var image=frame.Clone(wider,PixelFormat.Format32bppArgb))
-            retry=await Reader.Scan(image).ConfigureAwait(false);
-        var patched=rows.ToArray();
-        foreach(var line in clipped){
-            var found=retry.Where(f=>Math.Abs(f.Box.Top-line.Box.Top)<line.Box.Height/3 &&
-                f.Box.Left>2 && f.Box.Right<wider.Width-2 && f.Text.Length>line.Text.Length &&
-                f.Text.IndexOf(line.Text,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
-            if(found.Length!=1)continue;
-            var box=found[0].Box;
-            box.Offset(x-crop.X,0);
-            patched[Array.IndexOf(rows,line)]=new Fragment{Text=found[0].Text,Box=box};
-        }
-        var next=model.Read(patched.Where(f=>!Equipped(f)),build);
-        return next!=null && next.Name==item.Name && next.Base==item.Base && next.Stats.Count==item.Stats.Count?next:item;
-    }
-    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true,bool detailed=false,bool confirmLeft=false){
+    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true,bool detailed=false,bool guessSide=false){
         int h=frame.Height;
         var a=Detect.Find(frame,mouse,h);
         if(a.IsEmpty)return null;
@@ -278,11 +256,13 @@ sealed class Comparison {
         var l=model.Read(first.Where(line=>!Equipped(line)),build);
         var r=model.Read(second.Where(line=>!Equipped(line)),build);
         if(first.Any(Equipped) && second.Any(Equipped))return null;
+        // A card sized to a long line can run past the fixed-width crop.
+        // Re-read cut rows from each card's measured width, same capture.
+        if(l!=null && r!=null){
+            l=await WornReader.Edges(frame,a,Detect.Body(frame,foundA,foundB),0,split,first,l,model,build,f=>!Equipped(f)).ConfigureAwait(false);
+            r=await WornReader.Edges(frame,b,Detect.Body(frame,foundB,foundA),split,frame.Width,second,r,model,build,f=>!Equipped(f)).ConfigureAwait(false);
+        }
         if(detailed && build.PobPath!=null){
-            if(l!=null && r!=null && (l.Base=="Greatbow" || r.Base=="Greatbow")){
-                l=await BowEdges(frame,a,0,split,first,l,model,build).ConfigureAwait(false);
-                r=await BowEdges(frame,b,split,frame.Width,second,r,model,build).ConfigureAwait(false);
-            }
             if(Caption(first,l))model.VerifyCandidate(r,second,frame,b);
             if(Caption(second,r))model.VerifyCandidate(l,first,frame,a);
         }
@@ -297,10 +277,11 @@ sealed class Comparison {
         int bottom=Math.Max(detectedBottom,Math.Max(LastRow(l,a,h),LastRow(r,b,h)));
         int footer=Math.Max(Footer(first,l,a),Footer(second,r,b));
         cards.Height=Math.Min(frame.Height,Math.Max(footer,Math.Min(cards.Bottom,bottom)))-cards.Top;
-        // Session-only layout choice. Never apply it over an equipped slot,
-        // outside the backpack or when a caption is partially readable.
-        bool manual=confirmLeft && noMarker && Backpack(frame.Size,mouse);
-        return Match(l,r,Caption(first,l),Caption(second,r),build,cards,noMarker && altEnabled,detailed,manual);
+        // The owner's usual layout: the worn card is on the left in the
+        // backpack and on the right in the stash or a shop. Never apply it
+        // elsewhere or when a caption is partially readable.
+        int usual=guessSide && noMarker?UsualSide(frame.Size,mouse):0;
+        return Match(l,r,Caption(first,l),Caption(second,r),build,cards,noMarker && altEnabled,detailed,usual);
     }
     // The detected bottom, cut at the first row below the last read text
     // where the card's dark background ends. Only ever shortens the card.
@@ -328,6 +309,13 @@ sealed class Comparison {
         var a=Detect.Find(frame,mouse,h);
         if(a.IsEmpty || !Detect.Find(frame,mouse,h,a).IsEmpty)return Rectangle.Empty;
         return a;
+    }
+    // Left (-1) over the backpack, right (+1) over the stash or shop panel
+    // on the left of the window, otherwise none. The frame is the whole window.
+    public static int UsualSide(Size frame,Point mouse){
+        int h=frame.Height;
+        if(Backpack(frame,mouse))return -1;
+        return mouse.X>=0 && mouse.X<h*.62 && mouse.Y>h*.11 && mouse.Y<frame.Height?1:0;
     }
     public static bool Backpack(Size frame,Point mouse){
         int h=frame.Height;
@@ -442,7 +430,7 @@ sealed class Comparison {
             int banner=offset+(goals?65:42);
             using(var bg=new LinearGradientBrush(new RectangleF(0,0,500,banner+1),Color.FromArgb(62,47,32),Color.FromArgb(18,15,15),90f))
                 g.FillRectangle(bg,1,1,498,banner);
-            if(Verdict!=null)Verdict.Draw(g,fmt,onlyVerdict && altMatch,onlyVerdict && LeftConfirmed);
+            if(Verdict!=null)Verdict.Draw(g,fmt,onlyVerdict && altMatch,onlyVerdict && SideGuessed);
             if(Checklist.Simulation!=null)
                 DrawSimulation(g,Checklist.Simulation,offset-SimulationHeight);
             g.DrawRectangle(border,1,1,498,h-2);
@@ -467,7 +455,7 @@ sealed class Comparison {
                 if(g.MeasureString(text,f,1000,fmt).Width>w)f=small;
                 using(var ink=new SolidBrush(c))g.DrawString(text,f,ink,new RectangleF(x-w/2,y-14,w,28),fmt);
             };
-            string worn=LeftConfirmed?"Worn · Manual":altMatch?"Worn · Alt match":tracked?"Equipped · tracked":"Equipped";
+            string worn=SideGuessed?"Worn · Usual side":altMatch?"Worn · Alt match":tracked?"Equipped · tracked":"Equipped";
             label(equipped<0?worn:equipped>0?"Spare":"Left item",title,Ivory,89,23+offset,152);
             label(!goals && Checklist.Fit!=null?Checklist.Fit:goals?Checklist.Profile:Reference.Label(left.Slot).ToUpperInvariant(),title,Ivory,250,23+offset,195);
             label(equipped>0?worn:equipped<0?"Spare":"Right item",title,Ivory,411,23+offset,152);
@@ -669,7 +657,7 @@ sealed class VerdictBanner {
             }
             if(!bow)line(Condition,gold);
             using(var red=new SolidBrush(Color.FromArgb(255,168,145)))
-                line(compactManual?"Manual left  ·  "+Detail:compactAlt?"Alt match  ·  "+Detail:Detail,Detail.StartsWith("Lose   ")?red:ivory);
+                line(compactManual?"Usual side  ·  "+Detail:compactAlt?"Alt match  ·  "+Detail:Detail,Detail.StartsWith("Lose   ")?red:ivory);
             line(Next,ivory);
             if(Requirement!=null){
                 using(var band=new SolidBrush(Color.FromArgb(74,45,10)))g.FillRectangle(band,5,cy-10,490,Row);

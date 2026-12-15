@@ -112,10 +112,10 @@ partial class Lens {
         var shift=new ToolStripMenuItem("Compare visible items on Shift"){Checked=true,CheckOnClick=true};
         shift.Click+=(s,e)=>{shiftEnabled=shift.Checked;Reset();};
         menu.Items.Add(shift);
-        var left=new ToolStripMenuItem("My equipped item is on the left in backpack comparisons"){
-            CheckOnClick=true,Checked=confirmLeft,
-            ToolTipText="Leave off if the tooltips switch sides. This session only. Manual comparisons never save gear."};
-        left.Click+=(s,e)=>{confirmLeft=left.Checked;Reset();};
+        var left=new ToolStripMenuItem("Guess the worn Shift card from where the item is"){
+            CheckOnClick=true,Checked=guessSide,
+            ToolTipText="Without an Alt save: left card in the backpack, right card in the stash or a shop. Untick if your tooltips switch sides. A guessed side never saves gear."};
+        left.Click+=(s,e)=>{guessSide=left.Checked;Reset();};
         menu.Items.Add(left);
         shift.ToolTipText="Hold Shift + Alt for detailed comparisons with both checks enabled. Clicking clears the details.";
         var scan=new ToolStripMenuItem("Check inventory on I"){Checked=true,CheckOnClick=true};
