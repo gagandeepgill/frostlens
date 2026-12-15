@@ -131,8 +131,8 @@ static class Detect {
     // The game sizes a card to its longest line, but Locate gives every card
     // the same width about its center. Measure the real left and right edges
     // of the card's dark background on the same capture: walk outward column
-    // by column until the share of dark pixels falls well below the share
-    // just inside the detected box. Only ever widens, never past 0.80 h, and
+    // by column until the card's border line, or until the share of dark
+    // pixels falls well below the share just inside the detected box. Only ever widens, never past 0.80 h, and
     // keeps the input edge when the inside is not dark enough to compare.
     // Two cards side by side are both dark: never cross into the other card.
     public static unsafe Rectangle Body(Bitmap frame,Rectangle card,Rectangle other=default(Rectangle)){
@@ -164,10 +164,13 @@ static class Detect {
                 int limit=dir<0?Math.Max(0,card.Left-reach):Math.Min(w-1,card.Right-1+reach);
                 if(!other.IsEmpty && dir<0 && other.Right<=card.Left)limit=Math.Max(limit,other.Right);
                 if(!other.IsEmpty && dir>0 && other.Left>=card.Right)limit=Math.Min(limit,other.Left-1);
+                // A column that is almost never dark down the card is its
+                // border line; elsewhere two columns in a row must drop.
                 int last=edge,low=0;
-                for(int x=edge+dir;dir<0?x>=limit:x<=limit;x+=2*dir){
-                    if(share(x)>=inside-15){last=x;low=0;}
-                    else if(++low>=2)break;
+                for(int x=edge+dir;dir<0?x>=limit:x<=limit;x+=dir){
+                    int dark=share(x);
+                    if(dark>=inside-15){last=x;low=0;}
+                    else if(dark<=15 || ++low>=4)break;
                 }
                 if(dir<0)left=Math.Min(left,last);else right=Math.Max(right,last+1);
             }
