@@ -48,6 +48,8 @@ static class Game {
             Down(Keys.Tab)||Down(Keys.F4)||Down(Keys.Escape)||Down(Keys.Space)||
             Down(Keys.Enter)||Down(Keys.PrintScreen));
     }}
+    // Alt, Shift or I is down: a blocked chord that includes a FrostLens key.
+    public static bool OwnKey {get{return Down(Keys.Menu)||Down(Keys.ShiftKey)||Down(Keys.I);}}
     static Hold Classify(bool alt,bool shift,bool inventory,bool blocked){
         if(blocked || (inventory && (alt || shift)))return Hold.Blocked;
         if(alt && (Down(Keys.LButton)||Down(Keys.RButton)||Down(Keys.MButton)))return Hold.Blocked;
