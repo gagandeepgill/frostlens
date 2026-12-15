@@ -511,14 +511,15 @@ partial class Lens : ApplicationContext {
                 if(shift){
                     var canInspect=altEnabled && trackEquipped;
                     bool manual=guessSide && crop.Left==game.Left && crop.Right==game.Right;
-                    var comparison=await Task.Run(()=>Comparison.Read(b,pos,model,build,canInspect,detailed,manual));
+                    string why=null;
+                    var comparison=await Task.Run(()=>Comparison.Read(b,pos,model,build,canInspect,detailed,manual,w=>why=w));
                     if(revision!=version)return;
                     if(comparison!=null)SetHoldArea(b,pos,crop,true,hasPanel,comparison.Slot);
                     if(!Valid(revision,requested) || active!=profiles.Selected)return;
                     // A Shift crop without inventory must not reuse an observation from a prior gesture.
                     if(trackEquipped)active.Inventory=build.Inventory;
                     if(comparison==null){
-                        Say("Need two readable items of the same type");
+                        Say(why??"Need two readable items of the same type");
                         var lone=await Task.Run(()=>Comparison.Lone(b,pos));
                         if(lone.IsEmpty || !Valid(revision,requested))return;
                         lone.Offset(crop.Location);

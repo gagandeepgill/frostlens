@@ -229,7 +229,7 @@ sealed class Comparison {
             basis.Top-box.Bottom<=8*basis.Height &&
             Math.Abs(box.Left+box.Width/2-basis.Left-basis.Width/2)<=4*basis.Height;
     }
-    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true,bool detailed=false,bool guessSide=false){
+    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true,bool detailed=false,bool guessSide=false,Action<string> why=null){
         int h=frame.Height;
         var a=Detect.Find(frame,mouse,h);
         if(a.IsEmpty)return null;
@@ -255,6 +255,9 @@ sealed class Comparison {
         var second=cardsText[1];
         var l=model.Read(first.Where(line=>!Equipped(line)),build);
         var r=model.Read(second.Where(line=>!Equipped(line)),build);
+#if TEST
+        TestRows=new[]{Describe(first,l),Describe(second,r)};
+#endif
         if(first.Any(Equipped) && second.Any(Equipped))return null;
         // A card sized to a long line can run past the fixed-width crop.
         // Re-read cut rows from each card's measured width, same capture.
@@ -281,8 +284,31 @@ sealed class Comparison {
         // backpack and on the right in the stash or a shop. Never apply it
         // elsewhere or when a caption is partially readable.
         int usual=guessSide && noMarker?UsualSide(frame.Size,mouse):0;
-        return Match(l,r,Caption(first,l),Caption(second,r),build,cards,noMarker && altEnabled,detailed,usual);
+        var pair=Match(l,r,Caption(first,l),Caption(second,r),build,cards,noMarker && altEnabled,detailed,usual);
+        // Windows OCR can drop a leading "20%". When that leaves the pair with
+        // no shared stat, re-read the unclear values of each card from this
+        // same capture, as Alt does (WornReader.WornRead), and match again.
+        if((pair==null || pair.Keys.Length==0) && l!=null && r!=null &&
+            (l.State=="Check reading" || r.State=="Check reading")){
+            var l2=await WornReader.WornRead(frame,a,model,build,l).ConfigureAwait(false);
+            var r2=await WornReader.WornRead(frame,b,model,build,r).ConfigureAwait(false);
+            if(!ReferenceEquals(l2,l) || !ReferenceEquals(r2,r)){
+                var again=Match(l2,r2,Caption(first,l2),Caption(second,r2),build,cards,noMarker && altEnabled,detailed,usual);
+                if(again!=null && (pair==null || again.Keys.Length>0))pair=again;
+            }
+        }
+        // Both items read as the same type but share nothing to compare.
+        if(pair==null && why!=null && l!=null && r!=null && l.Slot==r.Slot)why("No shared stats to compare on these two items");
+        return pair;
     }
+#if TEST
+    // What OCR returned for each card of the last Shift read, and which stats
+    // the model took from it (replay prints this when no comparison is built).
+    internal static string[] TestRows;
+    static string Describe(Fragment[] rows,Item item){
+        return string.Join(" ; ",rows.Select(f=>f.Text))+" => "+(item==null?"no item":item.Slot+" ["+string.Join(", ",item.Stats.Select(t=>t.Text))+"]");
+    }
+#endif
     // The detected bottom, cut at the first row below the last read text
     // where the card's dark background ends. Only ever shortens the card.
     internal static int CardEnd(Bitmap frame,Rectangle found,Item item,Fragment[] rows,Rectangle crop){
