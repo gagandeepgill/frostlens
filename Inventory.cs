@@ -94,16 +94,21 @@ sealed class Inventory {
         var result=new Icon();
         for(int i=0;i<64;i++){
             if(light[i]>mean+6*27)result.Shape|=1UL<<i;
-            if(light[i]>mean+3*27)result.Dim|=1UL<<i;
+            if(light[i]>mean+4*27)result.Dim|=1UL<<i;
         }
         return result;
     }
     static bool Changed(Icon old,Icon current){
         // A tint can push the entire shape below the normal contrast cutoff.
-        // Trust the dimmer mask only for an exact match, never to confirm Alt.
-        if((old.Shape==0 || current.Shape==0) && old.Dim==current.Dim)return false;
+        // Preserve an exact dim match across that transition. If both normal
+        // masks are empty, still detect removal of a previously dim icon.
+        ulong diff=old.Shape^current.Shape;
+        if(old.Shape==0 || current.Shape==0){
+            if(old.Dim==current.Dim)return false;
+            if(diff==0 && old.Dim!=0)diff=old.Dim^current.Dim;
+        }
         int bits=0;
-        for(ulong diff=old.Shape^current.Shape;diff!=0;diff&=diff-1)bits++;
+        for(;diff!=0;diff&=diff-1)bits++;
         return bits>=14;
     }
 

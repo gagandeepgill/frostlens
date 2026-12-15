@@ -115,6 +115,10 @@ static class InventoryChecks {
                 paint(0,4,48,tinted);scan();
                 paint(0,4,48,!tinted);scan();
                 expect(build.Saved(key)==chest,"the same dim icon survives a uniform hover tint in either direction");
+                var unchanged=build.Snapshot();
+                paint(0,0,32,false);scan();
+                expect(build.NeedsCheck(key),"removing a chest first seen under a highlight masks the old stats");
+                build=unchanged;
                 paint(4,4,156,false);scan();
                 expect(build.NeedsCheck(key),"a different shape still masks the saved stats after tinting");
             }
