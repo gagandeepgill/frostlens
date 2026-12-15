@@ -15,7 +15,7 @@ if [[ ${1:-} == -hide_banner && ${2:-} == -filters ]]; then
   exit 0
 fi
 printf '%s\\n' "$@" > "$FAKE_ARGS"
-exec sleep 60
+sleep 60
 '''
 
 

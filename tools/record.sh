@@ -96,13 +96,15 @@ start() {
     -c:v libx264 -preset ultrafast -crf 30 -pix_fmt yuv420p "$clip" > "$log" 2>&1 < /dev/null &
   local pid=$!
   disown 2>/dev/null || true
-  if $windows; then
-    pid=$(cat "/proc/$pid/winpid" 2>/dev/null || echo "$pid")
-  fi
   sleep 1
+  if $windows; then
+    # Git Bash numbers its own processes; Windows tools need the Windows pid, read once the
+    # program has started.
+    pid=$(cat "/proc/$pid/winpid" 2>/dev/null) || fail "ffmpeg stopped at once: $(tail -n 3 "$log" 2>/dev/null | tr '\n' ' ')"
+  fi
   local image
   image=$(image_of "$pid")
-  [[ -n $image ]] || fail "ffmpeg stopped at once: $(tail -n 3 "$log" 2>/dev/null | tr '\n' ' ')"
+  [[ -n $image ]] || fail "ffmpeg (pid $pid) is not running: $(tail -n 3 "$log" 2>/dev/null | tr '\n' ' ')"
   if $windows; then
     powershell -NoProfile -Command "(Get-Process -Id $pid).PriorityClass = 'BelowNormal'" >/dev/null 2>&1 || true
   fi
