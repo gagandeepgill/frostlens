@@ -64,7 +64,7 @@ static class Legend {
             }
         }
     }
-    public static Bitmap Compose(Item item,Bitmap source,Rectangle card,Rectangle game,Point mouse,Build build,bool enabled,out Point origin,Func<Rectangle,bool> free=null){
+    public static Bitmap Compose(Item item,Bitmap source,Rectangle card,Rectangle game,Point mouse,Build build,bool enabled,out Point origin,Func<Rectangle,bool> free=null,Func<Rectangle,bool> dock=null){
         bool tip,current;
         string estimate=Market.Estimate(item,DateTime.Now,out current);
         var cursor=new Point(mouse.X-card.X,mouse.Y-card.Y);
@@ -84,6 +84,8 @@ static class Legend {
             var bounds=new Rectangle(card.Location,tip?marks.Size:card.Size);
             if(lift)bounds=Rectangle.Union(bounds,header);
             if(!key.IsEmpty)bounds=Rectangle.Union(bounds,key);
+            var guide=StatGuide.Place(item,bounds,game,mouse,free,dock);
+            if(!guide.IsEmpty)bounds=Rectangle.Union(bounds,guide);
             origin=bounds.Location;
             var layer=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format32bppPArgb);
             using(var g=Graphics.FromImage(layer)){
@@ -96,6 +98,10 @@ static class Legend {
                 if(!key.IsEmpty){
                     key.Offset(-origin.X,-origin.Y);
                     Paint(g,key);
+                }
+                if(!guide.IsEmpty){
+                    guide.Offset(-origin.X,-origin.Y);
+                    StatGuide.Paint(g,guide,item,build);
                 }
             }
             return layer;

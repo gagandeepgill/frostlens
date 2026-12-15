@@ -34,6 +34,7 @@ sealed class Reference {
     };
     static readonly Dictionary<string,string> percentages=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){
         {"increased movement speed","Move speed"},{"increased attack speed","Attack speed"},
+        {"increased attack and cast speed","Attack speed"},
         {"increased projectile speed","Projectile speed"},{"increased critical hit chance","Crit increase"},
         {"increased critical hit chance for attacks","Attack crit increase"},
         {"to critical hit chance","Added crit chance"},{"to critical damage bonus","Crit bonus"},

@@ -137,9 +137,9 @@ class Marks : Glass {
         return bitmap;
     }
     public bool ShowLegend=true;
-    public void Present(Item item,Bitmap source,Rectangle card,Rectangle game,Point mouse,Build build,Func<Rectangle,bool> free=null){
+    public void Present(Item item,Bitmap source,Rectangle card,Rectangle game,Point mouse,Build build,Func<Rectangle,bool> free=null,Func<Rectangle,bool> dock=null){
         Point dst;
-        using(var bitmap=Legend.Compose(item,source,card,game,mouse,build,ShowLegend,out dst,free))
+        using(var bitmap=Legend.Compose(item,source,card,game,mouse,build,ShowLegend,out dst,free,dock))
             ShowLayer(bitmap,dst);
     }
     public void ShowLayer(Bitmap bitmap,Point dst){

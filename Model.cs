@@ -53,6 +53,7 @@ class Model {
     public static Kind Grade(string s,bool crit){
         string k=Key(s);
         if(Targets.Penalty(s))return Kind.Low;
+        if(k=="increasedattackandcastspeed" && Regex.IsMatch(s,@"^[+]?[0-9]{1,3}(?:[.,][0-9]{1,2})?% increased attack and cast speed$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant))return Kind.Attack;
         if(Has(k,"minion|spell|castspeed|melee|totem|thorns|crossbow|damagewith(maces|spears|axes)|alliesinyourpresence"))return Kind.Low;
         if(Has(k,"reducedmovementspeed|reducedattackspeed|reducedmaximumlife|lessmaximumlife|loselife|reducedresist")||s.TrimStart().StartsWith("-"))return Kind.Low;
         if(Has(k,"movementspeed|tospirit|additionalarrow|additionalprojectile|levelofallprojectile"))return Kind.Key;
