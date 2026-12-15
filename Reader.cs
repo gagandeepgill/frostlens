@@ -20,11 +20,18 @@ static class Game {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr w,StringBuilder text,int length);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr mode);
 #if TEST
-    public static bool Mock;
+    public static bool Mock,ShiftDown;
     public static int Shots;
     public static Bitmap Fixture;
     public static Point Pointer;
 #endif
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    public static bool ShiftHeld { get {
+#if TEST
+        if(Mock)return ShiftDown;
+#endif
+        return GetAsyncKeyState((int)Keys.ShiftKey)<0;
+    }}
     public static Point Mouse { get {
 #if TEST
         if(Mock)return Pointer;

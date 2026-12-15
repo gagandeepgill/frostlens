@@ -14,7 +14,7 @@ static class Detect {
         int r=game.Height*11/10;
         return Rectangle.Intersect(game,new Rectangle(mouse.X-r,mouse.Y-game.Height,2*r,2*game.Height));
     }
-    public static unsafe Rectangle Find(Bitmap bmp,Point mouse,int h){
+    public static unsafe Rectangle Find(Bitmap bmp,Point mouse,int h,params Rectangle[] exclude){
         var bits=bmp.LockBits(new Rectangle(Point.Empty,bmp.Size),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
         try{
             int w=bmp.Width, height=bmp.Height;
@@ -47,8 +47,10 @@ static class Detect {
             if(bands.Count<2||bands.Count>1100)return Rectangle.Empty;
             int best=0;
             Band seed=null;
+            double reach=exclude.Length==0 ? .83 : 1.1;
             foreach(var b in bands){
-                if(Math.Abs(b.X-mouse.X)>h*.83||Math.Abs(b.Y-mouse.Y)>h*.74)continue;
+                if(exclude.Any(r=>Math.Abs(b.X-(r.Left+r.Width/2))<h*.26))continue;
+                if(Math.Abs(b.X-mouse.X)>h*reach||Math.Abs(b.Y-mouse.Y)>h*.74)continue;
                 int score=0;
                 foreach(var c in bands)
                     if(Math.Abs(b.X-c.X)<h/30&&Math.Abs(b.Y-c.Y)<h*.18)score+=c.Score;

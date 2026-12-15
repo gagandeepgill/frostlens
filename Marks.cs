@@ -139,22 +139,24 @@ class Marks : Glass {
     public bool ShowLegend=true;
     public void Present(Item item,Bitmap source,Rectangle card,Rectangle game,Point mouse,Build build,Func<Rectangle,bool> free=null){
         Point dst;
-        using(var bitmap=Legend.Compose(item,source,card,game,mouse,build,ShowLegend,out dst,free)){
-            var dc=CreateCompatibleDC(IntPtr.Zero);
-            if(dc==IntPtr.Zero){Hide();return;}
-            IntPtr handle=IntPtr.Zero,old=IntPtr.Zero;
-            try{
-                handle=bitmap.GetHbitmap(Color.FromArgb(0));
-                old=SelectObject(dc,handle);
-                var blend=new Blend{Alpha=255,Format=1};
-                var size=bitmap.Size;var src=Point.Empty;
-                if(!UpdateLayeredWindow(Handle,IntPtr.Zero,ref dst,ref size,dc,ref src,0,ref blend,2)){Hide();return;}
-                if(!Visible)Show();
-            }finally{
-                if(old!=IntPtr.Zero)SelectObject(dc,old);
-                if(handle!=IntPtr.Zero)DeleteObject(handle);
-                DeleteDC(dc);
-            }
+        using(var bitmap=Legend.Compose(item,source,card,game,mouse,build,ShowLegend,out dst,free))
+            ShowLayer(bitmap,dst);
+    }
+    public void ShowLayer(Bitmap bitmap,Point dst){
+        var dc=CreateCompatibleDC(IntPtr.Zero);
+        if(dc==IntPtr.Zero){Hide();return;}
+        IntPtr handle=IntPtr.Zero,old=IntPtr.Zero;
+        try{
+            handle=bitmap.GetHbitmap(Color.FromArgb(0));
+            old=SelectObject(dc,handle);
+            var blend=new Blend{Alpha=255,Format=1};
+            var size=bitmap.Size;var src=Point.Empty;
+            if(!UpdateLayeredWindow(Handle,IntPtr.Zero,ref dst,ref size,dc,ref src,0,ref blend,2)){Hide();return;}
+            if(!Visible)Show();
+        }finally{
+            if(old!=IntPtr.Zero)SelectObject(dc,old);
+            if(handle!=IntPtr.Zero)DeleteObject(handle);
+            DeleteDC(dc);
         }
     }
 }
