@@ -100,7 +100,8 @@ static class ReplayCards {
     }
     static void WornCard(Scene s,int i,int width=545){
         var r=Icons[i];
-        Card(s,r.Left-width/2-18,145,i==9?690:width,Rows(i,false));
+        if(i==9)width=690;
+        Card(s,r.Left-width/2-18,145,width,Rows(i,false));
     }
     // The game's key hint beside the hovered item ("Alt Inspect", "Shift Alt Price Check").
     static void KeyHint(Scene s,Point p,int square){
