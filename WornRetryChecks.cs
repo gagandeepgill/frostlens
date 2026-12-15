@@ -9,6 +9,12 @@ static class WornRetryChecks {
         Console.WriteLine("  first read: "+initial.State);
         foreach(var s in initial.Stats)Console.WriteLine("    ["+s.Text+"] "+s.Detail+" "+s.Box);
         var gaps=initial.Stats.Where(s=>s.Detail=="value unclear").ToArray();
+        Console.WriteLine("  check image hash "+Hash(screen));
+        for(int k=0;k<3;k++){
+            Reader.TestReset();
+            using(var again=screen.Clone(new Rectangle(Point.Empty,screen.Size),System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+                Console.WriteLine("  fresh OCR "+k+": "+string.Join(" | ",Reader.Advanced(again,gaps).Result.Skip(3).Select(f=>f.Text)));
+        }
         using(var roi=screen.Clone(new Rectangle(Point.Empty,screen.Size),System.Drawing.Imaging.PixelFormat.Format32bppArgb)){
             Console.WriteLine("  advanced OCR:");
             foreach(var f in Reader.Advanced(roi,gaps).Result)Console.WriteLine("    ["+f.Text+"] "+f.Box);
@@ -16,6 +22,12 @@ static class WornRetryChecks {
         var next=full==initial?null:full;
         Console.WriteLine("  retry "+(next==null?"rejected":"accepted: "+next.State));
         if(next!=null)foreach(var s in next.Stats)Console.WriteLine("    ["+s.Text+"] "+s.Detail);
+    }
+    static string Hash(Bitmap b){
+        using(var ms=new System.IO.MemoryStream()){
+            b.Save(ms,System.Drawing.Imaging.ImageFormat.Bmp);
+            using(var sha=System.Security.Cryptography.SHA256.Create())return Convert.ToBase64String(sha.ComputeHash(ms.ToArray())).Substring(0,12);
+        }
     }
     // TEMPORARY diagnosis: what this OCR engine reads at nearby sizes.
     static void Sweep(string[] rows,Item initial,bool belt){
@@ -31,6 +43,7 @@ static class WornRetryChecks {
                 g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 for(int j=0;j<rows.Length;j++)g.DrawString(rows[j],font,j<2?Brushes.Gold:blue,346,65+j*44,fmt);
             }
+            if(face=="Georgia" && size==21)Console.WriteLine("  sweep image hash "+Hash(screen));
             var read=Reader.Advanced(screen,gaps).Result;
             Console.WriteLine("  sweep "+face+" "+size+": "+string.Join(" | ",read.Skip(3).Select(f=>f.Text)));
         }
