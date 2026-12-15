@@ -18,3 +18,7 @@ poe_api_response.json
 # Private FrostLens equipment snapshots
 *.gear
 *.gear.lock
+
+# Test screen recordings (tools/record.sh writes them outside the repo)
+*.mkv
+*.mp4
