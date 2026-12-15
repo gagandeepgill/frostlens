@@ -57,7 +57,7 @@ static class PartialGearChecks {
         var clean=item(new[]{"Storm Crown","Leatherbound Hood","Evasion Rating: 456","+135 to maximum Life"});
         var spare=item(new[]{"Spare Crown","Leatherbound Hood","Evasion Rating: 476","+170 to maximum Life"});
         var unknown=Comparison.Match(clean,spare,false,false,build,Rectangle.Empty);
-        expect(unknown!=null && unknown.Verdict.Detail.Contains("partial") && unknown.Checklist.Pick==null,
+        expect(unknown!=null && unknown.Verdict.Title==VerdictBanner.Again && unknown.Verdict.Note.Contains("partial") && unknown.Checklist.Pick==null,
             "Shift explains why a partial Alt cannot identify the equipped side");
         var lost=item(new[]{"Storm Crown","Leatherbound Hood","Evasion Rating: 456","+15 to Stun Threshold"});
         expect(!build.Inspect("helmets",lost) && build.AtPosition("helmets").Partial,"lost duplicate life cannot become a full read");

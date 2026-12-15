@@ -25,19 +25,20 @@ partial class Check {
                 build.Snapshot(),Rectangle.Empty,true,detail);
             foreach(var shown in new[]{combined,split,bow(new[]{second,first})}){
                 var result=match(shown,spare);
-                Expect(result.Verdict.Title=="KEEP" && result.Verdict.Detail.Contains(reverse?"right":"left")
+                Expect(result.Verdict.Title==VerdictBanner.Keep && result.Verdict.Kind==GearVerdict.Keep && result.Verdict.Winner==(reverse?1:-1)
                     && result.Verdict.Condition.Contains("−34 Accuracy"),"same equipped bow across normal and detailed cards");
             }
             foreach(var partial in new[]{bow(new[]{first}),bow(new[]{second}),bow(new[]{"+130 to Accuracy Rating"}),
                 bow(new[]{"+73 to Accuracy Rating","+58 to Accuracy Rating"})}){
                 var miss=match(partial,spare);
-                Expect(miss.Checklist.Pick==null && !miss.Verdict.Detail.Contains("Hold Alt") && !miss.Verdict.Next.Contains("Hold Alt"),
-                    "a mismatched Shift read explains the failed match instead of repeating the first step");
+                Expect(miss.Checklist.Pick==null && miss.Verdict.Question && miss.Verdict.Title==VerdictBanner.Which &&
+                    miss.Verdict.Note=="Shift could not match your saved bow.",
+                    "a mismatched Shift read explains the failed match");
             }
             var weak=Build.Defaults()[0];
             Expect(weak.Inspect("bows",spare),"save weaker bow");
             var upgrade=Comparison.Match(reverse?spare:split,reverse?split:spare,false,false,weak,Rectangle.Empty,true,detail);
-            Expect(upgrade.Verdict.Title=="REPLACE" && upgrade.Verdict.Detail.Contains(reverse?"right":"left"),
+            Expect(upgrade.Verdict.Title==VerdictBanner.Swap && upgrade.Verdict.Winner==(reverse?1:-1),
                 "the better bow also wins as a detailed spare");
         }
         var stashRows=new[]{"Ash Barrage","Tribal Bow","Physical Damage: 53-79","Elemental Damage: 23-36, 4-80",
@@ -53,7 +54,7 @@ partial class Check {
         Expect(stashBuild.Inspect("bows",bow(new[]{first,second,"Bow Attacks fire an additional Arrow"})),"inspect the worn stash comparison bow");
         foreach(bool reverse in new[]{true,false}){
             var pair=Comparison.Match(reverse?stash:worn,reverse?worn:stash,false,false,stashBuild.Snapshot(),Rectangle.Empty);
-            Expect(pair.Verdict.Title=="KEEP" && pair.Verdict.Detail.Contains(reverse?"right":"left") &&
+            Expect(pair.Verdict.Title==VerdictBanner.Keep && pair.Verdict.Kind==GearVerdict.Keep && pair.Verdict.Winner==(reverse?1:-1) &&
                 pair.Verdict.Condition.Contains("range"),"worn physical bow beats the mixed spare even counting its elemental damage");
         }
         Expect(Comparison.Match(combined,stash,true,false,build,Rectangle.Empty).Verdict.Kind==GearVerdict.CheckFirst,
@@ -76,7 +77,8 @@ partial class Check {
             var fresh=Build.Defaults()[0];
             Expect(!fresh.Inspect("bows",bad) && !fresh.SeenOnAlt("bows"),"duplicate or mixed Accuracy stays unconfirmed");
             var failed=Comparison.Match(bad,spare,false,false,fresh.Snapshot(),Rectangle.Empty);
-            Expect(failed.Checklist.Pick==null && !failed.Verdict.Detail.Contains("Hold Alt"),"failed Alt avoids a repeated prompt");
+            Expect(failed.Checklist.Pick==null && failed.Verdict.Title==VerdictBanner.Again && failed.Verdict.Note.StartsWith("Alt "),
+                "a failed Alt asks to read the worn item again and says why");
         }
         Expect(build.Track(Reference.Read(combined)) && build.SeenOnAlt("bows"),"same caption keeps an existing Alt match");
         Expect(build.Inspect("bows",combined),"a reread of the total keeps the split evidence");
@@ -84,18 +86,18 @@ partial class Check {
         Expect(build.Inspect("bows",combined) && build.Track(Reference.Read(spare)) && !build.SeenOnAlt("bows"),
             "a different caption clears Alt evidence");
     }
-    static void CheckBanner(Bitmap layer,GearVerdict verdict){
-        int colored=0;
-        int bottom=(int)(layer.Width*31/500.0);
-        for(int y=5;y<bottom;y++)for(int x=layer.Width/4;x<layer.Width*3/4;x++){
+    // Green for an answer, amber for a question; never the old salmon KEEP.
+    static void CheckBanner(Bitmap layer,bool question){
+        int colored=0,salmon=0;
+        int bottom=(int)(layer.Width*42/500.0);
+        for(int y=5;y<bottom;y++)for(int x=0;x<layer.Width*3/4;x++){
             var c=layer.GetPixel(x,y);
-            if(verdict==GearVerdict.Replace?c.G>150 && c.G>c.R+30 && c.G>c.B+20:
-                verdict==GearVerdict.Keep?c.R>155 && c.R>c.G+50 && c.G<c.B+30:
-                c.R>200 && c.G>150 && c.G>c.B+45)colored++;
+            if(question?c.R>200 && c.G>150 && c.G>c.B+45:c.G>150 && c.G>c.R+30 && c.G>c.B+20)colored++;
+            if(c.R>155 && c.R>c.G+50 && c.G<c.B+30)salmon++;
         }
-        Expect(colored>40,"visible verdict accent "+verdict);
-        var bg=layer.GetPixel(layer.Width/12,bottom-2);
-        Expect(Math.Max(bg.R,Math.Max(bg.G,bg.B))<65 && bg.A>230,"dark tooltip background "+verdict);
+        Expect(colored>40 && salmon==0,"visible verdict accent "+(question?"question":"answer"));
+        var bg=layer.GetPixel(layer.Width*2/3,bottom-2);
+        Expect(Math.Max(bg.R,Math.Max(bg.G,bg.B))<65 && bg.A>230,"dark tooltip background "+(question?"question":"answer"));
     }
     static void FlippedQuivers(Model model){
         var build=Build.Defaults()[0];
@@ -123,14 +125,14 @@ partial class Check {
                 "comparison includes far tooltip at either edge");
         }
         var before=Comparison.Match(worn,other,false,false,build,frame);
-        Expect(before.Verdict.LeftFact=="33% bow damage" && before.Verdict.RightFact=="8–11 fire damage" &&
-            before.Verdict.Next.Contains("spare quiver") && before.Checklist.Pick==null,"name both quivers before choosing");
+        Expect(before.Verdict.Title==VerdictBanner.Which && before.Verdict.Detail.Contains("Hold Alt on your worn quiver") &&
+            before.Verdict.Winner==0 && before.Checklist.Pick==null,"ask which quiver is worn before choosing");
         Expect(build.Inspect("quivers",worn) && worn.ReadyToCompare,"saved quiver has two readable values");
         foreach(bool flip in new[]{true,false})foreach(bool detailed in new[]{true,false}){
             var result=Comparison.Match(flip?other:worn,flip?worn:other,false,false,build,frame,true,detailed);
-            Expect(result.Verdict.Kind==GearVerdict.CheckFirst && result.Verdict.Title=="KEEP FOR NOW" &&
-                result.Verdict.Detail.Contains("physical damage") && result.Checklist.SwapRequest==null &&
-                (flip?result.Verdict.RightFact:result.Verdict.LeftFact)=="33% bow damage" &&
+            Expect(result.Verdict.Kind==GearVerdict.CheckFirst && result.Verdict.Title==VerdictBanner.Keep &&
+                result.Verdict.Winner==(flip?1:-1) && result.Verdict.Detail.Contains("two physical damage lines") &&
+                result.Checklist.SwapRequest==null && result.TagParts(flip?-1:1).Any(p=>p.Key.Contains("physical damage total unclear")) &&
                 !result.TrackEquipped(build),"ambiguous spare never wins or overwrites the Alt match");
         }
         var explicitSide=Comparison.Match(other,worn,true,false,build,frame);
@@ -138,7 +140,7 @@ partial class Check {
             "duplicated physical bonuses cannot save a captioned quiver");
         Expect(build.Inspect("quivers",worn),"refresh quiver after rejected caption");
         var changed=Comparison.Match(equipped("34","10% "),other,false,false,build,frame);
-        Expect(changed.Checklist.Pick==null && changed.Verdict.Title=="WORN ITEM UNKNOWN","different numbers never use the saved side");
+        Expect(changed.Checklist.Pick==null && changed.Verdict.Title==VerdictBanner.Which,"different numbers never use the saved side");
         var single=model.Read(new[]{"Swift Branch","Volant Quiver","10% increased attack speed"},build);
         Expect(build.Inspect("quivers",single) && !single.ReadyToCompare,"one number cannot promise an Alt match");
     }
@@ -153,50 +155,60 @@ partial class Check {
         var risky=boots(30,105,26,21);
         var items=new[]{faster,slower,risky};
         var expected=new[]{GearVerdict.Replace,GearVerdict.Keep,GearVerdict.CheckFirst};
-        var names=new[]{"REPLACE","KEEP","CHECK FIRST"};
+        var names=new[]{VerdictBanner.Swap,VerdictBanner.Keep,VerdictBanner.Keep};
         var area=new Rectangle(20,130,720,310);
         using(var frame=new Bitmap(1920,1080)){
             for(int i=0;i<items.Length;i++){
                 var pair=Comparison.Match(worn,items[i],true,false,build,area);
                 var flip=Comparison.Match(items[i],worn,false,true,build,area);
                 Expect(pair.Verdict.Kind==expected[i] && pair.Verdict.Title==names[i] &&
-                    flip.Verdict.Title==names[i],"verdict follows caption "+names[i]);
-                if(i<2)Expect(pair.Verdict.Detail.Contains(i==0?"right":"left") &&
-                    flip.Verdict.Detail.Contains(i==0?"left":"right"),"name the correct side "+names[i]);
-                else Expect(pair.Verdict.Detail.Contains("−12%") && pair.Verdict.Detail.Contains("−3 Dex"),"both swap costs");
+                    flip.Verdict.Title==names[i] && !pair.Verdict.Question,"verdict follows caption "+names[i]);
+                Expect(pair.Verdict.Winner==(i==0?1:-1) && flip.Verdict.Winner==(i==0?-1:1),"tag the correct card "+names[i]);
+                if(i==2)Expect(pair.Verdict.Detail.StartsWith("A trade, not an upgrade") && pair.Verdict.Detail.Contains("12% fire resist") &&
+                    pair.Verdict.Detail.Contains("3 Dex"),"both swap costs, said once, no chore");
+                // Without measured cards the banner names the side in words.
+                Expect(pair.Verdict.Headline==(i==0?"Swap to the right card":"Keep yours: the left card"),"untagged headline names the card "+i);
                 var box=pair.Place(frame,Point.Empty);
                 using(var layer=pair.Render(box.Size)){
-                    if(i<2)Expect(pair.Verdict.Height<=56,"compact single-line verdict");
-                    else Expect(pair.Verdict.Benefit.Contains("+10%") && pair.Verdict.Benefit.Contains("+42") &&
-                        pair.Verdict.Benefit==flip.Verdict.Benefit,"both boot gains accompany the losses in either order");
-                    CheckBanner(layer,expected[i]);
-                    if(output!=null)layer.Save(output+"-"+names[i].ToLowerInvariant().Replace(' ','-')+".png",ImageFormat.Png);
+                    Expect(pair.Verdict.Height<=100,"short verdict: headline, one reason, one note");
+                    var gains=string.Join("",pair.TagParts(1).Select(p=>p.Key));
+                    var flipped=string.Join("",flip.TagParts(-1).Select(p=>p.Key));
+                    if(i==2)Expect(gains.Contains("+10% move speed") && gains.Contains("−12% fire resist") && gains==flipped,
+                        "the spare's tag shows its gain and loss in either order");
+                    CheckBanner(layer,false);
+                    if(output!=null)layer.Save(output+"-"+i+".png",ImageFormat.Png);
                 }
             }
         }
         var unknown=Comparison.Match(worn,faster,false,false,build,area);
         var penalty=model.Read(new[]{"Bound Boots","30% increased Movement Speed","+105 to maximum Life",
             "+38% to Fire Resistance","+24 to Dexterity","20% reduced Attack Speed"},build);
-        Expect(Comparison.Match(worn,penalty,true,false,build,area).Verdict.Title=="CHECK FIRST",
-            "a penalty prevents a green banner even with better rolls");
-        Expect(Comparison.Match(worn,boots(30,45,38,24),true,false,build,area).Verdict.Title=="CHECK FIRST",
-            "a life loss and speed gain need a check");
-        Expect(unknown.Verdict.Title=="WORN ITEM UNKNOWN" && unknown.Checklist.Pick==null &&
-            unknown.Verdict.Detail.Contains("Hold Alt") && unknown.Verdict.Detail.Contains("release") && unknown.Verdict.Detail.Contains("Saved") &&
-            unknown.Verdict.Next.Contains("spare") && unknown.Verdict.Next.Contains("Shift"),"name both items and release between keys");
-        Expect(Comparison.Match(worn,worn,true,false,build,area).Verdict.Title=="CHECK FIRST","tie cannot imply a downgrade");
+        var held=Comparison.Match(worn,penalty,true,false,build,area).Verdict;
+        Expect(held.Kind==GearVerdict.CheckFirst && held.Title==VerdictBanner.Keep && held.Winner==-1 && held.Detail.Contains("drawback"),
+            "a penalty keeps yours even with better rolls");
+        var trade=Comparison.Match(worn,boots(30,45,38,24),true,false,build,area).Verdict;
+        Expect(trade.Title==VerdictBanner.Keep && trade.Detail.StartsWith("A trade, not an upgrade"),"a life loss and speed gain keep yours");
+        Expect(unknown.Verdict.Title==VerdictBanner.Which && unknown.Verdict.Question && unknown.Checklist.Pick==null &&
+            unknown.Verdict.Detail.Contains("Hold Alt") && unknown.Verdict.Detail.Contains("Saved") &&
+            unknown.Verdict.Detail.Contains("Shift answers by itself"),"ask once, with the one step");
+        var tie=Comparison.Match(worn,worn,true,false,build,area).Verdict;
+        Expect(tie.Title==VerdictBanner.Keep && tie.Kind==GearVerdict.CheckFirst && tie.Detail=="The spare has nothing better for your build.",
+            "tie cannot imply a downgrade");
+        // Owner, 15 Dec 2026: no "check" chores in an answer.
+        foreach(var v in new[]{held,trade,tie})
+            Expect(!v.Detail.StartsWith("Check") && !v.Detail.Contains("make sure") && v.Next==null,"answers give a reason, not a task");
         var custom=new Build("Test"){Custom=true,Want="movement speed"};
         Expect(Comparison.Match(Examples.Regrade(worn,custom),Examples.Regrade(faster,custom),true,false,custom,area).Verdict==null,
             "no automatic verdict from custom keywords");
         using(var frame=new Bitmap(800,600)){
             foreach(int available in new[]{60,130,220}){
-                var pair=Comparison.Match(worn,faster,true,false,build,new Rectangle(0,0,800,600-available));
+                var pair=Comparison.Match(worn,faster,true,false,build,new Rectangle(0,0,800,600-available),true,true);
                 var box=pair.Place(frame,Point.Empty);
                 Expect(box.Width==360 && box.Height<available && !box.IntersectsWith(pair.Cards),"compact verdict fits "+available);
-                Expect(available==60?box.Height<60:available==130?box.Height>110:box.Height>160,
-                    "retain as much detail as fits "+available);
+                Expect(available==60?box.Height<60:available==130?box.Height>60:box.Height>160,
+                    "retain as much detail as fits "+available+" "+box);
                 using(var layer=pair.Render(box.Size)){
-                    CheckBanner(layer,GearVerdict.Replace);
+                    CheckBanner(layer,false);
                     if(output!=null)layer.Save(output+"-"+available+".png",ImageFormat.Png);
                 }
             }
@@ -217,8 +229,8 @@ partial class Check {
         var dexBow=bow(290,165,new[]{"+24 to Dexterity"});
         var big=bow(335,131,new[]{level,range,"Bow Attacks fire an additional Arrow"});
         var guarded=pair(dexBow,big);
-        Expect(guarded.Verdict.Title=="REPLACE" && guarded.Verdict.Detail.Contains("right bow") &&
-            pair(big,dexBow).Verdict.Title=="KEEP","bow DPS and levels upgrade with a Dexterity cost");
+        Expect(guarded.Verdict.Title==VerdictBanner.Swap && guarded.Verdict.Winner==1 &&
+            pair(big,dexBow).Verdict.Title==VerdictBanner.Keep && pair(big,dexBow).Verdict.Kind==GearVerdict.Keep,"bow DPS and levels upgrade with a Dexterity cost");
         Expect(guarded.Verdict.Requirement.Contains("24 less Dex") && guarded.Verdict.Condition.Contains("50%")
             && guarded.Verdict.Condition.Contains("−34 Accuracy"),"state every cost alongside the weapon gain");
         var moreDex=bow(335,165,new[]{level,"+15 to Dexterity"});
@@ -237,13 +249,18 @@ partial class Check {
                 && early.Saved("bows")==null,"session layout never saves a bow");
             var explicitRight=Comparison.Match(dexBow,big,false,true,early,area,true,details,-1);
             Expect(!explicitRight.SideGuessed && explicitRight.Verdict.Kind==GearVerdict.Keep
-                && explicitRight.Verdict.Detail.Contains("right bow"),"caption overrides manual left");
+                && explicitRight.Verdict.Winner==1 && explicitRight.Verdict.Note.Contains("Equipped label"),"caption overrides manual left");
+            Expect(manual.Verdict.Note.StartsWith("Taken as yours: the left card"),"a guessed side says so");
             using(var scene=new Bitmap(1920,1080)){
                 var box=manual.Place(scene,Point.Empty);
                 Expect(box.Top==596 && box.Right+box.Left==area.Right+area.Left,"lower edge and midpoint");
                 using(var layer=manual.Render(box.Size)){
-                    var stripe=layer.GetPixel(15,(int)(box.Width*62/500.0));
-                    Expect(stripe.R>stripe.G && stripe.G>stripe.B,"visible amber requirement");
+                    int gold=0;
+                    for(int y=0;y<layer.Height;y++)for(int x=0;x<layer.Width;x++){
+                        var c=layer.GetPixel(x,y);
+                        if(c.R>200 && c.G>165 && c.B<160 && c.R>c.G && c.G>c.B+20)gold++;
+                    }
+                    Expect(manual.Verdict.Requirement!=null && gold>20,"visible gold requirement");
                     if(output!=null)layer.Save(output+(details?"-detail":"-dex")+".png",ImageFormat.Png);
                 }
             }
@@ -251,17 +268,17 @@ partial class Check {
         var upgrade=pair(weak,strong);
         var keep=pair(strong,weak);
         var skill=pair(weak,levels);
-        Expect(upgrade.Verdict.Title=="REPLACE" && upgrade.Verdict.Detail.Contains("right bow"),
+        Expect(upgrade.Verdict.Title==VerdictBanner.Swap && upgrade.Verdict.Winner==1,
             "equip the higher damage bow even with a known range cost");
-        Expect(keep.Verdict.Title=="KEEP" && keep.Verdict.Detail.Contains("left bow"),
+        Expect(keep.Verdict.Title==VerdictBanner.Keep && keep.Verdict.Kind==GearVerdict.Keep && keep.Verdict.Winner==-1,
             "reversing the same bows recommends the same weapon");
         Expect(skill.Verdict.Kind==GearVerdict.Replace && skill.Verdict.Detail.Contains("+3 projectile") &&
             pair(levels,weak).Verdict.Kind==GearVerdict.Keep,"projectile levels can win at equal damage");
         foreach(var item in new[]{strong,levels}){
             var right=Comparison.Match(item,weak,false,true,early,area);
             var left=Comparison.Match(weak,item,false,true,early,area);
-            Expect(right.Verdict.Kind==GearVerdict.Replace && right.Verdict.Detail.Contains("left bow") &&
-                left.Verdict.Kind==GearVerdict.Keep && left.Verdict.Detail.Contains("right bow"),"bow choice follows the equipped marker");
+            Expect(right.Verdict.Kind==GearVerdict.Replace && right.Verdict.Winner==-1 &&
+                left.Verdict.Kind==GearVerdict.Keep && left.Verdict.Winner==1,"bow choice follows the equipped marker");
             var unknown=Comparison.Match(weak,item,false,false,early,area);
             Expect(unknown.Verdict.Kind==GearVerdict.CheckFirst && unknown.Checklist.Pick==null &&
                 unknown.Verdict.Condition==null,"unmarked bows without Alt evidence have no direction");
@@ -271,7 +288,7 @@ partial class Check {
         var modest=verdict(bow(1100,115,new[]{range}));
         Expect(modest.Kind==GearVerdict.Replace && modest.Condition.Contains("−50 Accuracy"),"10% weapon DPS and 50 Accuracy");
         var close=pair(baseBow,bow(1099,115,new[]{range}));
-        Expect(close.Verdict.Kind==GearVerdict.CheckFirst && close.Verdict.Detail.Contains("Keep") &&
+        Expect(close.Verdict.Kind==GearVerdict.CheckFirst && close.Verdict.Title==VerdictBanner.Keep && close.Verdict.Winner==-1 &&
             close.Verdict.Condition.Contains("50%"),"9.9% is too close to trade range");
         foreach(var risky in new[]{
             bow(1200,114,new[]{range}),bow(1200,0,new[]{range}),bow(1200,130,new[]{"51% reduced Projectile Range"}),
@@ -281,8 +298,9 @@ partial class Check {
             bow(1200,130,new[]{range,"Elemental Damage: 20-30"}),bow(900,130,new[]{range,"+3 to Level of all Projectile Skills"})
         }){
             var result=verdict(risky);
-            Expect(result.Kind==GearVerdict.CheckFirst && result.Detail.Contains("Keep") && result.Condition!=null,
-                "an unsafe bow swap offers conservative guidance");
+            Expect(result.Kind==GearVerdict.CheckFirst && result.Title==VerdictBanner.Keep && result.Winner==-1 &&
+                result.Detail!=null && !result.Detail.StartsWith("Check") && result.Next==null,
+                "an unsafe bow swap keeps yours with a reason");
         }
         foreach(string unclear in new[]{"Reduced Projectile Range","to Accuracy Rating","50% Projectile Range"}){
             var result=pair(weak,bow(335,131,new[]{unclear}));
@@ -307,7 +325,8 @@ partial class Check {
         foreach(var extra in new[]{"Bow Attacks fire an additional Arrow","+2 to Level of all Projectile Skills",
             "+20 to Dexterity","+20% to Fire Resistance"}){
             var risk=pair(bow(200,165,new[]{extra}),strong);
-            Expect(risk.Verdict.Kind==GearVerdict.CheckFirst && risk.Verdict.Condition!=null,"range exception respects "+extra);
+            Expect(risk.Verdict.Kind==GearVerdict.CheckFirst && risk.Verdict.Title==VerdictBanner.Keep && risk.Verdict.Detail!=null,
+                "range exception respects "+extra);
         }
         using(var frame=new Bitmap(1920,1080)){
             foreach(var sample in new[]{upgrade,keep,skill,close}){
@@ -325,7 +344,8 @@ partial class Check {
         using(var small=new Bitmap(800,600)){
             var sample=Comparison.Match(weak,strong,true,false,early,new Rectangle(0,0,800,515));
             var box=sample.Place(small,Point.Empty);
-            Expect(box.Width==360 && box.Height>=52 && box.Height<=56,"compact bow verdict retains both lines");
+            Expect(box.Width==360 && sample.Verdict.Condition!=null && box.Height==(int)Math.Round(360*sample.Verdict.Height/500.0) &&
+                box.Height<=80,"compact bow verdict keeps its reason and drawback");
             using(var layer=sample.Render(box.Size)){
                 if(output!=null)layer.Save(output+"-compact.png",ImageFormat.Png);
             }
@@ -380,7 +400,10 @@ partial class Check {
         Expect(pick(hybrid,life,shield).Action==later.Action && pick(frozen,shield,life).Action=="Keep equipped for Hybrid","snapshot and reverse direction");
         foreach(var build in new[]{hybrid,frozen}){
             var pair=Comparison.Match(model.Read(life,build),model.Read(shield,build),true,false,build,area);
-            Expect(pair.Verdict.Title=="CHECK FIRST" && pair.Verdict.Condition==pair.Checklist.Pick.Action,"stage advice stays conditional");
+            Expect(pair.Verdict.Title==VerdictBanner.Keep && pair.Verdict.Kind==GearVerdict.CheckFirst &&
+                (build==hybrid?pair.Verdict.Detail=="The spare would give up the 90 life your current setup uses.":
+                    pair.Verdict.Detail=="The spare is better only for your Hybrid setup, so it isn't a sure upgrade."),
+                "stage advice keeps yours and says why "+pair.Verdict.Detail);
             Expect(pair.Checklist.Rows.First().Value=="Equipped  ·  Life  90","show the interim advantage even when not a Hybrid target");
             using(var frame=new Bitmap(1920,1080)){
                 var box=pair.Place(frame,Point.Empty);

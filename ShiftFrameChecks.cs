@@ -145,7 +145,9 @@ static class ShiftFrameChecks {
                 expect(neutral!=null && neutral.Slot==l.Slot,"read the "+l.Name+" pair without a caption");
                 expect(neutral.Delta(l.Key)=="" && neutral.Checklist.Pick==null,"no caption and no Alt reading: no side "+l.Name);
                 expect(!neutral.TrackEquipped(build),"no caption never tracks "+l.Name);
-                var box=neutral.Place(scene,l.Pointer);
+                neutral.Place(scene,l.Pointer);
+                // The banner alone; the card tags sit above the cards by design.
+                var box=neutral.BannerBox;
                 int lower=Math.Max(l.Worn.Bounds.Bottom,l.Spare.Bounds.Bottom);
                 expect(!box.IsEmpty && !box.Contains(l.Pointer) && !box.IntersectsWith(l.Worn.Bounds) && !box.IntersectsWith(l.Spare.Bounds),
                     "panel clear of both "+l.Name+" cards and the pointer "+box);

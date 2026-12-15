@@ -73,9 +73,9 @@ partial class Check {
         var fewer=read(new[]{"Fine Belt","Has 1 Charm Slot","+24 to Strength","+120 to maximum Life","+31% to Fire Resistance"});
         var belts=Comparison.Match(belt,fewer,true,false,b,Rectangle.Empty);
         Expect(belt.Matched==3 && belts.Keys.Contains("Charm slots") && belts.Delta("Charm slots")=="−2" &&
-            belts.Verdict.Kind==GearVerdict.CheckFirst && belts.Verdict.Detail.Contains("3 → 1"),"more life cannot hide lost belt slots");
+            belts.Verdict.Kind==GearVerdict.CheckFirst && belts.Verdict.Title==VerdictBanner.Keep && belts.Verdict.Detail.Contains("3 → 1"),"more life cannot hide lost belt slots");
         var unseen=read(new[]{"Fine Belt","+24 to Strength","+120 to maximum Life","+31% to Fire Resistance"});
-        Expect(Comparison.Match(belt,unseen,true,false,b,Rectangle.Empty).Verdict.Detail.Contains("check spare"),
+        Expect(Comparison.Match(belt,unseen,true,false,b,Rectangle.Empty).Verdict.Detail.Contains("3 → check spare"),
             "missing belt slot count stays unknown");
     }
     static void PartialEquippedChecks(Model model){
@@ -89,15 +89,15 @@ partial class Check {
             Expect(build.Inspect("boots",full),"seed worn boots");
             Func<Item,Item,Comparison> compare=(worn,candidate)=>Comparison.Match(left?worn:candidate,left?candidate:worn,
                 left,!left,build.Snapshot(),Rectangle.Empty,true,detailed);
-            Expect(compare(full,other).Verdict.Title=="KEEP","complete 30 vs 15 speed");
+            Expect(compare(full,other).Verdict.Title==VerdictBanner.Keep && compare(full,other).Verdict.Kind==GearVerdict.Keep,"complete 30 vs 15 speed");
             var uncertain=compare(partial,other);
-            Expect(uncertain.Verdict.Title=="CHECK FIRST" && uncertain.Verdict.Detail.Contains("boots") &&
+            Expect(uncertain.Verdict.Title==VerdictBanner.Again && uncertain.Verdict.Detail.Contains("boots") &&
                 uncertain.Checklist.Pick==null && uncertain.Checklist.Rows.Count==0 && uncertain.Keys.Length==0,
                 "partial equipped boots cannot authorize a replacement, left="+left+" detailed="+detailed);
             var manual=Comparison.Match(partial,other,false,false,build.Snapshot(),Rectangle.Empty,true,detailed,-1);
             Expect(!manual.SideGuessed && manual.Checklist.Pick==null && !manual.TrackEquipped(build),"manual left also rejects incomplete reading");
             var disabled=Comparison.Match(partial,other,true,false,build.Snapshot(),Rectangle.Empty,false,detailed);
-            Expect(disabled.Checklist.Pick==null && !disabled.Verdict.Detail.Contains("Alt"),"no disabled Alt prompt");
+            Expect(disabled.Checklist.Pick==null && !disabled.Verdict.Detail.Contains("Alt") && disabled.Verdict.Next==null,"no disabled Alt prompt");
             Expect(build.SeenOnAlt("boots") && build.Saved("boots").Get("Move speed")=="30%","cancel before writeback");
             Expect(!uncertain.TrackEquipped(build) && build.NeedsCheck("boots") && build.Saved("boots")==null,"hide rejected reference");
             Expect(compare(partial,other).Checklist.Pick==null && !build.Inspect("boots",partial),"pending keeps completeness guard");
@@ -122,7 +122,7 @@ partial class Check {
         Action<Item,Item,string> neutral=(a,b,reason)=>{
             var result=pair(a,b);
             Expect(result!=null && result.Checklist.Pick==null && result.Delta("Life")=="" &&
-                result.Verdict.Title=="WORN ITEM UNKNOWN",reason);
+                result.Verdict.Title==VerdictBanner.Which,reason);
         };
         var worn=read(rows);
         var faster=read(new[]{"Fleet March","Bound Boots","Evasion Rating: 345","30% increased Movement Speed",
@@ -155,12 +155,12 @@ partial class Check {
         }
         var weaker=read(new[]{"Dust March","Bound Boots","Evasion Rating: 211","15% increased Movement Speed",
             "+45 to maximum Life","+38% to Fire Resistance","+24 to Dexterity"});
-        Expect(pair(worn,weaker).Verdict.Title=="KEEP" && pair(weaker,worn).Verdict.Detail.Contains("right"),
+        Expect(pair(worn,weaker).Verdict.Title==VerdictBanner.Keep && pair(worn,weaker).Verdict.Winner==-1 && pair(weaker,worn).Verdict.Winner==1,
             "a weaker alternative points back to the Alt match");
         var left=pair(read(rows),faster);
         var right=pair(faster,read(rows));
-        Expect(left.Verdict.Title=="REPLACE" && left.Verdict.Detail.Contains("right") &&
-            right.Verdict.Title=="REPLACE" && right.Verdict.Detail.Contains("left") &&
+        Expect(left.Verdict.Title==VerdictBanner.Swap && left.Verdict.Winner==1 &&
+            right.Verdict.Title==VerdictBanner.Swap && right.Verdict.Winner==-1 &&
             left.Delta("Life")=="+42" && right.Delta("Life")=="+42","Alt matching follows the worn item across sides");
         Expect(Comparison.Match(worn,faster,false,true,build,Rectangle.Empty).Delta("Life")=="−42",
             "an explicit equipped caption overrides the previous Alt reading");
@@ -216,27 +216,31 @@ partial class Check {
             Expect(pair!=null,"two distinct boot cards detected");
             Expect(build.Saved("boots")==null && pair.TrackEquipped(build) && build.Saved("boots").Get("Life")=="63","only commit a completed comparison");
             Console.WriteLine("Shift fixture "+pair.Cards+" "+string.Join(", ",pair.Keys.Select(k=>k+" "+pair.Delta(k))));
-            var box=pair.Place(frame,pointer);
+            var whole=pair.Place(frame,pointer);
+            var box=pair.BannerBox;
             Expect(pair.Checklist.Pick.Action=="Use candidate if your gear allows" && pair.Checklist.Pick.Reason=="−12% Fire resist  ·  −3 Dex",
                 "show both conditions even when all targets match");
+            Expect(pair.Verdict.Title==VerdictBanner.Keep && pair.Verdict.Winner==-1 && pair.Tagged &&
+                whole.Contains(box) && whole.Top<pair.Cards.Top+60,"keep yours, with a tag above each boot card");
             using(var warning=pair.Render(box.Size)){
-                CheckBanner(warning,GearVerdict.CheckFirst);
+                CheckBanner(warning,false);
             }
             Expect(box.Top>=621 && box.Top<=628 && Math.Abs(box.Left+box.Right-2*960)<=5,
                 "Shift hugs the last modifier, not OCR padding "+box);
             using(var g=Graphics.FromImage(frame))g.FillRectangle(Brushes.Gold,box.Left,box.Top+10,box.Width,20);
-            Expect(pair.Place(frame,pointer)==box,"textured inventory below stays centered");
-            Expect(box.Height>=320,"room for the build pick, its condition and all five readings");
-            Expect(box.Height>200 && pair.Checklist.Total==3 && pair.Checklist.Left==3 && pair.Checklist.Right==3,"five shared rows and the Early boots checklist");
+            Expect(pair.Place(frame,pointer)==whole && pair.BannerBox==box,"textured inventory below stays centered");
+            // Plain Shift: the answer alone; the numbers stay with Shift + Alt.
+            Expect(box.Height<120 && pair.Checklist.Total==3 && pair.Checklist.Left==3 && pair.Checklist.Right==3,"short banner and the Early boots checklist");
             Expect(!box.IsEmpty && !box.IntersectsWith(pair.Cards) && !box.Contains(pointer),"card placement");
-            using(var layer=pair.Render(box.Size)){
+            using(var layer=pair.Render(whole.Size)){
                 if(output!=null){
-                    using(var g=Graphics.FromImage(frame))g.DrawImageUnscaled(layer,box.Location);
+                    using(var g=Graphics.FromImage(frame))g.DrawImageUnscaled(layer,whole.Location);
                     using(var image=frame.Clone(new Rectangle(357,226,1206,box.Bottom-190),PixelFormat.Format32bppArgb))
                         image.Save(output,ImageFormat.Png);
                 }
             }
-            var alternate=pair.Place(frame,new Point(box.Left+5,box.Top+5));
+            pair.Place(frame,new Point(box.Left+5,box.Top+5));
+            var alternate=pair.BannerBox;
             Expect(!alternate.IsEmpty && !alternate.IntersectsWith(pair.Cards) && alternate!=box,"move panel off cursor");
             Expect(pair.Delta("Move speed")=="+10%" && pair.Delta("Life")=="+42" && pair.Delta("Fire resist")=="−12%","OCR signed changes");
         }
@@ -255,7 +259,8 @@ partial class Check {
                 }
                 var result=Comparison.Read(uneven,pointer,model,build).Result;
                 Expect(result!=null,"read offset tooltips on both sides");
-                var anchored=result.Place(uneven,pointer);
+                result.Place(uneven,pointer);
+                var anchored=result.BannerBox;
                 Expect(anchored.Top>=709 && anchored.Top<=716 && Math.Abs(anchored.Left+anchored.Right-1920)<=5,
                     "center under the lower tooltip "+lowerLeft+" "+anchored);
             }
@@ -327,11 +332,12 @@ partial class Check {
                 list.Rows.Any(r=>r.Key=="Both" && r.Value=="Evasion"),"all four states from one OCR pair");
             Expect(pair.Delta("Life")=="+42" && pair.Delta("Evasion")=="+60" &&
                 pair.Delta("Move speed")=="" && pair.Delta("Fire resist")=="","never substitute zero for a missing roll");
-            var box=pair.Place(frame,pointer);
-            Expect(!box.IsEmpty && !box.IntersectsWith(pair.Cards) && !box.Contains(pointer),"checklist clears cards and cursor");
-            using(var layer=pair.Render(box.Size)){
+            var whole=pair.Place(frame,pointer);
+            var box=pair.BannerBox;
+            Expect(!box.IsEmpty && !box.IntersectsWith(pair.Cards) && !box.Contains(pointer) && !whole.Contains(pointer),"checklist clears cards and cursor");
+            using(var layer=pair.Render(whole.Size)){
                 if(output!=null){
-                    using(var g=Graphics.FromImage(frame))g.DrawImageUnscaled(layer,box.Location);
+                    using(var g=Graphics.FromImage(frame))g.DrawImageUnscaled(layer,whole.Location);
                     using(var image=frame.Clone(new Rectangle(357,226,1206,box.Bottom-190),PixelFormat.Format32bppArgb))
                         image.Save(output,ImageFormat.Png);
                 }
