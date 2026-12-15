@@ -32,6 +32,19 @@ static class CardWidthChecks {
         }
     }
     public static void Run(Model model,Action<bool,string> expect){
+        // Every backpack column gives worn left and every stash column worn right,
+        // at both sizes, in window coordinates (Lens converts from the Shift crop).
+        foreach(var window in new[]{new Size(2560,1369),new Size(1920,1080)}){
+            int hh=window.Height;
+            for(int col=0;col<12;col++){
+                int x=(int)(window.Width-hh*.6+hh*.59*(col+.5)/12);
+                expect(Comparison.UsualSide(window,new Point(x,(int)(hh*.7)))==-1,window.Width+" backpack column "+(col+1)+" is worn left");
+            }
+            for(int col=0;col<12;col++){
+                int x=(int)(hh*.6*(col+.5)/12);
+                expect(Comparison.UsualSide(window,new Point(x,(int)(hh*.55)))==1,window.Width+" stash column "+(col+1)+" is worn right");
+            }
+        }
         int h=1369;
         var wide=Rectangle.FromLTRB(1330,200,2392,640);
         // Detect's fixed box for this card: center +- 0.253 h, narrower than the card.
@@ -50,6 +63,34 @@ static class CardWidthChecks {
             using(var g=Graphics.FromImage(dark))g.Clear(Color.FromArgb(10,10,10));
             expect(Detect.Body(dark,fixedBox)==fixedBox,"dark on both sides keeps Detect's box");
             expect(Detect.Body(dark,Rectangle.Empty).IsEmpty,"no card, no body");
+        }
+        // A pair of wide cards at 1080: Detect's fixed boxes leave a gap past
+        // Comparison.Read's 0.16 h limit; the measured bodies don't.
+        using(var pair=new Bitmap(1920,1080)){
+            int h2=pair.Height,w2=(int)(h2*.71);
+            using(var g=Graphics.FromImage(pair)){
+                g.Clear(Color.FromArgb(92,84,70));
+                g.FillRectangle(Brushes.Black,183,230,w2,300);
+                g.FillRectangle(Brushes.Black,183+w2+16,230,w2,900-230);
+            }
+            Func<int,Rectangle> box=c=>Rectangle.FromLTRB(c-(int)(h2*.253),230,c+(int)(h2*.253),530);
+            var a=box(183+w2/2);
+            var b=box(183+w2+16+w2/2);
+            expect(b.Left-a.Right>h2*.16,"fixed boxes: gap "+(b.Left-a.Right)+" over the pair limit");
+            var ba=Detect.Body(pair,a,b);
+            var bb=Detect.Body(pair,b,a);
+            expect(bb.Left-ba.Right<=h2*.16 && bb.Left>=ba.Right && Math.Abs(ba.Left-183)<=8,
+                "measured bodies "+ba.Left+".."+ba.Right+" and "+bb.Left+".."+bb.Right+" pass the pair limit");
+        }
+        // An empty dark backpack grid beside a card gives no edge: keep Detect's.
+        using(var grid=new Bitmap(2560,h)){
+            using(var g=Graphics.FromImage(grid)){
+                g.Clear(Color.FromArgb(92,84,70));
+                g.FillRectangle(new SolidBrush(Color.FromArgb(6,8,20)),fixedBox.Left-60,0,2560-(fixedBox.Left-60),h);
+                g.FillRectangle(Brushes.Black,fixedBox.Left-40,fixedBox.Top,fixedBox.Width+40,fixedBox.Height);
+            }
+            var measured=Detect.Body(grid,fixedBox);
+            expect(measured.Right==fixedBox.Right,"dark grid to the frame edge keeps the right edge ("+measured.Right+")");
         }
         // Covered slots: the amulet and boots lie under the card's real right
         // edge but outside Detect's box. They must not read as changed.

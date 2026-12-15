@@ -16,7 +16,7 @@ static class CloudReplay{
         bool cards=args.Length==2 && args[0]=="--cards";
         if(args.Length!=1 && !cards){System.Console.Error.WriteLine("usage: replay_cloud.sh [--cards] <folder>");return 2;}
         ReplayChecks.StubbedOcr=true;
-        if(cards)System.Console.WriteLine(ReplayCards.Write(args[1])+" generated 1920x1080 cases written to "+args[1]);
+        if(cards)System.Console.WriteLine(ReplayCards.Write(args[1])+" generated cases (1920x1080, stash also 2560x1369) written to "+args[1]);
         return ReplayChecks.Run(args[args.Length-1]);
     }
 }

@@ -145,33 +145,53 @@ static class Detect {
             int rowStep=Math.Max(2,h/300),reach=Math.Max(0,(int)(h*.80)-card.Width);
             byte* scan=(byte*)bits.Scan0;
             int stride=bits.Stride;
-            Func<int,int> share=x=>{
-                int dark=0,n=0;
-                for(int y=top;y<bottom;y+=rowStep,n++){
-                    byte* p=scan+y*stride+4*x;
-                    if(p[1]<42 && p[0]<60 && p[2]<60)dark++;
-                }
-                return n==0?0:dark*100/n;
+            Func<int,int,bool> dark=(x,y)=>{
+                byte* p=scan+y*stride+4*x;
+                return p[1]<42 && p[0]<60 && p[2]<60;
             };
             int left=card.Left,right=card.Right;
+            var rows=new List<int>();
+            Func<int,int> share=x=>{
+                int n=0;
+                foreach(int y in rows)if(dark(x,y))n++;
+                return rows.Count==0?0:n*100/rows.Count;
+            };
             for(int dir=-1;dir<=1;dir+=2){
                 int edge=dir<0?card.Left:card.Right-1;
+                // Measure only on rows where the card is dark just inside this
+                // edge: Detect's box can run past the card's top or bottom.
+                rows.Clear();
+                for(int y=top;y<bottom;y+=rowStep){
+                    int n=0;
+                    for(int i=1;i<=4;i++)if(dark(edge-dir*i*h/120,y))n++;
+                    if(n>=3)rows.Add(y);
+                }
+                if(rows.Count*rowStep<h/20)continue;
                 // The inside reference: a few columns just inside the edge.
                 int inside=0;
                 for(int i=1;i<=4;i++)inside+=share(edge-dir*i*h/120);
                 inside/=4;
                 if(inside<70)continue;
                 int limit=dir<0?Math.Max(0,card.Left-reach):Math.Min(w-1,card.Right-1+reach);
+                int open=limit;
                 if(!other.IsEmpty && dir<0 && other.Right<=card.Left)limit=Math.Max(limit,other.Right);
                 if(!other.IsEmpty && dir>0 && other.Left>=card.Right)limit=Math.Min(limit,other.Left-1);
+                bool clamped=limit!=open;
                 // A column that is almost never dark down the card is its
-                // border line; elsewhere two columns in a row must drop.
+                // border line; elsewhere four columns in a row must drop.
                 int last=edge,low=0;
+                bool ended=false;
                 for(int x=edge+dir;dir<0?x>=limit:x<=limit;x+=dir){
-                    int dark=share(x);
-                    if(dark>=inside-15){last=x;low=0;}
-                    else if(dark<=15 || ++low>=4)break;
+                    int column=share(x);
+                    if(column>=inside-15){last=x;low=0;}
+                    else if(column<=15 || ++low>=4){ended=true;break;}
                 }
+                // A drop in the last few columns of the frame is the frame, not the card.
+                if(ended && (last<=h/100 || last>=w-1-h/100))ended=false;
+                // Dark all the way to the reach limit (an empty backpack grid
+                // behind the card) is no edge: keep Detect's. The other card
+                // and a frame edge close by are real ends.
+                if(!ended && !clamped && Math.Abs(last-edge)>h/40)continue;
                 if(dir<0)left=Math.Min(left,last);else right=Math.Max(right,last+1);
             }
             if(right-left>h*.80)return card;

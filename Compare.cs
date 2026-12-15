@@ -167,6 +167,14 @@ sealed class Comparison {
             // worn reference may match. GearPick still blocks a swap.
             if(saved!=null)side=saved.MatchesAlt(l)?-1:saved.MatchesAlt(r)?1:0;
         }
+        // A Broadhead Quiver with a physical prefix saves partial, so Alt never
+        // counts it as seen (Build.Inspect). Its exact save this session still
+        // marks the worn side; a restored, rechecked or failed save does not.
+        if(side==0 && allowAlt && !build.Custom && a.Slot=="quivers" && l.Name!=r.Name && !build.NeedsCheck(a.Slot) &&
+            !build.Restored(a.Slot) && !build.Inventory.FailedAlt.Contains(a.Slot)){
+            var saved=build.Saved(a.Slot);
+            if(saved!=null)side=saved.MatchesPartialQuiver(l)?-1:saved.MatchesPartialQuiver(r)?1:0;
+        }
         bool fromAlt=side!=0 && !wornLeft && !wornRight;
         // Guess only without any Alt evidence: a save that matches neither
         // card, a failed or partial Alt or a recheck keeps its warning.
@@ -229,22 +237,30 @@ sealed class Comparison {
             basis.Top-box.Bottom<=8*basis.Height &&
             Math.Abs(box.Left+box.Width/2-basis.Left-basis.Width/2)<=4*basis.Height;
     }
-    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true,bool detailed=false,bool guessSide=false,Action<string> why=null){
+    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true,bool detailed=false,int usualSide=0,Action<string> why=null){
         int h=frame.Height;
         var a=Detect.Find(frame,mouse,h);
         if(a.IsEmpty)return null;
         var b=Detect.Find(frame,mouse,h,a);
         if(b.IsEmpty || !Detect.Find(frame,mouse,h,a,b).IsEmpty)return null;
         if(a.Left>b.Left){var swap=a;a=b;b=swap;}
-        if(a.Width<h*.30 || b.Width<h*.30 || b.Left-a.Right>h*.16 ||
+        // Detect gives every card one fixed width. Cards sized to a long
+        // line (a bow) are wider, so measure the gap and crop each card
+        // from its measured body, never across into the other card.
+        var bodyA=Detect.Body(frame,a,b);
+        var bodyB=Detect.Body(frame,b,a);
+        if(a.Width<h*.30 || b.Width<h*.30 || bodyB.Left-bodyA.Right>h*.16 ||
             Math.Min(a.Bottom,b.Bottom)-Math.Max(a.Top,b.Top)<h*.055)return null;
         // Separate adjacent cards before OCR. Keep room for the equipped caption.
-        int split=(a.Right+b.Left)/2;
+        int split=bodyA.Right<=bodyB.Left?(bodyA.Right+bodyB.Left)/2:(a.Right+b.Left)/2;
         var foundA=a;
         var foundB=b;
         var bounds=new Rectangle(Point.Empty,frame.Size);
-        a=Rectangle.Intersect(bounds,Rectangle.FromLTRB(a.Left,a.Top-h/18,Math.Min(split,a.Right),a.Bottom+h/23));
-        b=Rectangle.Intersect(bounds,Rectangle.FromLTRB(Math.Max(split,b.Left),b.Top-h/18,b.Right,b.Bottom+h/23));
+        // Keep today's crop for a card about Detect's width: widen only a
+        // side whose measured edge is well past Detect's.
+        Func<int,int,int> wide=(found,measured)=>Math.Abs(measured-found)>h/25?measured:found;
+        a=Rectangle.Intersect(bounds,Rectangle.FromLTRB(wide(a.Left,bodyA.Left),a.Top-h/18,Math.Min(split,wide(a.Right,bodyA.Right)),a.Bottom+h/23));
+        b=Rectangle.Intersect(bounds,Rectangle.FromLTRB(Math.Max(split,wide(b.Left,bodyB.Left)),b.Top-h/18,wide(b.Right,bodyB.Right),b.Bottom+h/23));
         Fragment[][] cardsText;
         // Clone both crops from the one capture before either reader starts.
         // WhenAll preserves card order even if the right side finishes first.
@@ -262,8 +278,8 @@ sealed class Comparison {
         // A card sized to a long line can run past the fixed-width crop.
         // Re-read cut rows from each card's measured width, same capture.
         if(l!=null && r!=null){
-            l=await WornReader.Edges(frame,a,Detect.Body(frame,foundA,foundB),0,split,first,l,model,build,f=>!Equipped(f)).ConfigureAwait(false);
-            r=await WornReader.Edges(frame,b,Detect.Body(frame,foundB,foundA),split,frame.Width,second,r,model,build,f=>!Equipped(f)).ConfigureAwait(false);
+            l=await WornReader.Edges(frame,a,bodyA,0,split,first,l,model,build,f=>!Equipped(f)).ConfigureAwait(false);
+            r=await WornReader.Edges(frame,b,bodyB,split,frame.Width,second,r,model,build,f=>!Equipped(f)).ConfigureAwait(false);
         }
         if(detailed && build.PobPath!=null){
             if(Caption(first,l))model.VerifyCandidate(r,second,frame,b);
@@ -282,8 +298,9 @@ sealed class Comparison {
         cards.Height=Math.Min(frame.Height,Math.Max(footer,Math.Min(cards.Bottom,bottom)))-cards.Top;
         // The owner's usual layout: the worn card is on the left in the
         // backpack and on the right in the stash or a shop. Never apply it
-        // elsewhere or when a caption is partially readable.
-        int usual=guessSide && noMarker?UsualSide(frame.Size,mouse):0;
+        // elsewhere or when a caption is partially readable. The caller works
+        // it out from the whole window: a Shift crop near an edge is narrower.
+        int usual=noMarker?usualSide:0;
         var pair=Match(l,r,Caption(first,l),Caption(second,r),build,cards,noMarker && altEnabled,detailed,usual);
         // Windows OCR can drop a leading "20%". When that leaves the pair with
         // no shared stat, re-read the unclear values of each card from this
@@ -337,7 +354,7 @@ sealed class Comparison {
         return a;
     }
     // Left (-1) over the backpack, right (+1) over the stash or shop panel
-    // on the left of the window, otherwise none. The frame is the whole window.
+    // on the left of the window, otherwise none. Window size and window coordinates.
     public static int UsualSide(Size frame,Point mouse){
         int h=frame.Height;
         if(Backpack(frame,mouse))return -1;
