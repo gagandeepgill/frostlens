@@ -333,8 +333,12 @@ sealed class Comparison {
         // Each card's own box for its tag: the title rule on top, its measured
         // sides and its read bottom. Same capture; no tag without a top.
         if(pair!=null){
-            pair.LeftCard=Visible(frame,foundA,bodyA,Math.Min(foundA.Bottom,CardEnd(frame,foundA,l,first,a)));
-            pair.RightCard=Visible(frame,foundB,bodyB,Math.Min(foundB.Bottom,CardEnd(frame,foundB,r,second,b)));
+            // Over a plain dark backdrop the measured sides can run into the
+            // gap; the tags stop either side of the split so they never meet.
+            var sideA=Rectangle.FromLTRB(bodyA.Left,bodyA.Top,Math.Min(bodyA.Right,split-2),bodyA.Bottom);
+            var sideB=Rectangle.FromLTRB(Math.Max(bodyB.Left,split+2),bodyB.Top,bodyB.Right,bodyB.Bottom);
+            pair.LeftCard=Visible(frame,foundA,sideA,Math.Min(foundA.Bottom,CardEnd(frame,foundA,l,first,a)));
+            pair.RightCard=Visible(frame,foundB,sideB,Math.Min(foundB.Bottom,CardEnd(frame,foundB,r,second,b)));
         }
         // Both items read as the same type but share nothing to compare.
         if(pair==null)miss(2,l==null || r==null?ShiftMiss.Unread:l.Slot!=r.Slot?ShiftMiss.Types:ShiftMiss.NoShared,l,r);
