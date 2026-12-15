@@ -20,7 +20,11 @@ Refused while the game runs:
 - Check.exe in any mode but gear-store, background and gear-lab: the others open windows or are
   not known to be offline;
 - the game's name on a line with a process tool (Get-Process, tasklist, wmic and the like);
-- a screen capture, input or memory call (CopyFromScreen, SendInput, ReadProcessMemory...).
+- a screen capture, input or memory call (CopyFromScreen, SendInput, ReadProcessMemory...);
+- tools/record.sh, the one capture allowed beside the game, unless it is this checkout's own copy
+  run as `start [1-30]`, `stop` or `status` with nothing in the command that sets NAME=value in front
+  of it or names its test settings (FROSTLENS_RECORD_*, FROSTLENS_FFMPEG). A session runs it
+  only after the owner asked for a recording in the thread (AGENTS.md).
 Reading files, git and gh stay allowed, and so do clean-checkout builds and the offline checks.
 
 It reads the command's text, so it stops slips, not a script that hides what it starts. Codex
@@ -69,6 +73,9 @@ BUILDERS = re.compile(r'^(?:csc)(?:\.exe)?$', re.I)
 MOVES = {'cd', 'chdir', 'pushd', 'set-location', 'sl', 'popd'}
 SEGMENT = re.compile(r'\|\||&&|[|;&\n]')
 TOKEN = re.compile(r'"([^"]*)"|\'([^\']*)\'|(\S+)')
+RECORDER = Path(__file__).resolve().parent / 'record.sh'
+RECORD_SETTINGS = re.compile(r'FROSTLENS_(?:RECORD_\w*|FFMPEG)')
+RECORD_ARGS = re.compile(r'^(?:start(?: (?:[1-9]|[12]\d|30))?|stop|status)$')
 RULE = 'While Path of Exile 2 runs, only the one installed FrostLens runs beside it (AGENTS.md hard rule).'
 
 
@@ -199,6 +206,22 @@ def build_reason(words, name, where, used):
     return None
 
 
+def record_reason(first, words, at, where):
+    """Why this run of record.sh is refused beside the game, or None."""
+    if any(re.match(r'^\w+=', w) for w in first + words[:at]):
+        return 'it sets NAME=value in front of tools/record.sh; run the script with its own settings'
+    path = place(words[at], where)
+    try:
+        same = path is not None and os.path.normcase(str(path.resolve())) == os.path.normcase(str(RECORDER))
+    except OSError:
+        same = False
+    if not same:
+        return f"it runs a record.sh that is not this checkout's tools/record.sh ({words[at]})"
+    if not RECORD_ARGS.match(' '.join(words[at + 1:])):
+        return 'it runs tools/record.sh with arguments other than start [1-30], stop or status'
+    return None
+
+
 def why_refused(command, cwd, open_now, used=in_use):
     """(reason, beside_game): why `command` is refused, or None to let it run, and whether the
     reason is the game being open."""
@@ -222,6 +245,14 @@ def why_refused(command, cwd, open_now, used=in_use):
             if names_game and LOOKUP.match(name):
                 found.append('it looks up Path of Exile with a process tool')
             if name in READERS:
+                continue
+            if name == 'record.sh':
+                reason = record_reason(first, words, at, where)
+                if not reason and RECORD_SETTINGS.search(command):
+                    reason = ("it changes tools/record.sh's settings (FROSTLENS_RECORD_*, FROSTLENS_FFMPEG), "
+                              'which are for tests with the game closed')
+                if reason:
+                    found.append(reason + ' (a recording beside the game)')
                 continue
             if KILLERS.match(name) and re.search(r'frostlens', segment, re.I):
                 found.append('it stops FrostLens; never restart the running app while the owner plays')

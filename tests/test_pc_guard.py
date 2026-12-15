@@ -110,6 +110,35 @@ class GuardTest(unittest.TestCase):
             self.refused(command, 'a screen capture, input or memory call')
             self.allowed(command, game=False)
 
+    def test_record_script_allowed_beside_game(self):
+        recorder = ROOT / 'tools' / 'record.sh'
+        for command in ('bash tools/record.sh start', 'bash tools/record.sh start 1', 'bash tools/record.sh start 30',
+                        './tools/record.sh stop', 'bash tools/record.sh status', f'bash {recorder} start 10',
+                        f'cd {ROOT} && bash tools/record.sh start 5', 'bash -c "bash tools/record.sh stop"',
+                        'grep FROSTLENS_FFMPEG tools/record.sh', 'cat tools/record.sh'):
+            self.allowed(command, cwd=ROOT)
+        self.allowed('bash record.sh status', cwd=ROOT / 'tools')
+
+    def test_record_script_refused_beside_game_unless_exact(self):
+        copy = self.clean / 'tools' / 'record.sh'
+        copy.parent.mkdir()
+        copy.write_text('')
+        for command, holds in (
+                ('bash tools/record.sh start 31', 'arguments other than'),
+                ('bash tools/record.sh start 0', 'arguments other than'),
+                ('bash tools/record.sh start 10 --fps 60', 'arguments other than'),
+                ('bash tools/record.sh', 'arguments other than'),
+                ('bash tools/record.sh begin', 'arguments other than'),
+                ('FROSTLENS_FFMPEG=/tmp/x bash tools/record.sh start', 'NAME=value'),
+                ('env FROSTLENS_RECORD_OUT=. bash tools/record.sh start', 'NAME=value'),
+                ('export FROSTLENS_RECORD_OUT=.; bash tools/record.sh start', "record.sh's settings"),
+                (f'bash {copy} start', "not this checkout's tools/record.sh"),
+                ('bash "$X/record.sh" start', "not this checkout's tools/record.sh")):
+            self.refused(command, holds, cwd=ROOT)
+            self.allowed(command, game=False, cwd=ROOT)
+        self.refused('bash tools/record.sh start', "not this checkout's tools/record.sh", cwd=self.clean)
+        self.refused('ffmpeg -f lavfi -i ddagrab=output_idx=0 out.mkv', 'a screen capture', cwd=ROOT)
+
     def test_reading_stays_allowed(self):
         for command in ('git status -sb', 'git log --oneline -5', 'grep -n CopyFromScreen Reader.cs',
                         'grep -rn "PathOfExile" *.cs', 'cat Reader.cs | grep OpenProcess',
