@@ -13,6 +13,8 @@ sealed class ShiftChecklist {
     public readonly string Profile,Summary;
     public readonly GearPick Pick;
     public readonly int Left,Right,Total;
+    public readonly string Fit,SwapRequest,LeftFit,RightFit;
+    public string Simulation;
     public readonly List<KeyValuePair<string,string>> Rows=new List<KeyValuePair<string,string>>();
 
     public readonly Dictionary<int,string> Reasons=new Dictionary<int,string>();
@@ -49,6 +51,22 @@ sealed class ShiftChecklist {
             if(Pick!=null && Pick.Before!=null){
                 var warning=new KeyValuePair<string,string>(build.Hybrid?"Before Hybrid":"Before Critical",Pick.Before);
                 Rows.Add(warning);
+            }
+        }
+        if(Pick!=null && Pick.Verdict!=GearVerdict.CheckFirst && !left.Ambiguous && !right.Ambiguous &&
+            !build.DifferentImport && !build.NeedsCheck(a.Slot) &&
+            (a.Slot!="rings" || (!build.Inventory.Pending.Contains("rings") && !build.Inventory.Pending.Contains("rings2")))){
+            var x=GearScore.Rate(a,build);
+            var y=GearScore.Rate(b,build);
+            if(x!=null && y!=null){
+                LeftFit="Fit "+x.Points+"/100";
+                RightFit="Fit "+y.Points+"/100";
+                Fit="Fit   "+x.Points+" / "+y.Points;
+                if(detailed && build.PobPath!=null && a.Name!=a.Base && b.Name!=b.Base &&
+                    a.Name!=b.Name && a.Stats.Count>=2 && b.Stats.Count>=2){
+                    SwapRequest=PobSwap.Request(build.PobPath,equipped<0?a:b,equipped<0?b:a);
+                    Simulation="PoB   ·   Checking saved items…";
+                }
             }
         }
         if(detailed)return;
@@ -244,7 +262,7 @@ sealed class Comparison {
         }
         return Rectangle.Empty;
     }
-    int AdviceHeight {get{return Verdict==null?0:Verdict.Height;}}
+    int AdviceHeight {get{return (Verdict==null?0:Verdict.Height)+(Checklist.Simulation==null?0:22);}}
     int Extra {get{return 30+Checklist.Rows.Count*25;}}
     int Height(int width,int count,bool goals){
         // With no numbers below the checklist, reclaim the divider and table padding.
@@ -277,9 +295,21 @@ sealed class Comparison {
             using(var bg=new LinearGradientBrush(new RectangleF(0,0,500,banner+1),Color.FromArgb(62,47,32),Color.FromArgb(18,15,15),90f))
                 g.FillRectangle(bg,1,1,498,banner);
             if(Verdict!=null)Verdict.Draw(g,fmt,onlyVerdict && altMatch,onlyVerdict && LeftConfirmed);
+            if(Checklist.Simulation!=null)
+                PanelView.Label(g,Checklist.Simulation,16,offset-21,470,16,PanelView.Ice,true,false,true);
             g.DrawRectangle(border,1,1,498,h-2);
             g.DrawRectangle(inset,4,4,492,h-8);
-            if(onlyVerdict)return layer;
+            if(onlyVerdict){
+                if(Checklist.Fit!=null){
+                    using(var patch=new SolidBrush(Color.FromArgb(32,25,21))){
+                        g.FillRectangle(patch,32,7,116,21);
+                        g.FillRectangle(patch,352,7,116,21);
+                    }
+                    PanelView.Label(g,Checklist.LeftFit,39,9,104,15,PanelView.Ice,true,false,true);
+                    PanelView.Label(g,Checklist.RightFit,359,9,104,15,PanelView.Ice,true,false,true);
+                }
+                return layer;
+            }
             g.DrawLine(border,6,banner,494,banner);
             foreach(int x in new[]{14,250,486}){
                 Marks.Diamond(g,x,banner,5,Brass);
@@ -291,12 +321,12 @@ sealed class Comparison {
             };
             string worn=LeftConfirmed?"Worn · Manual":altMatch?"Worn · Alt match":tracked?"Equipped · tracked":"Equipped";
             label(equipped<0?worn:equipped>0?"Candidate":"Left item",title,Ivory,89,23+offset,152);
-            label(goals?Checklist.Profile:Reference.Label(left.Slot).ToUpperInvariant(),title,Ivory,250,23+offset,195);
+            label(!goals && Checklist.Fit!=null?Checklist.Fit:goals?Checklist.Profile:Reference.Label(left.Slot).ToUpperInvariant(),title,Ivory,250,23+offset,195);
             label(equipped>0?worn:equipped<0?"Candidate":"Right item",title,Ivory,411,23+offset,152);
             if(goals){
                 string suffix="/"+Checklist.Total+(Checklist.Total==1?" target":" targets");
-                label(Checklist.Left+suffix,small,Ivory,89,46+offset,145);
-                label(Checklist.Right+suffix,small,Ivory,411,46+offset,145);
+                label(Checklist.LeftFit ?? (Checklist.Left+suffix),small,Ivory,89,46+offset,145);
+                label(Checklist.RightFit ?? (Checklist.Right+suffix),small,Ivory,411,46+offset,145);
                 label(Checklist.Summary,small,Color.Wheat,250,46+offset,190);
                 bool numbers=Keys.Length>0 && size.Height>=Height(size.Width,1,true);
                 int rowY=(numbers?85:81)+offset;

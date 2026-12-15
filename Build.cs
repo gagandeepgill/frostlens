@@ -21,6 +21,7 @@ class Build {
     // Session only. Presets share a change notification, never another preset's gear.
     List<Build> presets;
     string sourceKey;
+    public string PobPath,PobRevision;
     public string LastImportKey {get;private set;}
     public static string ImportLabel(string key){
         return key==null?null:string.Join("   /   ",key.Split('\t').Where(s=>s.Length>0));
@@ -31,6 +32,7 @@ class Build {
         return Source==null?"":(DifferentImport?"Different import   /   ":"")+Source;
     }}
     public void SetImport(string source){
+        PobPath=PobRevision=null;
         sourceKey=source;
         LastImportKey=source;
         if(presets==null)return;

@@ -64,6 +64,8 @@ static class StatGuide {
             string title=build.Name+"   /   "+Reference.Label(item.Slot).ToUpperInvariant();
             bool unclear=item.State=="Check reading";
             string count=unclear?"Check numbers":item.Matched+" of "+item.Targets.Length+" found";
+            var fit=GearScore.Rate(item,build);
+            if(fit!=null)count="Fit "+fit.Points+"/100   ·   "+item.Matched+"/"+item.Targets.Length;
             if(item.Targets.Length>Limit)count+="   ·   "+(item.Targets.Length-Limit)+" more";
             PanelView.Label(g,title,15,7,295,19,PanelView.Gold,true,false,true);
             PanelView.Label(g,count,312,9,183,16,PanelView.White,false,true,true);

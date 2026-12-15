@@ -32,7 +32,8 @@ sealed class GearScore {
         return Math.Min(1,value/cap);
     }
     public static GearScore Rate(Item item,Build build){
-        if(item==null || build.Custom || item.State=="Check reading" || item.State=="Off build" ||
+        // Greatbow has an implicit range penalty that OCR can drop (#32).
+        if(item==null || string.Equals(item.Base,"Greatbow",StringComparison.OrdinalIgnoreCase) || build.Custom || item.State=="Check reading" || item.State=="Off build" ||
             item.Stats.Any(s=>s.Detail=="value unclear" || Targets.Penalty(s.Text)))return null;
         var targets=Targets.For(build,item.Slot);
         if(targets.Length==0 || targets.Any(t=>!goals.ContainsKey(t.Name)))return null;

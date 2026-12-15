@@ -66,7 +66,6 @@ class Lens : ApplicationContext {
     [STAThread] static void Main(string[] args){
         Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
         Application.EnableVisualStyles();
-        if(args.Contains("--gear-lab")){Application.Run(new GearLab(new Model(),Build.Defaults()[0]));return;}
         bool first;
         using(var mutex=new Mutex(true,@"Local\FrostLensIceShot",out first)){
             if(!first){
@@ -125,7 +124,10 @@ class Lens : ApplicationContext {
         import.DropDownItems.Add("Weapon set 1…",null,(s,e)=>ImportGear(1));
         import.DropDownItems.Add("Weapon set 2…",null,(s,e)=>ImportGear(2));
         menu.Items.Add(import);
-        menu.Items.Add("Gear score and PoB swap…",null,(s,e)=>{using(var lab=new GearLab(model,profiles.Selected))lab.ShowDialog();});
+        menu.Items.Add("Link saved PoB build for Shift + Alt…",null,(s,e)=>LinkPob());
+        menu.Items.Add("Unlink PoB build",null,(s,e)=>{
+            Reset();profiles.Selected.PobPath=profiles.Selected.PobRevision=null;
+        });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Show sample for 12 seconds",null,(s,e)=>Preview());
         var stats=new ToolStripMenuItem("Confirm totals for next comparison…");
@@ -204,6 +206,45 @@ class Lens : ApplicationContext {
         trackEquipped=enabled;
         if(!enabled)foreach(var build in profiles.All)build.ClearTracked();
     }
+    CancellationTokenSource simulation;
+    void LinkPob(){
+        if(choosing || closing)return;
+        choosing=true;Reset();
+        try{
+            using(var dialog=new OpenFileDialog{Title="Link this preset to a saved PoB 2 build",
+                Filter="PoB 2 build (*.xml)|*.xml",RestoreDirectory=true}){
+                if(dialog.ShowDialog()!=DialogResult.OK)return;
+                string hash=PobSwap.Fingerprint(dialog.FileName);
+                profiles.Selected.PobPath=dialog.FileName;
+                profiles.Selected.PobRevision=hash;
+                Status("PoB linked for "+profiles.Selected.Name);
+            }
+        }catch(Exception){Status("Could not link build");}
+        finally{choosing=false;}
+    }
+    async void Simulate(Comparison pair,Build active,Rectangle box,int revision){
+        var request=pair.Checklist.SwapRequest;
+        if(request==null)return;
+        var path=active.PobPath;
+        var hash=active.PobRevision;
+        using(var source=new CancellationTokenSource()){
+            simulation=source;
+            string result="PoB unavailable · Check saved build";
+            try{
+                result=await Task.Run(()=>{
+                    if(PobSwap.Fingerprint(path)!=hash)return "PoB build changed · Relink XML";
+                    string answer=PobSwap.Run(request,source.Token);
+                    return PobSwap.Fingerprint(path)==hash?answer:"PoB build changed · Relink XML";
+                });
+            }catch(Exception){/* Keep the visible gear comparison on engine failure. */}
+            finally{if(simulation==source)simulation=null;}
+            if(source.IsCancellationRequested || !Valid(revision,Hold.Detail) ||
+                active!=profiles.Selected || path!=active.PobPath || hash!=active.PobRevision)return;
+            pair.Checklist.Simulation=result;
+            try{using(var layer=pair.Render(box.Size))marks.ShowLayer(layer,box.Location);}
+            catch(Exception){Reset();}
+        }
+    }
     void ImportGear(int weaponSet){
         if(choosing||closing)return;
         if(profiles.Selected.Custom){
@@ -253,7 +294,7 @@ class Lens : ApplicationContext {
 #endif
         marks.Hide();panel.Hide();
     }
-    void Reset(){version++;captureAt=0;armed=false;current=Hold.None;previewUntil=0;HideAll();expires=0;}
+    void Reset(){version++;if(simulation!=null)simulation.Cancel();captureAt=0;armed=false;current=Hold.None;previewUntil=0;HideAll();expires=0;}
     void Preview(){
         Reset();
         previewUntil=time.ElapsedMilliseconds+12000;
@@ -419,6 +460,7 @@ class Lens : ApplicationContext {
 #endif
                     box.Offset(crop.Location);
                     using(var layer=comparison.Render(box.Size))marks.ShowLayer(layer,box.Location);
+                    if(detailed)Simulate(comparison,active,box,revision);
                     Status(detailed?"Release Shift or Alt to clear":"Release Shift to clear");
                     return;
                 }
@@ -449,7 +491,7 @@ class Lens : ApplicationContext {
         }finally{busy=false;}
     }
     protected override void ExitThreadCore(){
-        closing=true;version++;timer.Stop();timer.Dispose();marks.Dispose();panel.Dispose();request.Dispose();
+        closing=true;version++;if(simulation!=null)simulation.Cancel();timer.Stop();timer.Dispose();marks.Dispose();panel.Dispose();request.Dispose();
         tray.Visible=false;tray.Icon.Dispose();tray.ContextMenuStrip.Dispose();tray.Dispose();
         base.ExitThreadCore();
     }
