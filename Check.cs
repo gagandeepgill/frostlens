@@ -1403,8 +1403,45 @@ class Check {
             }
         }
     }
+    static void GreatbowChecks(Model model){
+        const string quality="+20% to Maximum Quality",range="50% reduced Projectile Range";
+        foreach(var build in Build.Defaults()){
+            build.PobPath="fixture.xml";
+            Func<string,string[],Item> read=(basis,mods)=>model.Read(new[]{"Winter Branch",basis,"Bow",
+                "Physical Damage: 170-250","Attacks per Second: 1.40"}.Concat(mods).Concat(new[]{
+                "150% increased Physical Damage","Adds 20 to 40 Physical Damage","15% increased Attack Speed"}),build);
+            var other=model.Read(new[]{"Ash Flight","Adherent Bow","Physical Damage: 70-110",
+                "Attacks per Second: 1.55","40% increased Physical Damage","15% increased Attack Speed"},build);
+            var supported=read("Snakewood Shortbow",new string[0]);
+            Expect(GearScore.Rate(supported,build)!=null && Comparison.Match(other,supported,true,false,
+                build,Rectangle.Empty,true,true).Checklist.SwapRequest!=null,"ordinary bow stays eligible for a linked check");
+            foreach(var mods in new[]{new[]{quality,range},new[]{quality},new[]{range},new string[0]}){
+                var item=read("Greatbow",mods);
+                Expect(item.Base=="Greatbow" && GearScore.Rate(item,build)==null,"no fit with either Greatbow implicit missing or unsupported");
+                foreach(string mod in mods)Expect(item.Stats.Any(s=>string.Equals(s.Text,mod,StringComparison.OrdinalIgnoreCase)),
+                    "keep the visible Greatbow implicit "+mod);
+                foreach(bool detail in new[]{false,true})foreach(bool worn in new[]{false,true}){
+                    var pair=Comparison.Match(other,item,!worn,worn,build,Rectangle.Empty,true,detail);
+                    Expect(pair!=null && pair.Checklist.Fit==null && pair.Checklist.LeftFit==null &&
+                        pair.Checklist.RightFit==null && pair.Checklist.SwapRequest==null &&
+                        pair.Checklist.Simulation==null,"no Greatbow comparison score or simulation");
+                    Expect(pair.Keys.Contains("Physical damage/sec"),"Greatbow damage stays visible");
+                    if(mods.Contains(range))Expect(pair.Verdict.Condition.Contains("50%"),"preserve the visible range penalty");
+                }
+            }
+            foreach(var mods in new[]{new[]{quality},new string[0]}){
+                var unknown=read("",mods);
+                Expect(unknown!=null && unknown.Base=="Bows" && GearScore.Rate(unknown,build)==null,
+                    "a class-only bow read cannot rule out the missing Greatbow penalty");
+                var pair=Comparison.Match(unknown,other,true,false,build,Rectangle.Empty,true,true);
+                Expect(pair!=null && pair.Checklist.Fit==null && pair.Checklist.SwapRequest==null,
+                    "no comparison score or swap when the bow base is missing");
+            }
+        }
+    }
     [STAThread] public static void Main(string[] args){
         if(args.Length>0 && args[0]=="gear-lab"){
+            GreatbowChecks(new Model());
             GearLabChecks.Run(new Model(),Expect);
             if(args.Length>1 && args[1]=="integration")GearLabChecks.Integration(Expect);
             Console.WriteLine(checks+" Gear Lab checks passed");
@@ -1472,6 +1509,7 @@ class Check {
         LossChecks.Run(m,Expect);
         IdentityChecks.Run(m,Expect);
         RequirementChecks.Run(m,Expect);
+        GreatbowChecks(m);
         GearLabChecks.Run(m,Expect);
         StatGuideChecks(m);
         string folder=background && args.Length==2?args[1]:null;
