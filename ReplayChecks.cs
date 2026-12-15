@@ -182,6 +182,8 @@ static class ReplayChecks {
         if(s.Gesture=="Alt")a.Read=lens.TestItem!=null && !ReferenceEquals(lens.TestItem,item)?"yes":"no";
         // Say why an Alt read did not save: the card's own save line.
         if(a.Read=="yes" && lens.TestItem.SaveTitle!=null)a.Status="Alt "+lens.TestItem.Slot+": "+lens.TestItem.SaveTitle+", "+lens.TestItem.SaveDetail;
+        // The rows an Alt save came from, so a later Shift mismatch can be compared.
+        if(s.Gesture=="Alt" && a.Read=="yes")a.Status+=" | "+lens.TestItem.Name+" ["+string.Join(", ",lens.TestItem.Stats.Select(t=>t.Text))+"]";
         if(s.Gesture=="Shift"||s.Gesture=="Detail"){
             a.Read=cmp!=null?"yes":"no";
             a.Panel=cmp!=null && lens.Showing?"shown":"none";
@@ -190,8 +192,8 @@ static class ReplayChecks {
                 var side=(int)typeof(Comparison).GetField("equipped",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(cmp);
                 a.Worn=side<0?"left":side>0?"right":"unknown";
             }
-            // Say why a Shift read built no comparison: each card's OCR rows.
-            if(cmp==null && Comparison.TestRows!=null)a.Status+=" | left: "+Comparison.TestRows[0]+" | right: "+Comparison.TestRows[1];
+            // Say why a Shift read built no comparison or found no worn side: each card's OCR rows.
+            if((cmp==null || a.Worn=="unknown") && Comparison.TestRows!=null)a.Status+=" | left: "+Comparison.TestRows[0]+" | right: "+Comparison.TestRows[1];
             var hint=lens.TestHint;
             a.Hint=hint==null?"none":hint==ShiftHint.Held?"held":"one-card";
         }
