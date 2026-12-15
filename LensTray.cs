@@ -16,25 +16,44 @@ partial class Lens {
         if(b.Custom)return;
         choosing=true;Reset();
         try{
-            if(MessageBox.Show("Remove saved gear and unlink PoB for "+b.Name+"? Other builds and your PoB files will stay unchanged.",
+            using(var owner=Front())
+            if(MessageBox.Show(owner,"Remove saved gear and unlink PoB for "+b.Name+"? Other builds and your PoB files will stay unchanged.",
                 "Clear saved gear",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             b.ClearGear();lastAlt.Visible=false;
             latest=null;ClosePob();SaveGear();MenuBuilds();
         }finally{choosing=false;}
     }
+    // A hidden owner that keeps FrostLens's own dialogs above a borderless
+    // game, so an open dialog (which pauses checks) is never out of sight.
+    // Its window is made topmost when a dialog asks for it and is never shown,
+    // so it takes no focus from the game.
+    internal static Form Front(){
+        return new Form{TopMost=true,ShowInTaskbar=false};
+    }
+    static bool YesNo(string text,string title){
+        using(var owner=Front())
+            return MessageBox.Show(owner,text,title,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+    }
     void Choose(){
         if(choosing)return;
         choosing=true;Reset();
-        using(var picker=new Picker(profiles,model,latest)){
-            if(picker.ShowDialog()==DialogResult.OK) SelectBuild(picker.Choice);
-            choosing=false;
-        }
+        try{
+            var choice=Pick();
+            if(choice!=null)SelectBuild(choice);
+        }finally{choosing=false;}
+    }
+    Build Pick(){
+#if TEST
+        if(TestPick!=null)return TestPick();
+#endif
+        using(var picker=new Picker(profiles,model,latest){TopMost=true})
+            return picker.ShowDialog()==DialogResult.OK?picker.Choice:null;
     }
     void SelectBuild(Build b){
         Reset();profiles.Selected.ConfirmedStats=null;profiles.Selected=b;
         RefreshPob();lastAlt.Visible=false;
         bool failed=profiles.GearError;
-        try{profiles.Save();}catch(Exception){MessageBox.Show("The profile is active for this session. Windows could not save it.","FrostLens");}
+        try{profiles.Save();}catch(Exception){using(var owner=Front())MessageBox.Show(owner,"The profile is active for this session. Windows could not save it.","FrostLens");}
         if(!failed && profiles.GearError)WarnSave();
         MenuBuilds();
     }
@@ -104,9 +123,9 @@ partial class Lens {
         menu.Items.Add(scan);
         var track=new ToolStripMenuItem("Track equipped gear"){Checked=trackEquipped,CheckOnClick=true};
         track.Click+=(s,e)=>{
-            if(!track.Checked && profiles.All.Any(b=>b.HasTracked) &&
-                MessageBox.Show("Turning off tracking clears automatic readings for every build. Use Pause all item checks to keep them. Turn tracking off?",
-                    "Track equipped gear",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){
+            if(!track.Checked && profiles.All.Any(b=>b.HasTracked) && !YesNo(
+                "Turning off tracking clears automatic readings for every build. Use Pause all item checks to keep them. Turn tracking off?",
+                    "Track equipped gear")){
                 track.Checked=true;return;
             }
             scan.Enabled=track.Checked;SetTracking(track.Checked);
@@ -152,6 +171,27 @@ partial class Lens {
         menu.Items.Add("Fubgun’s Ice Shot guide",null,(s,e)=>OpenLink("https://mobalytics.gg/poe-2/builds/ice-shot-deadeye"));
         menu.Items.Add("Guide and data license",null,(s,e)=>Guide());
         menu.Items.Add(new ToolStripSeparator());
+        var keep=new ToolStripMenuItem("Keep my last 20 reads for testing"){CheckOnClick=true,
+            ToolTipText="Saves the screen area each I, Alt or Shift press already read, with where the pointer was and what FrostLens said. On this PC only. The oldest is deleted after 20. Off at every start."};
+        var openReads=new ToolStripMenuItem("Open saved reads",null,(s,e)=>OpenReads());
+        var deleteReads=new ToolStripMenuItem("Delete saved reads…",null,(s,e)=>DeleteReads());
+        keep.Click+=(s,e)=>{
+            reads.On=keep.Checked;
+            if(keep.Checked && !keptBefore){
+                keptBefore=true;
+                tray.ShowBalloonTip(5000,"Keeping your last 20 reads","Each press saves the screen area it read to "+reads.Root+" on this PC. Untick to stop.",ToolTipIcon.Info);
+            }
+        };
+        menu.Items.Add(keep);
+        menu.Items.Add(openReads);
+        menu.Items.Add(deleteReads);
+        menu.Opening+=(s,e)=>{
+            int count=reads.Count();
+            openReads.Visible=deleteReads.Visible=keep.Checked || count>0;
+            openReads.Text="Open saved reads   /   "+count+" of "+SavedReads.Keep;
+            deleteReads.Enabled=count>0;
+        };
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit FrostLens",null,(s,e)=>ExitThread());
         return menu;
     }
@@ -161,7 +201,8 @@ partial class Lens {
         try{
             using(var dialog=new OpenFileDialog{Title="Link this preset to a saved PoB 2 build",
                 Filter="PoB 2 build (*.xml)|*.xml",RestoreDirectory=true}){
-                if(dialog.ShowDialog()!=DialogResult.OK)return;
+                using(var owner=Front())
+                if(dialog.ShowDialog(owner)!=DialogResult.OK)return;
                 string hash=PobSwap.Fingerprint(dialog.FileName);
                 profiles.Selected.PobPath=dialog.FileName;
                 profiles.Selected.PobRevision=hash;
@@ -174,7 +215,7 @@ partial class Lens {
     void ImportGear(int weaponSet){
         if(choosing||closing)return;
         if(profiles.Selected.Custom){
-            MessageBox.Show("Select an Ice Shot build to compare equipped items.","FrostLens");
+            using(var owner=Front())MessageBox.Show(owner,"Select an Ice Shot build to compare equipped items.","FrostLens");
             return;
         }
         choosing=true;Reset();
@@ -183,13 +224,15 @@ partial class Lens {
             using(var dialog=new OpenFileDialog{
                 Title="Choose poe_api_response.json after importing your character in Path of Building 2",
                 Filter="Character response (*.json)|*.json",FileName="poe_api_response.json",RestoreDirectory=true}){
-                if(dialog.ShowDialog()!=DialogResult.OK)return;
+                using(var owner=Front())
+                if(dialog.ShowDialog(owner)!=DialogResult.OK)return;
                 Equipment gear;
                 var saved=File.GetLastWriteTimeUtc(dialog.FileName);
                 using(var file=File.OpenRead(dialog.FileName))gear=Equipment.Read(file,model,weaponSet);
                 var build=profiles.Selected;
                 var now=DateTime.UtcNow;
-                if(MessageBox.Show(gear.Preview(build,saved,now),"FrostLens   /   Check your gear",MessageBoxButtons.YesNo,
+                using(var owner=Front())
+                if(MessageBox.Show(owner,gear.Preview(build,saved,now),"FrostLens   /   Check your gear",MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
                 gear.Apply(build,Equipment.Old(saved,now));applied=true;lastAlt.Visible=false;
                 SaveGear();
@@ -199,25 +242,74 @@ partial class Lens {
                 Status(gear.Count+" positions loaded");
             }
         }catch(Exception){
-            MessageBox.Show(applied?
+            using(var owner=Front())MessageBox.Show(owner,applied?
                 "Gear was imported, but the tray menu didn’t finish updating. Check the saved gear line in the tray menu.":
                 "No gear changed. In Path of Building 2, import your character’s items, then choose the new poe_api_response.json. A character list or build XML won’t work.","FrostLens");
         }finally{choosing=false;}
     }
     void OpenLink(string url){
         try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
-        catch(Exception){MessageBox.Show("The default browser could not open the link.","FrostLens");}
+        catch(Exception){using(var owner=Front())MessageBox.Show(owner,"The default browser could not open the link.","FrostLens");}
     }
     void Guide(){
-        using(var f=new Form{Text="FrostLens   /   Gear highlights",StartPosition=FormStartPosition.CenterScreen,Width=630,Height=580})
+        using(var f=new Form{Text="FrostLens   /   Gear highlights",TopMost=true,StartPosition=FormStartPosition.CenterScreen,Width=630,Height=580})
         using(var stream=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("license"))){
             f.Controls.Add(new TextBox{Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
                 Font=new Font("Segoe UI",11),BackColor=Color.FromArgb(18,29,42),ForeColor=Color.AliceBlue,
-                Text="FrostLens is independent and has no affiliation with or endorsement from Grinding Gear Games.\r\n\r\nPress I once to open inventory. After a short delay FrostLens checks the ten supported slots on the right. It uses saved stats and flags icon changes. Hidden modifiers require a PoB import or a tooltip. Pressing I in chat or to close inventory can also trigger one local capture. Disable Check inventory on I in the tray to stop it.\r\n\r\nHold Shift over an item to compare two visible English tooltips. Hold Shift + Alt for a detailed comparison with both checks enabled. Adding the second key starts a new comparison if the first check already ran. Release either key or click to clear details. Release both before checking again. Each new hold can read one local screen crop, even if no items are visible. Turn this off in the tray menu. Alt and Shift check visible equipment icons in that same crop. Changed icons flag old stats for review. Hold Alt over the equipped item to refresh it. The left ring is Ring 1 and the right is Ring 2. Shift can remember a marked equipped item outside the ring slots. Turning tracking off restores only unchanged manual and imported references.\r\n\r\nHover an identified item and hold Alt alone. Each hold reads at most one local screen crop, including outside inventory. Keep the pointer still. Release Alt to clear, then hold again for another item. Movement or an eight-second timeout also clears the highlights. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Import equipped gear from the tray using Path of Building 2, or check one equipped item by holding Alt. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to save the item for this build on this PC. Press I after a restart to check for changed icons. Use Alt again after a swap, especially when two items look alike. Future checks compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Shift can refresh the reference on your next comparison.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nNo images are stored. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
+                Text="FrostLens is independent and has no affiliation with or endorsement from Grinding Gear Games.\r\n\r\nPress I once to open inventory. After a short delay FrostLens checks the ten supported slots on the right. It uses saved stats and flags icon changes. Hidden modifiers require a PoB import or a tooltip. Pressing I in chat or to close inventory can also trigger one local capture. Disable Check inventory on I in the tray to stop it.\r\n\r\nHold Shift over an item to compare two visible English tooltips. Hold Shift + Alt for a detailed comparison with both checks enabled. Adding the second key starts a new comparison if the first check already ran. Release either key or click to clear details. Release both before checking again. Each new hold can read one local screen crop, even if no items are visible. Turn this off in the tray menu. Alt and Shift check visible equipment icons in that same crop. Changed icons flag old stats for review. Hold Alt over the equipped item to refresh it. The left ring is Ring 1 and the right is Ring 2. Shift can remember a marked equipped item outside the ring slots. Turning tracking off restores only unchanged manual and imported references.\r\n\r\nHover an identified item and hold Alt alone. Each hold reads at most one local screen crop, including outside inventory. Keep the pointer still. Release Alt to clear, then hold again for another item. Movement or an eight-second timeout also clears the highlights. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Import equipped gear from the tray using Path of Building 2, or check one equipped item by holding Alt. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to save the item for this build on this PC. Press I after a restart to check for changed icons. Use Alt again after a swap, especially when two items look alike. Future checks compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Shift can refresh the reference on your next comparison.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nNo images are stored unless you tick Keep my last 20 reads for testing. Then the screen area each press read stays in your FrostLens folder on this PC, newest 20 only. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
             f.ShowDialog();
         }
     }
+    // Saved reads: the press's own crop and answer, only while the tick is on.
+    SavedReads reads=new SavedReads(SavedReads.DefaultRoot);
+#if TEST
+    public SavedReads TestReads {get{return reads;}}
+    public void TestKeepReads(string root,bool on){reads=new SavedReads(root){On=on};}
+#endif
+    SavedReads.Read reading;
+    bool keptBefore;
+    void KeepRead(Hold requested,Rectangle game,Rectangle crop){
+        reading=null;
+        if(!reads.On)return;
+        var active=profiles.Selected;
+        reading=new SavedReads.Read{Gesture=requested,At=DateTime.Now,Game=game.Size,
+            Pointer=new Point(anchor.X-game.X,anchor.Y-game.Y),Origin=new Point(crop.X-game.X,crop.Y-game.Y),
+            Stamp=BuildInfo.Sha+(BuildInfo.Dirty?"+local":""),Build=active.Custom?0:profiles.All.IndexOf(active)+1};
+    }
+    void Observe(string field,string value){if(reading!=null)reading.Observe(field,value);}
+    void Say(string message){Status(message);Observe("status",message);}
+    // Called once per press, after the answer is shown. Hands the crop over
+    // instead of copying it; without the tick the crop is freed as before.
+    void HandRead(Bitmap shot){
+        var read=reading;reading=null;
+        if(shot==null)return;
+        if(read==null){shot.Dispose();return;}
+        read.Observe("pending",SavedReads.Slots(profiles.Selected.Inventory.Pending));
+        read.Frame=shot;
+        reads.Save(read);
+    }
+    void OpenReads(){
+        try{
+            Directory.CreateDirectory(reads.Root);
+            Process.Start(new ProcessStartInfo(reads.Root){UseShellExecute=true});
+        }catch(Exception){using(var owner=Front())MessageBox.Show(owner,"Windows could not open "+reads.Root+".","FrostLens");}
+    }
+    void DeleteReads(){
+        if(choosing || closing)return;
+        int count=reads.Count();
+        if(count==0)return;
+        choosing=true;Reset();
+        try{
+            using(var owner=Front())
+            if(MessageBox.Show(owner,"Delete the "+count+" saved read"+(count==1?"":"s")+" on this PC?","Delete saved reads",
+                MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            if(reads.DeleteAll()>0)using(var owner=Front())MessageBox.Show(owner,"Some saved reads are in use and were kept. Close the folder and try again.","FrostLens");
+        }finally{choosing=false;}
+    }
+    // A failed check keeps its line for a few seconds so it can be seen.
+    long failedUntil;
     void Status(string message){
+        if(time.ElapsedMilliseconds<failedUntil)return;
         if(status.Text==message)return;
         status.Text=message;tray.Text=TrayText(message);
     }

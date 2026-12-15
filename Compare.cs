@@ -124,6 +124,8 @@ sealed class Comparison {
     readonly Reference caption;
     public readonly bool LeftConfirmed;
     public string Slot {get{return left.Slot;}}
+    // Which card was taken as the worn one: -1 left, +1 right, 0 unknown.
+    public int Side {get{return equipped;}}
     public readonly string[] Keys;
     public readonly Rectangle Cards;
 

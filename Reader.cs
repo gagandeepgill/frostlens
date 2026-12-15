@@ -61,6 +61,39 @@ static class Game {
 #endif
         return Cursor.Position;
     }}
+    // The game is its process (PathOfExile*, Steam or standalone) with a title
+    // that starts "Path of Exile 2", so a patch suffix doesn't hide it.
+    public static bool GameTitle(string title){
+        return title!=null && title.StartsWith("Path of Exile 2",StringComparison.Ordinal);
+    }
+    public static bool GameName(string process){
+        return process!=null && process.StartsWith("PathOfExile",StringComparison.OrdinalIgnoreCase);
+    }
+    static string Title(IntPtr w){
+        var name=new StringBuilder(96);
+        GetWindowText(w,name,name.Capacity);
+        return name.ToString();
+    }
+    // Look the process up once per foreground window, not on every tick.
+    static IntPtr seenWindow;
+    static int seenPid;
+    static bool seenGame;
+    public static int Lookups;
+    static bool GameProcess(IntPtr w){
+        int pid;
+        GetWindowThreadProcessId(w,out pid);
+        return GameProcess(w,pid,ProcessName);
+    }
+    static string ProcessName(int pid){
+        using(var process=Process.GetProcessById(pid))return process.ProcessName;
+    }
+    public static bool GameProcess(IntPtr w,int pid,Func<int,string> name){
+        if(w==seenWindow && pid==seenPid && w!=IntPtr.Zero)return seenGame;
+        Lookups++;
+        bool game=GameName(name(pid));
+        seenWindow=w;seenPid=pid;seenGame=game;
+        return game;
+    }
     public static bool Active(out Rectangle rect){
 #if TEST
         if(Mock){
@@ -70,19 +103,38 @@ static class Game {
 #endif
         rect=Rectangle.Empty;
         var w=GetForegroundWindow();
-        var name=new StringBuilder(96);
-        GetWindowText(w,name,name.Capacity);
-        if(name.ToString()!="Path of Exile 2") return false;
-        int pid;
-        GetWindowThreadProcessId(w,out pid);
-        using(var process=Process.GetProcessById(pid)){
-            if(!process.ProcessName.StartsWith("PathOfExile",StringComparison.OrdinalIgnoreCase)) return false;
-        }
+        if(!GameTitle(Title(w)) || !GameProcess(w)) return false;
         Point point=Point.Empty;
         Rectangle client;
         if(!GetClientRect(w,out client)||!ClientToScreen(w,ref point))return false;
         rect=new Rectangle(point,client.Size);
         return rect.Height>=600 && rect.Contains(Cursor.Position) && w==GetForegroundWindow();
+    }
+    // For the --check-hover trace only: the first check of Active that fails.
+    // Names a reason, never the other window's title or process.
+    public static string WaitReason(){
+#if TEST
+        if(Mock)return Fixture==null?"no game window":"pointer outside game";
+#endif
+        var w=GetForegroundWindow();
+        if(w==IntPtr.Zero)return "no foreground window (another desktop, or focus changing)";
+        if(!GameTitle(Title(w))){
+            // Name the game's own window even if a patch changed its title.
+            try{return GameProcess(w)?"game in front, title differs":"other window in front";}
+            catch(Exception){return "other window in front";}
+        }
+        try{
+            if(!GameProcess(w))return "window titled Path of Exile 2 from another program";
+        }catch(ArgumentException){return "game process ended";}
+        catch(InvalidOperationException){return "game process ended";}
+        catch(System.ComponentModel.Win32Exception){return "game process unreadable";}
+        Point point=Point.Empty;
+        Rectangle client;
+        if(!GetClientRect(w,out client)||!ClientToScreen(w,ref point))return "game window size unreadable";
+        var rect=new Rectangle(point,client.Size);
+        if(rect.Height<600)return "game window under 600 px tall ("+client.Width+"x"+client.Height+")";
+        if(!rect.Contains(Cursor.Position))return "pointer outside game";
+        return "focus changed during the check";
     }
     public static Bitmap Take(Rectangle r){
 #if TEST
