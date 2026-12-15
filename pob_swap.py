@@ -1,5 +1,6 @@
 """Evaluate verified item evidence against one linked XML revision."""
 import base64
+from collections import Counter
 import hashlib
 import json
 import math
@@ -115,10 +116,19 @@ def bow_swap(engine, slot, raw, worn_raw, worn, candidate):
     return result
 
 
-# Header lines PoB writes in front of the modifiers of a saved item. Rune
-# sockets must be empty: worn items with filled runes still refuse.
+# Header lines PoB writes in front of the modifiers of a saved item. A rune
+# name is only a header: its effect lines are checked against the card, and
+# after loading, against PoB's own rebuild of that rune (saved_runes_kept).
 HEADER = re.compile(r"(item level|levelreq|implicits|charm slots|spirit|armour|evasion|energy shield|ward"
-                    r"|quality): *[0-9]+|sockets: [s ]+|rune: none|unique id: [0-9a-f]+")
+                    r"|quality): *[0-9]+|sockets: [s ]+|rune: [a-z' ]+|unique id: [0-9a-f]+")
+RUNE = "{enchant}{rune}"
+BONDED = "bonded: "
+
+
+def has_runes(raw):
+    """A rune effect line or a named rune in a socket."""
+    return any(key(line).startswith(RUNE) or re.fullmatch(r"rune: (?!none$).+", key(line))
+               for line in raw.splitlines())
 
 
 def matches(raw, visible):
@@ -140,11 +150,48 @@ def matches(raw, visible):
             saved = int(quality[1])
         elif HEADER.fullmatch(line):
             continue
+        elif line.startswith(RUNE) and "{" not in line.removeprefix(RUNE):
+            # A filled rune's effect. Any other tag (crafted, fractured, ...) refuses.
+            mods.append(line.removeprefix(RUNE))
+        elif "{" in line:
+            return False
         else:
             mods.append(line)
-    if saved != (int(printed[1]) if printed else 0) or any("{" in line for line in mods):
+    if saved != (int(printed[1]) if printed else 0):
         return False
-    return sorted(mods) == sorted(rows)
+    # Bonded rune lines do nothing for a build that cannot use them (checked
+    # after loading). The card may show them or not; every other saved line
+    # must be a card row, and the card may have nothing extra.
+    extra = Counter(rows)
+    extra.subtract(line for line in mods if not line.startswith(BONDED))
+    if any(n < 0 for n in extra.values()):
+        return False
+    extra.subtract(line for line in mods if line.startswith(BONDED))
+    return all(n <= 0 for n in extra.values())
+
+
+def saved_runes_kept(engine, raw):
+    """PoB rebuilds rune effects from the rune names. It must give back the saved lines unchanged."""
+    if not has_runes(raw):
+        return True
+    rows = engine._call("describe_item", {"item_raw": raw})
+    if rows.get("corrupted") or any(row.get(flag) for group in ("rune", "implicit", "explicit", "enchant")
+                                    for row in rows.get(group, [])
+                                    for flag in ("fractured", "desecrated", "crafted", "mutated", "custom")):
+        return False
+    actual = [key(row["line"]) for group in ("rune", "implicit", "explicit", "enchant")
+              for row in rows.get(group, []) if not key(row["line"]).startswith(BONDED)]
+    lines = [key(x) for x in raw.splitlines() if x.strip()]
+    start = next((i + 1 for i, line in enumerate(lines) if line.startswith("implicits: ")), None)
+    if start is None:
+        return False
+    saved = [line.removeprefix(RUNE) for line in lines[start:]]
+    return sorted(actual) == sorted(x for x in saved if not x.startswith(BONDED))
+
+
+def bonded_usable(engine):
+    """Whether the loaded build can use Bonded rune modifiers."""
+    return lua(engine, "return frostBonded()", "bonded check") is not False
 
 
 # These bases have one unconditional resistance implicit and no sockets.
@@ -273,16 +320,21 @@ def card_raw(engine, candidate, card):
                       "Implicits: " + str(count), *candidate[2:]])
 
 
-def computed(engine, raw):
-    """PoB's own quality and local defences for the item built from the card."""
-    if not re.fullmatch(r"[A-Za-z0-9 +%:'\n-]+", raw):
-        return None
+def lua(engine, code, label):
+    """Run one of the pob_range.lua functions and decode its JSON answer."""
     host = engine._session.host
-    host._dostring("return frostCard([==[" + raw + "]==])", "card defences")
+    host._dostring(code, label)
     try:
         return json.loads(host.lua.lua_tolstring(host.state, -1, None))
     finally:
         host.lua.lua_settop(host.state, 0)
+
+
+def computed(engine, raw):
+    """PoB's own quality and local defences for the item built from the card."""
+    if not re.fullmatch(r"[A-Za-z0-9 +%:'\n-]+", raw):
+        return None
+    return lua(engine, "return frostCard([==[" + raw + "]==])", "card defences")
 
 
 def card_matches(engine, raw, candidate, card, item):
@@ -346,6 +398,12 @@ def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
         raw = options[0]
     engine.load_build(path, context="MAP")
     if engine.loaded_source.data != data:
+        return UNVERIFIED
+    # Saved items with filled runes (the Greatbow keeps its own check in verify_bow).
+    saved = [text for text, seen in ((next(t for t in items if matches(t, worn)), worn),
+                                     (None if fresh else raw, candidate))
+             if text and key(seen[1]) != "greatbow" and has_runes(text)]
+    if saved and (bonded_usable(engine) or not all(saved_runes_kept(engine, text) for text in saved)):
         return UNVERIFIED
     if fresh and card:
         raw = card_raw(engine, candidate, card)
