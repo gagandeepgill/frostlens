@@ -62,12 +62,19 @@ sealed class Reference {
             if(low>0 && high>=low)Set(CultureInfo.InvariantCulture.TextInfo.ToTitleCase(added.Groups[3].Value.ToLowerInvariant())+" to attacks",low+"–"+high);
         }
     }
-    public static Reference Read(Item item){
+    public static Reference Read(Item item,bool forChecklist=false){
         if(item==null || !Targets.Supports(item.Slot) || item.Stats.Any(s=>s.Detail=="value unclear"))return null;
+        // A missing percent sign can turn 15% into 1596 and a false target gain.
+        if(forChecklist && item.Stats.Any(s=>s.Matches && Regex.IsMatch(s.Text,
+            @"^\+?\d+ (?:increased (?:attack|projectile) speed|to (?:fire|cold|lightning) resistance)$",Options)))return null;
         var r=new Reference(item);
         foreach(var row in item.Properties){
             var prop=Regex.Match(row,@"^(Evasion Rating|Energy Shield|Armour|Spirit)\s*:?\s*([1-9][0-9]{0,4})$",Options);
-            if(!prop.Success)continue;
+            if(!prop.Success){
+                // OCR can turn a single defense total into a range ("279" into "2 - 9").
+                if(forChecklist && Regex.IsMatch(row,@"^(Evasion Rating|Energy Shield|Armour|Spirit)\b",Options))return null;
+                continue;
+            }
             string key=prop.Groups[1].Value.ToLowerInvariant();
             r.Set(key=="evasion rating"?"Evasion":key=="energy shield"?"Energy shield":key=="armour"?"Armour":"Spirit",prop.Groups[2].Value);
         }
@@ -81,6 +88,9 @@ sealed class Reference {
             if(elemental>=1 && elemental<10000)r.Set(Elemental,Math.Round(elemental,MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture));
             if(r.Get(Physical)==null && r.Get(Elemental)==null)return null;
         }
+        // A recognized target may lack a numerical metric (for example
+        // combined resists). Keep it local to this Shift pair.
+        if(forChecklist && item.Matched>0 && r.ambiguous.Count==0)return r;
         return r.numbers.Count==0?null:r;
     }
     IEnumerable<string> Priority(Build build){

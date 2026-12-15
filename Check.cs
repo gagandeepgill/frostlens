@@ -84,7 +84,8 @@ class Check {
         }
         return b;
     }
-    static Bitmap Pair(bool marker=true,int gap=20){
+    static Bitmap Pair(bool marker=true,int gap=20){return Boots(marker,gap,false);}
+    static Bitmap Boots(bool marker,int gap,bool trade){
         var scene=new Bitmap(1920,1080);
         using(var g=Graphics.FromImage(scene))
         using(var f=new Font("Georgia",18,GraphicsUnit.Pixel))
@@ -110,6 +111,11 @@ class Check {
                     left?"+63 TO MAXIMUM LIFE":"+105 TO MAXIMUM LIFE",
                     left?"+38% TO FIRE RESISTANCE":"+26% TO FIRE RESISTANCE",
                     left?"+24 TO DEXTERITY":"+21 TO DEXTERITY"};
+                if(trade){
+                    if(left)lines[3]="EVASION RATING: 285";
+                    if(left)lines[5]="+25 TO MAXIMUM MANA";
+                    else lines[7]="+18 TO STRENGTH";
+                }
                 int[] ys={300,324,367,392,425,477,507,537,567};
                 for(int i=0;i<lines.Length;i++)g.DrawString(lines[i],f,i<2?gold:i<5?Brushes.LightGray:blue,x,ys[i],fmt);
             }
@@ -124,6 +130,7 @@ class Check {
             Expect(pair!=null,"two distinct boot cards detected");
             Console.WriteLine("Shift fixture "+pair.Cards+" "+string.Join(", ",pair.Keys.Select(k=>k+" "+pair.Delta(k))));
             var box=pair.Place(frame,pointer);
+            Expect(box.Height>200 && pair.Checklist.Total==3 && pair.Checklist.Left==3 && pair.Checklist.Right==3,"five shared rows and the Early boots checklist");
             Expect(!box.IsEmpty && !box.IntersectsWith(pair.Cards) && !box.Contains(pointer),"card placement");
             using(var layer=pair.Render(box.Size)){
                 if(output!=null){
@@ -153,20 +160,22 @@ class Check {
             }
             Expect(Comparison.Read(wide,new Point(1200,700),model,build).Result==null,"three cards are ambiguous");
         }
-        Func<string[],Reference> read=lines=>Reference.Read(model.Read(lines,build));
+        Func<string[],Item> read=lines=>model.Read(lines,build);
         var a=read(new[]{"Bound Boots","+63 to maximum Life","+34 to Dexterity"});
         var b=read(new[]{"Bound Boots","+105 to maximum Life","+34 to Dexterity"});
         var c=read(new[]{"Bound Boots","+55 to Strength"});
         var ring=read(new[]{"Iron Ring","+63 to maximum Life"});
-        build.Remember(c);
+        var saved=Reference.Read(c);
+        build.Remember(saved);
         var area=new Rectangle(20,130,720,310);
         var cold=read(new[]{"Iron Ring","Adds 12 to 35 Cold Damage to Attacks"});
         var other=read(new[]{"Iron Ring","Adds 9 to 40 Cold Damage to Attacks"});
         Expect(Comparison.Match(cold,other,true,false,build,area).Delta("Cold to attacks")=="","keep both endpoints of a damage range");
         var switched=Comparison.Match(a,b,false,true,build,area);
-        Expect(switched.Delta("Life")=="−42" && switched.Delta("Dexterity")=="" && build.Saved("boots")==c,"equipped on right, tie, saved gear untouched");
+        Expect(switched.Delta("Life")=="−42" && switched.Delta("Dexterity")=="" && build.Saved("boots")==saved,"equipped on right, tie, saved gear untouched");
         Expect(Comparison.Match(a,b,true,true,build,area)==null && Comparison.Match(a,null,true,false,build,area)==null,"reject two equipped or missing");
-        Expect(Comparison.Match(a,c,false,true,build,area)==null && Comparison.Match(a,ring,true,false,build,area)==null,"reject unrelated stats and slots");
+        Expect(Comparison.Match(a,c,false,true,build,area).Keys.Length==0,"different rolls still allow target comparison");
+        Expect(Comparison.Match(a,ring,true,false,build,area)==null,"reject mixed slots");
         using(var frame=new Bitmap(800,600)){
             var box=switched.Place(frame,Point.Empty);
             Expect(!box.IsEmpty && !box.IntersectsWith(area),"small frame");
@@ -174,6 +183,100 @@ class Check {
             using(var g=Graphics.FromImage(frame))g.Clear(Color.DarkGoldenrod);
             Expect(switched.Place(frame,Point.Empty)==box,"keep visible rows on a bright background");
             Expect(Comparison.Match(a,b,true,false,build,new Rectangle(0,0,800,600)).Place(frame,Point.Empty).IsEmpty,"skip when no space");
+        }
+    }
+    static void ChecklistChecks(Model model,string output){
+        var builds=Build.Defaults();
+        var hybrid=builds[2];
+        var pointer=new Point(1550,636);
+        using(var frame=Boots(true,20,true)){
+            var pair=Comparison.Read(frame,pointer,model,hybrid).Result;
+            Expect(pair!=null,"read both Hybrid boots");
+            var list=pair.Checklist;
+            Console.WriteLine("Hybrid changes "+string.Join(", ",pair.Keys.Select(k=>k+" "+pair.Delta(k))));
+            Expect(list.Profile==hybrid.Name && list.Left==2 && list.Right==2 && list.Total==4,"Hybrid counts");
+            Expect(list.Summary=="Trade-off" && list.Rows.Count==4 &&
+                list.Rows.Any(r=>r.Key=="Gain" && r.Value=="Move speed  ·  30%") &&
+                list.Rows.Any(r=>r.Key=="Lose" && r.Value=="Elemental resist  ·  38% fire") &&
+                list.Rows.Any(r=>r.Key=="Still need" && r.Value=="Energy shield") &&
+                list.Rows.Any(r=>r.Key=="Both" && r.Value=="Evasion"),"all four states from one OCR pair");
+            Expect(pair.Delta("Life")=="+42" && pair.Delta("Evasion")=="+60" &&
+                pair.Delta("Move speed")=="" && pair.Delta("Fire resist")=="","never substitute zero for a missing roll");
+            var box=pair.Place(frame,pointer);
+            Expect(!box.IsEmpty && !box.IntersectsWith(pair.Cards) && !box.Contains(pointer),"checklist clears cards and cursor");
+            using(var layer=pair.Render(box.Size)){
+                if(output!=null){
+                    using(var g=Graphics.FromImage(frame))g.DrawImageUnscaled(layer,box.Location);
+                    using(var image=frame.Clone(new Rectangle(357,226,1206,box.Bottom-190),PixelFormat.Format32bppArgb))
+                        image.Save(output,ImageFormat.Png);
+                }
+            }
+        }
+        if(output!=null)return;
+
+        var area=new Rectangle(20,130,720,310);
+        var early=builds[0];
+        var a=model.Read(new[]{"Bound Boots","+55 to maximum Life"},early);
+        var b=model.Read(new[]{"Bound Boots","30% increased Movement Speed"},early);
+        var offTarget=Comparison.Match(model.Read(new[]{"Bound Boots","+55 to Strength"},early),
+            model.Read(new[]{"Bound Boots","+24 to Dexterity"},early),true,false,early,area);
+        Expect(offTarget!=null && offTarget.Checklist.Rows.First().Key=="Still need" &&
+            offTarget.Checklist.Left==0 && offTarget.Checklist.Right==0,"show missing priorities even with no hits or shared values");
+        var disjoint=Comparison.Match(a,b,true,false,early,area);
+        Expect(disjoint!=null && disjoint.Keys.Length==0 && disjoint.Checklist.Rows.Count==3,"target changes without a shared number");
+        var reversed=Comparison.Match(b,a,false,true,early,area);
+        Expect(disjoint.Checklist.Rows.SequenceEqual(reversed.Checklist.Rows),"equipped marker controls direction on either side");
+        var neutral=Comparison.Match(a,b,false,false,early,area);
+        Expect(neutral.Checklist.Summary=="Compare by side" && neutral.Checklist.Rows.Any(r=>r.Key=="Left only" && r.Value=="Life  ·  55")
+            && neutral.Checklist.Rows.Any(r=>r.Key=="Right only" && r.Value=="Move speed  ·  30%")
+            && !neutral.Checklist.Rows.Any(r=>r.Key=="Gain"||r.Key=="Lose"),"no equipped marker, no directional advice");
+        var combined=model.Read(new[]{"Bound Boots","+22% to Fire and Cold Resistances"},early);
+        Expect(Reference.Read(combined)==null && Comparison.Match(a,combined,true,false,early,area).Checklist.Right==1,
+            "a combined resistance meets one target without creating a saved numeric reference");
+        var bad=model.Read(new[]{"Bound Boots","to maximum Life","+19 to Dexterity"},early);
+        Expect(Comparison.Match(a,bad,true,false,early,area)==null,"unclear life cannot imply a target loss");
+        var malformed=model.Read(new[]{"Bound Boots","Evasion Rating: 2 - 9","+55 to maximum Life"},hybrid);
+        var good=model.Read(new[]{"Bound Boots","Evasion Rating: 345","+65 to maximum Life"},hybrid);
+        Expect(Comparison.Match(malformed,good,true,false,hybrid,area)==null,"no advice from malformed evasion property");
+        var badSpeed=model.Read(new[]{"Bound Cuffs","+54 to maximum Life","1596 increased Attack Speed"},early);
+        var gloves=model.Read(new[]{"Bound Cuffs","+66 to maximum Life"},early);
+        Expect(Comparison.Match(gloves,badSpeed,true,false,early,area)==null,"unreadable attack speed cannot win a target");
+        var repeated=model.Read(new[]{"Bound Boots","+14 to maximum Life","+29 to maximum Life"},early);
+        Expect(Comparison.Match(a,repeated,true,false,early,area)==null,"duplicate-only values stay ambiguous");
+        var richer=model.Read(new[]{"Bound Boots","+38 to maximum Life","+18% to Cold Resistance","+21% to Fire Resistance"},early);
+        var more=Comparison.Match(a,richer,true,false,early,area);
+        var less=Comparison.Match(a,richer,false,true,early,area);
+        Expect(more.Checklist.Right==2 && more.Checklist.Left==1 && more.Checklist.Rows.Count==3 &&
+            more.Checklist.Summary.Contains("Candidate") && less.Checklist.Summary.Contains("Equipped") &&
+            more.Delta("Life")=="−17","two resistances count once and lower life stays visible");
+        var all=model.Read(new[]{"Bound Boots","+14% to all Elemental Resistances"},early);
+        Expect(Comparison.Match(a,all,true,false,early,area).Checklist.Rows.Any(r=>r.Value.EndsWith("14% all")),"all elemental resists");
+        Expect(more.Checklist.Rows.Any(r=>r.Key=="Gain" && r.Value=="Elemental resist"),"never sum multiple elements");
+        var below=model.Read(new[]{"Amber Amulet","+29 to Spirit"},early);
+        var at=model.Read(new[]{"Amber Amulet","+30 to Spirit"},early);
+        Expect(Comparison.Match(below,at,true,false,early,area).Checklist.Rows.Any(r=>r.Key=="Gain" && r.Value=="30+ Spirit  ·  30"),"respect Spirit cutoff");
+        foreach(var preset in builds){
+            foreach(var sample in Examples.Items.Take(9)){
+                var gear=model.Read(sample,preset);
+                var pair=Comparison.Match(gear,gear,true,false,preset,area);
+                Expect(pair.Checklist.Profile==preset.Name && pair.Checklist.Total==gear.Targets.Length &&
+                    pair.Checklist.Right==gear.Matched && pair.Checklist.Left==gear.Matched &&
+                    pair.Checklist.Summary=="Same targets","Alt and Shift agree for "+preset.Name+" "+gear.Slot);
+            }
+        }
+        var custom=new Build("Cold gear"){Custom=true,Want="maximum life, Fire resistance, maximum life",Avoid="fire resistance",Gear="boots"};
+        var item=model.Read(new[]{"Bound Boots","+55 to maximum Life","+13% to Fire Resistance"},custom);
+        var customPair=Comparison.Match(item,item,true,false,custom,area);
+        Expect(customPair.Checklist.Total==2 && customPair.Checklist.Left==1,"custom keyword deduplication and avoid list");
+        var wrong=model.Read(new[]{"Iron Ring","+25 to maximum Life"},custom);
+        Expect(Comparison.Match(wrong,wrong,true,false,custom,area).Checklist.Total==0,"no build advice outside custom slot");
+        using(var frame=new Bitmap(800,600)){
+            using(var layer=disjoint.Render(disjoint.Place(frame,Point.Empty).Size))
+                Expect(layer.Width==360 && layer.Height>100,"target-only checklist fits at minimum width");
+            var dense=Comparison.Match(a,richer,true,false,early,new Rectangle(0,0,800,514));
+            var box=dense.Place(frame,Point.Empty);
+            Expect(!box.IsEmpty && box.Height<85,"tight space keeps shared numbers");
+            using(var layer=dense.Render(box.Size))Expect(layer.GetPixel(20,20).A>230,"numeric fallback paints");
         }
     }
     static void AdvancedChecks(Model model){
@@ -667,6 +770,7 @@ class Check {
             }
             return;
         }
+        if(args.Length>0&&args[0]=="shift-checklist"){ChecklistChecks(new Model(),args[1]);return;}
         if(args.Length>0&&args[0]=="shift-preview"){CompareChecks(new Model(),args[1]);return;}
         bool background=args.Length>0 && args[0]=="background";
         if(!background && args.Length>0&&args[0]!="bow-preview"){Preview.Export(args[0]);return;}
@@ -916,6 +1020,7 @@ class Check {
         if(background)BackgroundPickerChecks(m);
         else GuidePickerChecks(m);
         CompareChecks(m,null);
+        ChecklistChecks(m,null);
         AdvancedChecks(m);
         MotionChecks();
         Console.WriteLine(checks+" checks passed");

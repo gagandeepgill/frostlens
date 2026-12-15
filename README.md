@@ -8,9 +8,13 @@ Alt and Shift are enabled by default. A fresh hold can read the screen even duri
 
 ## Compare with Shift
 
-Hover an identified item and hold **Shift** still while PoE 2 displays both tooltips. FrostLens places up to six shared stats beside them. Release Shift to dismiss the comparison. Press again over the next item. No import or clipboard is needed.
+Hover an identified item and hold **Shift** still while PoE 2 displays both tooltips. FrostLens shows the selected build’s checklist and up to six shared numbers beside the tooltips. Release Shift to dismiss the comparison. Press again over the next item. No import or clipboard is needed.
 
-The columns follow the tooltips on screen. When exactly one card has a readable English “Equipped” or “Currently equipped” label, the other column shows the change from equipped to candidate. For example, 20% to 30% shows +10%, a gain of ten percentage points. Ranges keep both endpoints. Without a label, compare the left and right values directly. The panel skips unknown values, mixed slots, ambiguous pairs and layouts with no space.
+Read the two target counts first. **Gain** lists targets only the candidate meets. **Lose** lists targets only the equipped item meets. **Still need** lists targets neither meets, and **Both** lists targets they share. The checklist uses Alt’s rules for the active build and slot. Two elemental resistance rolls can meet one target. If both items meet that target, check the individual resistances before you swap.
+
+A trade-off means you gain one priority and lose another. More targets can still come with weaker rolls. These counts cover the visible items alone. FrostLens cannot determine your character’s resistance caps or total damage. A target can appear without a numerical comparison, for example when only one item has movement speed. Check the tooltips if text is obscured or unclear.
+
+The columns follow the tooltips on screen. When exactly one card has a readable English “Equipped” or “Currently equipped” label, the other column shows the change from equipped to candidate. For example, 20% to 30% shows +10%, a gain of ten percentage points. Ranges keep both endpoints. Without that label, use **Left only** and **Right only**. FrostLens skips directional advice. When space is tight it drops shared rows first. If the whole checklist cannot fit, it falls back to a smaller numbers-only panel. The panel skips unknown values, mixed slots, ambiguous pairs and layouts with no space.
 
 Shift checks leave your last Alt item and saved references alone.
 
@@ -72,11 +76,18 @@ From Git Bash on x64 Windows with .NET Framework 4.8 and the Windows 10 SDK inst
     ./bin/Check.exe
     ./bin/Check.exe background
     ./bin/Check.exe shift-preview bin/shift-sample.png
+    ./bin/Check.exe shift-checklist bin/shift-hybrid.png
     ./bin/Check.exe stage
     ./bin/Check.exe picker
     ./bin/Check.exe guide-stage
 
 Use the background command for generated equipment, OCR and detached picker checks. The other stages open native test windows. No test requires PoE 2.
+
+## Build checklist checks, December 14, 2026
+
+Check.ChecklistChecks compares Shift results with Alt’s target list for nine gear types across four presets. The generated Hybrid boots each match two of four targets. Frost March gains movement speed, loses fire resistance, keeps evasion and still lacks energy shield. The separate Early preview uses different boots that both meet all three targets.
+
+The previous comparison could disappear when two items shared no numbers. The regression covers two boots with only Strength and Dexterity, where the entire Early target list is still needed. Windows OCR also misread an evasion total as a range on one generated card. Shift rejects malformed defense totals and checks for a missing percent sign on speed and single-element resistance rows. Recognition can still miss an entire modifier. These checks use generated frames with simulated keys. Physical timing and placement in the game remain unverified.
 
 ## Alt checks, December 14, 2026
 
