@@ -384,9 +384,10 @@ class WornTest(CardTest):
             self.worn = ["Old Stride", "Laced Boots", "Quality: +20%", *rows]
             self.refused(rows)
 
-    def test_filled_runes_and_unknown_headers_still_refuse(self):
-        for old, new in [("Rune: None\nRune: None", "Rune: Iron Rune\nRune: None"),
-                         ("Implicits: 0", "Implicits: 1\n{enchant}{rune}+30% to Fire Resistance"),
+    def test_other_tags_and_unknown_headers_still_refuse(self):
+        for old, new in [("Implicits: 0", "Implicits: 1\n{crafted}+30% to Cold Resistance"),
+                         ("Implicits: 0", "Implicits: 1\n{enchant}+30% to Cold Resistance"),
+                         ("Implicits: 0", "Implicits: 1\n{enchant}{rune}{fractured}+30% to Cold Resistance"),
                          ("Unique ID: 3f2a9c", "Corrupted"), ("Unique ID: 3f2a9c", "Catalyst: Life")]:
             text = self.worn_text.replace(old, new)
             self.assertNotEqual(text, self.worn_text)
@@ -399,6 +400,108 @@ class WornTest(CardTest):
         candidate = ["Gale Stride", "Laced Boots", "Quality: +20%", "+110 to maximum Life", "+30% to Fire Resistance"]
         self.assertIn("PoB map · Ice Shot DPS", swap.evaluate(self.engine, self.path, self.worn, candidate, None))
         candidate[2] = "Quality: +10%"
+        self.assertEqual(swap.evaluate(self.engine, self.path, self.worn, candidate, None), swap.UNVERIFIED)
+
+
+class RuneTest(CardTest):
+    """Saved worn armour with filled runes, as PoB writes it (core04 fixture shape)."""
+    def setUp(self):
+        super().setUp()
+        self.worn_text = "\n".join([
+            "Rarity: RARE", "Old Stride", "Laced Boots", "Evasion: 310", "Quality: 20", "Sockets: S S",
+            "Rune: Perfect Mind Rune", "Rune: Perfect Mind Rune", "LevelReq: 65", "Implicits: 3",
+            "{enchant}{rune}Bonded: +40 to maximum Life", "{enchant}{rune}+100 to maximum Mana",
+            "{enchant}{rune}Bonded: +40 to maximum Mana", "+90 to maximum Life", "+30% to Fire Resistance"])
+        self.worn = ["Old Stride", "Laced Boots", "Quality: +20%", "+100 to maximum Mana",
+                     "+90 to maximum Life", "+30% to Fire Resistance"]
+        self.save("")
+        self.equipped[:] = [dict(slot="Boots", raw=self.worn_text, equipped=True)]
+        # PoB's own rebuild of the saved rune names.
+        self.rebuilt = dict(rune=[{"line": "Bonded: +40 to maximum Life"}, {"line": "+100 to maximum Mana"},
+                                  {"line": "Bonded: +40 to maximum Mana"}],
+                            implicit=[], explicit=[{"line": "+90 to maximum Life"},
+                                                   {"line": "+30% to Fire Resistance"}], enchant=[])
+        self.bonded = False
+        self.worn_calls = 0
+        bonded = unittest.mock.patch.object(swap, "lua", lambda engine, code, label: self.bonded)
+        bonded.start()
+        self.addCleanup(bonded.stop)
+
+    def call(self, method, params):
+        if method == "describe_item" and params["item_raw"] == self.worn_text:
+            self.worn_calls += 1
+            return self.rebuilt
+        return super().call(method, params)
+
+    def test_one_and_two_rune_lines_match(self):
+        self.assertIn("new item", self.evaluate())
+        self.assertEqual(self.worn_calls, 1)
+        two = self.worn_text.replace("{enchant}{rune}Bonded: +40 to maximum Mana",
+                                     "{enchant}{rune}+12% to Cold Resistance")
+        self.assertTrue(swap.matches(two, [*self.worn, "+12% to Cold Resistance"]))
+        one = self.worn_text.replace("Rune: Perfect Mind Rune\nRune: Perfect Mind Rune",
+                                     "Rune: Perfect Mind Rune\nRune: None")
+        self.assertTrue(swap.matches(one, self.worn))
+
+    def test_bonded_lines_are_optional_on_the_card(self):
+        for rows in (["Bonded: +40 to maximum Life"], ["Bonded: +40 to maximum Life", "Bonded: +40 to maximum Mana"]):
+            self.assertTrue(swap.matches(self.worn_text, [*self.worn, *rows]), rows)
+        self.assertFalse(swap.matches(self.worn_text, [*self.worn, "Bonded: +41 to maximum Life"]))
+        self.assertFalse(swap.matches(self.worn_text, [*self.worn, "Bonded: +40 to maximum Life",
+                                                         "Bonded: +40 to maximum Life"]))
+
+    def test_card_must_show_every_rune_effect_and_nothing_else(self):
+        base = self.worn
+        for rows in (base[:3] + base[4:], base + ["+10 to Dexterity"], base[:3] + ["+101 to maximum Mana"] + base[4:],
+                     base[:2] + base[3:]):
+            self.worn = rows
+            self.refused(rows)
+        self.engine.load_build.assert_not_called()
+
+    def test_pob_must_give_the_saved_rune_lines_back(self):
+        for rows in ([{"line": "+50 to maximum Mana"}], [{"line": "+100 to maximum Mana"}, {"line": "+5% to Cold Resistance"}],
+                     [{"line": "+100 to maximum Mana", "crafted": True}]):
+            old = self.rebuilt["rune"]
+            self.rebuilt["rune"] = rows
+            self.refused(rows)
+            self.rebuilt["rune"] = old
+        self.engine.evaluate_candidate.assert_not_called()
+
+    def test_named_rune_without_effect_lines_is_checked_in_pob(self):
+        self.worn_text = self.worn_text.replace("{enchant}{rune}+100 to maximum Mana\n", "")
+        self.worn = [x for x in self.worn if x != "+100 to maximum Mana"]
+        self.save("")
+        self.equipped[:] = [dict(slot="Boots", raw=self.worn_text, equipped=True)]
+        self.assertTrue(swap.matches(self.worn_text, self.worn), "text alone cannot see the missing effect")
+        self.refused("PoB rebuilds the rune and finds +100 to maximum Mana")
+        self.rebuilt["rune"] = [r for r in self.rebuilt["rune"] if r["line"].startswith("Bonded")]
+        self.assertIn("new item", self.evaluate())
+
+    def test_build_that_uses_bonded_modifiers_refuses(self):
+        for self.bonded in (True, None, "yes"):
+            self.refused(self.bonded)
+        self.engine.evaluate_candidate.assert_not_called()
+
+    def test_items_without_runes_skip_the_rune_check(self):
+        self.worn_text = self.worn_text.replace("Rune: Perfect Mind Rune", "Rune: None")
+        self.worn_text = "\n".join(x for x in self.worn_text.splitlines() if "{" not in x)
+        self.worn = [x for x in self.worn if x != "+100 to maximum Mana"]
+        self.save("")
+        self.equipped[:] = [dict(slot="Boots", raw=self.worn_text, equipped=True)]
+        self.bonded = True
+        self.assertIn("new item", self.evaluate())
+        self.assertEqual(self.worn_calls, 0)
+
+    def test_saved_pair_with_runes(self):
+        saved = self.worn_text.replace("Old Stride", "Gale Stride").replace("+90 to", "+110 to")
+        self.save("<Item>" + saved + "</Item>")
+        candidate = ["Gale Stride", *self.worn[1:3], "+100 to maximum Mana", "+110 to maximum Life",
+                     "+30% to Fire Resistance"]
+        rebuilt = dict(self.rebuilt, explicit=[{"line": "+110 to maximum Life"}, {"line": "+30% to Fire Resistance"}])
+        answers = {self.worn_text: self.rebuilt, saved: rebuilt}
+        self.engine._call.side_effect = lambda method, params: answers[params["item_raw"]]
+        self.assertIn("PoB map · Ice Shot DPS", swap.evaluate(self.engine, self.path, self.worn, candidate, None))
+        answers[saved] = dict(rebuilt, rune=[{"line": "+50 to maximum Mana"}])
         self.assertEqual(swap.evaluate(self.engine, self.path, self.worn, candidate, None), swap.UNVERIFIED)
 
 

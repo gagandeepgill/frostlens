@@ -59,3 +59,11 @@ function frostCard(raw)
         energy_shield = data.EnergyShield or 0, ward = data.Ward or 0,
     })
 end
+
+-- Saved worn items with filled runes: their Bonded lines are left out of the
+-- comparison, so refuse a build that can use Bonded modifiers.
+function frostBonded()
+    local modDB = build.calcsTab.mainEnv.modDB
+    return require("dkjson").encode(
+        (modDB:Flag(nil, "CanUseBonded") or modDB:Flag(nil, "SocketedIdolsUseBondedModifiers")) and true or false)
+end

@@ -6,7 +6,7 @@ Issue [#34](https://github.com/gagandeepgill/frostlens/issues/34), step 1. A nam
 
 Rings, amulets, belts, helmets, body armour, gloves and boots. One to six explicit modifiers, each a single value with its advanced range. At most one implicit. Quality and printed Armour, Evasion Rating and Energy Shield on armour.
 
-Still refused: bows, quivers, two-value rows ("Adds 10 to 20"), hybrid and other modifiers missing from `rolls.tsv`, sockets and rune rows, corrupted, magic and unique items, bases with two or more implicit lines (most belts, through their charm slot line), penalty rows.
+Still refused: bows, quivers, two-value rows ("Adds 10 to 20"), hybrid and other modifiers missing from `rolls.tsv`, sockets and rune rows on the new item, corrupted, magic and unique items, bases with two or more implicit lines (most belts, through their charm slot line), penalty rows.
 
 ## The five gates
 
@@ -22,7 +22,14 @@ The item text sent to PoB is built from the card rows only, always with `Quality
 
 ## The worn item
 
-`pob_swap.matches` finds the equipped item in the XML. The saved text may carry the header lines PoB writes for armour (`Quality`, `Armour`, `Evasion`, `Energy Shield`, `Ward`, `Sockets`, `Rune: None`, `Charm Slots`, `Spirit`, `Unique ID`, `Item Level`, `LevelReq`, `Implicits`). The saved quality must equal the quality printed on the card (the reader sends it as `Quality: +N%` after the base; none printed means 0), and every saved modifier must be a card row with nothing extra. Any other header, a filled rune or any `{…}` tag refuses. The Greatbow keeps its own rules.
+`pob_swap.matches` finds the equipped item in the XML. The saved text may carry the header lines PoB writes for armour (`Quality`, `Armour`, `Evasion`, `Energy Shield`, `Ward`, `Sockets`, `Rune: <name>`, `Charm Slots`, `Spirit`, `Unique ID`, `Item Level`, `LevelReq`, `Implicits`). The saved quality must equal the quality printed on the card (the reader sends it as `Quality: +N%` after the base; none printed means 0), and every saved modifier must be a card row with nothing extra. Any other header or `{…}` tag (`{crafted}`, `{fractured}`, `{desecrated}`, `{mutated}`, unknown) refuses. The Greatbow keeps its own rules.
+
+Filled runes (step 2, PR A). A saved line `{enchant}{rune}<effect>` is the rune's effect: the tag is removed and the effect must be a card row like any other modifier. A saved `Bonded: …` rune line may be on the card or not, but the card may not show it twice or with another number. After the build loads, for every saved item with a named rune or a rune line (`saved_runes_kept`):
+
+- PoB rebuilds the rune effects from the rune names. `describe_item` on the saved text must give back exactly the saved rune, implicit and explicit lines, `Bonded:` lines aside. A substituted legacy rune, a missing or extra effect, or a crafted, fractured, desecrated, mutated or custom row refuses.
+- `frostBonded()` in `pob_range.lua` must report that the build cannot use Bonded modifiers (no `CanUseBonded` or `SocketedIdolsUseBondedModifiers` flag). Otherwise the item refuses, because its Bonded lines were left out of the comparison.
+
+The reader keeps a rune row with no roll range (for example `+50 to maximum Mana`) as an ordinary stat, so it reaches the worker; `Check.exe gear-lab integration` checks that. If a real card printed the row differently, the worn item would not match and the line refuses.
 
 ## The request
 
@@ -41,10 +48,10 @@ One tag per modifier row, in card order: `lo-hi:t` when the range is exactly one
 - With 1 to 6 modifiers a dropped row is caught by gate 1 (leftover pixels) and gate 4 only, not by a count of six.
 - A digit misread inside the same roll range passes unless it changes quality or a defence.
 - Checked on generated frames and mocked engine replies. No real Shift + Alt card has been run through this path, and real tooltips may place Item Level or the class caption differently. A wrong guess refuses; it does not invent.
-- A worn item saved with filled runes (`Rune: <name>` or `{enchant}{rune}` lines) still refuses. That is common on a levelled character's armour; it is planned as the next step after this one.
+- Worn items with filled runes are checked against generated cards and real PoB 0.26.0 rune data only. That the game prints a rune effect as a plain row, with no tag or range, is an assumption; a different layout refuses. A new candidate with runes still refuses (step 3).
 
 ## Checks
 
-- `python -B tests/new_candidate.py`: worker refusals and the exact item text (`CardTest`), ring-v1 unchanged (`RingTest`). Runs in the cloud.
+- `python -B tests/new_candidate.py`: worker refusals and the exact item text (`CardTest`), ring-v1 unchanged (`RingTest`), saved worn quality (`WornTest`) and filled runes (`RuneTest`). Runs in the cloud.
 - `bash build.sh test`, `GearLabChecks.NewCandidate`: one generated card per slot accepted, then each OCR-dropped row, extra row, out-of-range roll, penalty row, non-rare title, clipped card and stray pixels rejected, and the request carries the proof or the reason. Runs on the owner's PC.
-- `./bin/Check.exe gear-lab integration`: real PoB 0.26.0, new ring absent from the XML, one row dropped gets none, XML hash unchanged. Runs on the owner's PC.
+- `./bin/Check.exe gear-lab integration`: real PoB 0.26.0, new ring absent from the XML, one row dropped gets none, worn gloves with quality, worn helmet with a Perfect Mind Rune against a fresh helmet card through `frostCard` (wrong energy shield or a missing rune row gets none), XML hash unchanged. Runs on the owner's PC.

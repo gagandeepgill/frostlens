@@ -335,5 +335,32 @@ static class GearLabChecks {
                 .Contains("unavailable"),"worn quality must equal the printed row");
             expect(PobSwap.Fingerprint(path)==before,"worn-quality copy unchanged");
         }finally{File.Delete(path);}
+        // Worn helmet saved with a filled Perfect Mind Rune ({enchant}{rune} and Bonded lines),
+        // against a fresh armour card that only frostCard can prove (no saved copy).
+        string helmet=System.Text.RegularExpressions.Regex.Match(xml,@"<Item id=""37""[^>]*>([^<]*)<").Groups[1].Value.Trim();
+        expect(helmet.Contains("Rune: Perfect Mind Rune") && helmet.Contains("{enchant}{rune}+50 to maximum Mana"),
+            "worn helmet carries a filled rune");
+        var wornHelmet=model.Read(new[]{"Mind Crown","Ancestral Tiara","Quality: +20%","Energy Shield: 246",
+            "Requires: Level 80, 115 Int","+50 to maximum Mana","+96 to maximum Energy Shield","+149 to maximum Mana",
+            "+174 to maximum Life","+36 to Intelligence","+45% to Fire Resistance","27% increased Energy Shield Recharge Rate"},build);
+        expect(wornHelmet!=null && wornHelmet.Quality=="20" && wornHelmet.Stats.Any(x=>x.Text=="+50 to Maximum Mana"),
+            "reader keeps a rune row without a roll range");
+        // Beaded Circlet (PoB: 35 energy shield, Level 16, 25 Int): (35+30)*1.2 = 78. The fixture
+        // character has 55 Int without a helmet, short of an Ancestral Tiara's 115.
+        var crown=Detailed(model,new[]{"Frost Circlet","Beaded Circlet","Helmet","Quality: +20%","Energy Shield: 78",
+            "Requires: Level 16, 25 Int","+30 (25-30) to maximum Energy Shield","+35 (30-39) to maximum Life",
+            "+13 (11-15)% to Fire Resistance","+10 (9-12) to Intelligence"});
+        expect(crown!=null && crown.CardProof!=null && crown.CardProof[9]=="78","fresh helmet card proven by the reader");
+        string runed=PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,crown),CancellationToken.None);
+        Console.WriteLine(runed);
+        expect(runed.StartsWith("PoB map · new item · ") && runed.Contains("Spark"),"fresh armour card through frostCard, worn helmet with a rune");
+        crown.CardProof[9]="79";
+        expect(PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,crown),CancellationToken.None)
+            .Contains("unavailable"),"printed energy shield must equal PoB's");
+        crown.CardProof[9]="78";
+        wornHelmet.Stats.RemoveAll(x=>x.Text=="+50 to Maximum Mana");
+        expect(PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,crown),CancellationToken.None)
+            .Contains("unavailable"),"worn card missing its rune row");
+        expect(PobSwap.Fingerprint(build.PobPath)==hash,"saved file unchanged after the rune checks");
     }
 }
