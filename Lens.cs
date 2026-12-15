@@ -74,7 +74,8 @@ partial class Lens : ApplicationContext {
         using(var mutex=new Mutex(true,@"Local\FrostLensIceShot",out first)){
             if(!first){
                 if(tracing)HoverTrace.Append(HoverTrace.DefaultPath,"Second start with --check-hover ignored: FrostLens is already running. Exit it from the tray first.");
-                if(tracing)return;
+                // The running copy says it is already running. It opens no window,
+                // which a borderless game would hide while keys stayed paused.
                 EventWaitHandle other;
                 if(EventWaitHandle.TryOpenExisting(@"Local\FrostLensPicker",out other))using(other){other.Set();}
                 return;
@@ -82,6 +83,7 @@ partial class Lens : ApplicationContext {
             try{
                 if(!Reader.Ready){MessageBox.Show("English text recognition is unavailable. Install English OCR under Windows language options, then reopen FrostLens.","FrostLens");return;}
                 var app=new Lens(args.Contains("--preview"));
+                Application.ThreadException+=(s,e)=>app.Recover(e.Exception);
                 if(tracing){
                     try{app.StartTrace(HoverTrace.Open(HoverTrace.DefaultPath),dpi);}
                     catch(IOException){}
@@ -113,6 +115,14 @@ partial class Lens : ApplicationContext {
     public void TestTick(){Tick(null,EventArgs.Empty);}
     public void TestTrace(System.IO.TextWriter sink){StartTrace(new HoverTrace(sink),true);}
     public void TestDialog(bool open){choosing=open;}
+    public bool DialogOpen {get{return choosing;}}
+    public string TestStatus {get{return status.Text;}}
+    public string TestNotice {get;private set;}
+    public void TestSecondStart(){askedAgain=true;}
+    public Func<Build> TestPick;
+    public void TestChoose(){Choose();}
+    public bool TestThrowOnce;
+    public void TestRecover(Exception ex){Recover(ex);}
 #endif
     public Lens(bool preview){
         profiles=new Profiles(config);
@@ -214,6 +224,28 @@ partial class Lens : ApplicationContext {
             marks.ShowLayer(layer,box.Location);
         }
     }
+    // A second start of the exe. Keys keep working and no window opens.
+    bool askedAgain;
+    void AlreadyRunning(){
+        const string title="FrostLens is already running",text="Keys still work. Click the snowflake in the tray for the gear guide.";
+#if TEST
+        TestNotice=title;
+#endif
+        if(Tracing)TraceHover("Second start: already running, no window opened");
+        if(tray.Visible)tray.ShowBalloonTip(5000,title,text,ToolTipIcon.Info);
+    }
+    // Any error that escapes a tick or a tray item. No .NET error box, which
+    // could sit behind the game: drop the hold, say so and keep reading keys.
+    // An open dialog keeps its own flag; each one clears it in finally.
+    void Recover(Exception ex){
+        if(closing)return;
+        try{
+            Reset();
+            if(Tracing)TraceChange("error","Check failed: "+ex.GetType().Name);
+            failedUntil=0;Status("Check failed, press again");
+            failedUntil=time.ElapsedMilliseconds+5000;
+        }catch(Exception){}
+    }
     void Reset(){hintUntil=0;holdArea=Rectangle.Empty;version++;if(simulation!=null)simulation.Cancel();captureAt=0;armed=false;current=Hold.None;previewUntil=0;HideAll();expires=0;}
     void Preview(){
         Reset();
@@ -239,12 +271,16 @@ partial class Lens : ApplicationContext {
     void Tick(object sender,EventArgs e){
         if(closing)return;
         if(Tracing)TraceChange("dialog",choosing?"Dialog open (build picker or a tray dialog), keys ignored":"Dialog closed");
-        if(choosing)return;
+        if(choosing){Status("Dialog open, checks paused");return;}
         if(pob!=null && simulation==null && time.ElapsedMilliseconds>=retirePob)ClosePob();
 #if TEST
         if(!Game.Mock)
 #endif
-        if(request.WaitOne(0)){Choose();return;}
+        if(request.WaitOne(0))askedAgain=true;
+        if(askedAgain){askedAgain=false;AlreadyRunning();}
+#if TEST
+        if(TestThrowOnce){TestThrowOnce=false;throw new InvalidOperationException("test");}
+#endif
         if(previewUntil>time.ElapsedMilliseconds)return;
         if(previewUntil!=0)Reset();
         Rectangle game=Rectangle.Empty;

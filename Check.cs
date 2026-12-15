@@ -52,7 +52,8 @@ partial class Check {
         }
         if(args.Length>0 && args[0]=="trace"){
             TraceChecks.Run(Expect);
-            Console.WriteLine(checks+" trace checks passed");
+            KeyGuardChecks.Run(Expect);
+            Console.WriteLine(checks+" trace and key guard checks passed");
             return;
         }
         if(args.Length>0 && args[0]=="gear-lab"){
@@ -411,6 +412,7 @@ partial class Check {
         AdvancedChecks(m);
         MotionChecks();
         TraceChecks.Run(Expect);
+        KeyGuardChecks.Run(Expect);
         Console.WriteLine(checks+" checks passed");
     }
 }
