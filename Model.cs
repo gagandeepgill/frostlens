@@ -1,4 +1,5 @@
 using System;
+using System.Drawing;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Linq;
@@ -16,6 +17,8 @@ class Stat {
 class Item {
     public string Name, Slot, Base, Summary, Focus, Why, Comparison;
     public Requirements Needs;
+    public bool ExactBase;
+    public string VerifiedRingLevel;
     public string State;
     public string[] Changes=new string[0];
     public int Matched,TitleTop;
@@ -104,6 +107,46 @@ class Model {
             return actual+(m.Groups["unit"].Length+m.Groups["tail"].Length==0?"":"%");
         });
     }
+    // The ordinary checklist accepts fuzzy OCR. Never use those repairs to
+    // construct an item that wasn't already saved in the linked PoB build.
+    static bool Same(string a,string b){
+        return a.Trim().Equals(b,StringComparison.OrdinalIgnoreCase);
+    }
+    static readonly Regex advanced=new Regex(
+        @"^(?<sign>\+?)(?<value>[1-9]\d{0,2})(?<pct>%?)\s*\((?<low>\d{1,3})[-–](?<high>\d{1,3})\)(?<tail>%?) (?<label>[a-zA-Z ]+)$");
+    public void VerifyRing(Item item,Fragment[] rows,Bitmap frame,Rectangle crop){
+        if(item==null)return;
+        item.VerifiedRingLevel=null;
+        if(item.Slot!="rings" || item.Name==item.Base || !item.ExactBase ||
+            item.Stats.Count!=7 || item.Needs==null || rows.Length<10 || rows.Length>12)return;
+        int n=0;
+        if(!Same(rows[n++].Text,item.Name) || !Same(rows[n++].Text,item.Base))return;
+        if(Same(rows[n].Text,"Ring"))n++;
+        var ilvl=Regex.Match(rows[n].Text,@"^Item Level: ([1-9]\d?|100)$",RegexOptions.IgnoreCase);
+        int itemLevel=ilvl.Success?int.Parse(ilvl.Groups[1].Value):100;
+        if(ilvl.Success)n++;
+        var level=Regex.Match(rows[n++].Text,@"^Requires:? Level ([1-9]\d?|100)$",RegexOptions.IgnoreCase);
+        if(!level.Success || n+7!=rows.Length || item.Needs.Summary!="Level "+level.Groups[1].Value)return;
+        for(int i=0;i<7;i++){
+            var row=rows[n+i];
+            var stat=item.Stats[i];
+            var match=advanced.Match(row.Text);
+            if(!match.Success || stat.Box!=row.Box || !Same(StatText(row.Text),stat.Text) ||
+                match.Groups["pct"].Value+match.Groups["tail"].Value=="%%")return;
+            int lo=int.Parse(match.Groups["low"].Value),hi=int.Parse(match.Groups["high"].Value);
+            int value=int.Parse(match.Groups["value"].Value);
+            if(value<lo || value>hi)return;
+            if(i==0){
+                bool chaos=Same(item.Base,"Amethyst Ring");
+                if(lo!=(chaos?7:20) || hi!=(chaos?13:30))return;
+            }else{
+                List<string[]> pool;
+                if(!rolls.TryGetValue("180/"+Key(stat.Text),out pool) ||
+                    pool.Count(r=>r[4]==lo.ToString() && r[5]==hi.ToString() && r[8]=="1" && int.Parse(r[6])<=itemLevel)!=1)return;
+            }
+        }
+        if(PobSwap.Covered(frame,crop,rows))item.VerifiedRingLevel=level.Groups[1].Value;
+    }
     static string Clean(string s){
         s=s.Trim(' ','|','—','_','•',':').Replace("％","%").Replace("’","'").Replace("°/o","%").Replace("°/O","%");
         s=Regex.Replace(s,@"(?i)^(a[h]|at)t?acks per second","attacks per second");
@@ -145,6 +188,7 @@ class Model {
         if(slot==null || a.Any(t=>Key(t).Contains("unidentified")))return null;
 
         var item=new Item{Slot=slot,Base=data==null?Title(slot):Title(data[1])};
+        item.ExactBase=data!=null && !classes.Contains(data[1]) && Same(parts[index].Text,item.Base);
         item.Needs=Requirements.Tooltip(a.Skip(index+1));
         item.BaseBox=parts[index].Box;
         item.TextBoxes=raw.Select(l=>l.Box).Where(box=>!box.IsEmpty).ToArray();

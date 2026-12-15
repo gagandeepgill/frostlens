@@ -62,7 +62,7 @@ sealed class ShiftChecklist {
                 LeftFit="Fit "+x.Points+"/100";
                 RightFit="Fit "+y.Points+"/100";
                 Fit="Fit   "+x.Points+" / "+y.Points;
-                if(detailed && build.PobPath!=null && a.Name!=a.Base && b.Name!=b.Base &&
+                if(detailed && build.PobPath!=null && a.ExactBase && b.ExactBase && a.Name!=a.Base && b.Name!=b.Base &&
                     a.Name!=b.Name && a.Stats.Count>=2 && b.Stats.Count>=2){
                     SwapRequest=PobSwap.Request(build.PobPath,equipped<0?a:b,equipped<0?b:a);
                     Simulation="PoB   ·   Checking saved items…";
@@ -191,6 +191,10 @@ sealed class Comparison {
         var l=model.Read(first.Where(line=>!Equipped(line)),build);
         var r=model.Read(second.Where(line=>!Equipped(line)),build);
         if(first.Any(Equipped) && second.Any(Equipped))return null;
+        if(detailed && build.PobPath!=null){
+            if(Caption(first,l))model.VerifyRing(r,second,frame,b);
+            if(Caption(second,r))model.VerifyRing(l,first,frame,a);
+        }
         // A partial, misplaced or duplicated marker cannot be repaired with an older reference.
         bool noMarker=!first.Concat(second).Any(line=>line.Text.IndexOf("equip",StringComparison.OrdinalIgnoreCase)>=0);
         // The OCR crop extends past both items. Only reserve that extra space
