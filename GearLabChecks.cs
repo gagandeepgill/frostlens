@@ -155,6 +155,9 @@ static class GearLabChecks {
             "Requires: Level 75, 80 Dex","+205 (200-214) to maximum Life","+43 (41-45)% to Lightning Resistance"},
         new[]{"Rift Grip","Suede Bracers","Gloves","Evasion Rating: 150","Requires: Level 60, 50 Dex",
             "15 (14-16)% increased Attack Speed","+500 (451-550) to Accuracy Rating"},
+        // Two-number row (step 2, PR B): Icy is (5-6) to (9-11) in PoB, sum 14-17 in rolls.tsv.
+        new[]{"Frost Grip","Suede Bracers","Gloves","Evasion Rating: 150","Requires: Level 60, 50 Dex",
+            "Adds 6(5-6) to 10(9-11) Cold Damage to Attacks","+500 (451-550) to Accuracy Rating"},
         new[]{"Gale Stride","Laced Boots","Boots","Quality: +12%","Evasion Rating: 260","Requires: Level 65, 17 Dex",
             "+110 (100-119) to maximum Life","+38 (36-40)% to Cold Resistance","+150 (147-176) to Evasion Rating"},
     };
@@ -209,6 +212,24 @@ static class GearLabChecks {
             rows[5]=change;
             expect(rejected(Detailed(model,rows)),"uncertain explicit "+change);
         }
+        // Two-number rows: each number in its own range, lows before highs, one tier at the item level.
+        var grip=cards.First(c=>c[0]=="Frost Grip");
+        var gripRow=Array.FindIndex(grip,x=>x.StartsWith("Adds "));
+        expect(Detailed(model,grip).CardProof[10]=="5-6/9-11:t","two-number row carries its four endpoints");
+        foreach(var change in new[]{"Adds 7(5-6) to 10(9-11) Cold Damage to Attacks","Adds 6(5-6) to 12(9-11) Cold Damage to Attacks",
+            "Adds 10(9-11) to 6(5-6) Cold Damage to Attacks","Adds 6 to 10(9-11) Cold Damage to Attacks",
+            "Adds 6 to 10 Cold Damage to Attacks","Adds 6(5-6) to 10(9-12) Cold Damage to Attacks",
+            "Adds 6(6-5) to 10(9-11) Cold Damage to Attacks","Adds 6(5-6) to 10(9-11) Cold Damage"}){
+            var rows=(string[])grip.Clone();
+            rows[gripRow]=change;
+            expect(rejected(Detailed(model,rows)),"two-number row "+change);
+        }
+        var early=grip.Take(4).Concat(new[]{"Item Level: 10"}).Concat(grip.Skip(4)).ToArray();
+        expect(rejected(Detailed(model,early)),"two-number tier above the item level");
+        var fixedSide=(string[])grip.Clone();
+        fixedSide[gripRow]="Adds 1 to 5(4-6) Lightning Damage to Attacks";
+        var humming=Detailed(model,fixedSide);
+        expect(!rejected(humming) && humming.CardProof[10]=="1-1/4-6:t","a side with one value prints without a range");
         var seven=advanced.Concat(new[]{"+20 (18-21) to Strength"}).ToArray();
         expect(rejected(Detailed(model,seven)),"seven explicit rows");
         var low=advanced.Take(3).Concat(new[]{"Item Level: 15"}).Concat(advanced.Skip(3)).ToArray();
@@ -294,6 +315,17 @@ static class GearLabChecks {
         Console.WriteLine(result);
         expect(result.Contains("Spark") && result.Contains("EHP -2.1%"),"new ring absent from saved XML");
         expect(PobSwap.Fingerprint(build.PobPath)==hash,"saved file unchanged");
+        // A two-number row checked against PoB's own modifier data.
+        var adds=(string[])advanced.Clone();
+        adds[10]="Adds 6(5-6) to 10(9-11) Cold Damage to Attacks";
+        var addsRing=Detailed(model,adds);
+        expect(addsRing!=null && addsRing.CardProof!=null && addsRing.CardProof.Last()=="5-6/9-11:t","two-number ring row proven by the reader");
+        string two=PobSwap.Run(PobSwap.Request(build.PobPath,old,addsRing),CancellationToken.None);
+        Console.WriteLine(two);
+        expect(two.StartsWith("PoB map · new item · Spark"),"two-number row found once in PoB's modifier data");
+        addsRing.CardProof[addsRing.CardProof.Length-1]="5-6/9-12:t";
+        expect(PobSwap.Run(PobSwap.Request(build.PobPath,old,addsRing),CancellationToken.None)
+            .Contains("unavailable"),"four endpoints PoB does not have");
         var partial=Detailed(model,advanced.Take(advanced.Length-1).ToArray(),drawn:advanced);
         expect(PobSwap.Run(PobSwap.Request(build.PobPath,old,partial),CancellationToken.None)
             .Contains("unavailable"),"no fallback for incomplete new ring");

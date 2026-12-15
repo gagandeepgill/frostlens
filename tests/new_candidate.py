@@ -173,8 +173,8 @@ class RingTest(unittest.TestCase):
             target[field] = old
 
 
-class CardTest(unittest.TestCase):
-    """card-v1: any supported rare proven from one Shift + Alt capture."""
+class CardSetup(unittest.TestCase):
+    """A new Laced Boots card against plain worn boots, with a mocked engine."""
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -229,6 +229,10 @@ class CardTest(unittest.TestCase):
 
     def refused(self, message=None):
         self.assertEqual(self.evaluate(), swap.UNVERIFIED, message)
+
+
+class CardTest(CardSetup):
+    """card-v1: any supported rare proven from one Shift + Alt capture."""
 
     def test_complete_armour_card(self):
         self.assertEqual(self.evaluate(), "PoB map · new item · Ice Shot DPS +0.0% · EHP +10.0%")
@@ -503,6 +507,76 @@ class RuneTest(CardTest):
         self.assertIn("PoB map · Ice Shot DPS", swap.evaluate(self.engine, self.path, self.worn, candidate, None))
         answers[saved] = dict(rebuilt, rune=[{"line": "+50 to maximum Mana"}])
         self.assertEqual(swap.evaluate(self.engine, self.path, self.worn, candidate, None), swap.UNVERIFIED)
+
+
+class TwoNumberTest(CardSetup):
+    """card-v1 rows with two numbers: "Adds 19 to 35 ..." (step 2, PR B)."""
+    def setUp(self):
+        super().setUp()
+        self.worn = ["Old Grip", "Suede Bracers", "+90 to maximum Life", "+30% to Fire Resistance"]
+        self.worn_text = "\n".join(["Rarity: RARE", *self.worn])
+        self.save("")
+        self.equipped[:] = [dict(slot="Gloves", raw=self.worn_text, equipped=True)]
+        self.result["slot"] = "Gloves"
+        self.engine.parse_item.return_value["compatible_slots"] = ["Gloves"]
+        self.item.update(type="Gloves", base_name="Suede Bracers", quality=0, req_dex=50, level_req=60)
+        self.seen.update(quality=0, evasion=150)
+        self.metrics["Dex"] = 80
+        self.candidate = ["Rift Grip", "Suede Bracers", "Adds 6 to 10 Cold damage to Attacks",
+                          "+500 to Accuracy Rating"]
+        self.proof = ["card-v1", "gloves", "60", "0", "50", "0", "0", "0", "150", "0", "5-6/9-11:t", "451-550:t"]
+        self.lookups = []
+        self.found = 1
+        lookup = unittest.mock.patch.object(swap, "affixes", self.affixes)
+        lookup.start()
+        self.addCleanup(lookup.stop)
+
+    def affixes(self, engine, base, line):
+        self.lookups.append((base, line))
+        return self.found
+
+    def test_complete_armour_card(self):
+        self.assertEqual(self.evaluate(), "PoB map · new item · Ice Shot DPS +0.0% · EHP +10.0%")
+        self.assertEqual(self.lookups, [("Suede Bracers", "adds (5-6) to (9-11) cold damage to attacks")])
+        raw = self.engine.evaluate_candidate.call_args.args[1]
+        self.assertIn("Adds 6 to 10 Cold damage to Attacks", raw.splitlines())
+
+    def test_fixed_side_is_written_like_pob(self):
+        self.candidate[2] = "Adds 1 to 5 Lightning damage to Attacks"
+        self.proof[10] = "1-1/4-6:t"
+        self.assertIn("new item", self.evaluate())
+        self.assertEqual(self.lookups[-1][1], "adds 1 to (4-6) lightning damage to attacks")
+
+    def test_pob_must_hold_exactly_one_modifier(self):
+        for self.found in (0, 2, -1, None):
+            self.refused(self.found)
+        self.engine.evaluate_candidate.assert_not_called()
+
+    def test_each_number_inside_its_own_range(self):
+        original = self.proof[10]
+        for tag in ("9-11/5-6:t", "5-12/9-11:t", "5-6/9-11:?", "5-6/9-11", "5-5/9-9:t", "6-5/9-11:t", "5-6:t", "5-6/9-11/1-2:t",
+                    "0-6/9-11:t", "5-6/9-19:x"):
+            self.proof[10] = tag
+            self.refused(tag)
+        self.proof[10] = original
+        for line in ("Adds 7 to 10 Cold damage to Attacks", "Adds 6 to 12 Cold damage to Attacks",
+                     "Adds 6 to Cold damage to Attacks", "Adds 6 to 10", "+6 to 10 Cold damage to Attacks"):
+            self.candidate[2] = line
+            self.refused(line)
+        self.engine.load_build.assert_not_called()
+
+    def test_single_value_tag_cannot_prove_a_two_number_row(self):
+        self.proof[10] = "14-17:t"
+        self.refused()
+
+    def test_two_number_row_is_never_the_implicit(self):
+        self.implicits = ["Adds (5-6) to (9-11) Cold damage to Attacks"]
+        self.refused()
+
+    def test_same_row_twice(self):
+        self.candidate.insert(3, "Adds 6 to 10 Cold damage to Attacks")
+        self.proof.insert(11, "5-6/9-11:t")
+        self.refused()
 
 
 if __name__ == "__main__":

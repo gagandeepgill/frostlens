@@ -66,4 +66,23 @@ function frostBonded()
     local modDB = build.calcsTab.mainEnv.modDB
     return require("dkjson").encode(
         (modDB:Flag(nil, "CanUseBonded") or modDB:Flag(nil, "SocketedIdolsUseBondedModifiers")) and true or false)
+
+-- card-v1 two-number rows: count PoB's single-line item modifiers whose text,
+-- lower-cased, equals the line and whose weights let them roll on the base
+-- (the first weight key the base has, or "default", decides). -1: unknown base.
+function frostAffix(baseName, line)
+    local base = data.itemBases[baseName]
+    if not base then return require("dkjson").encode(-1) end
+    local found = 0
+    for _, mod in pairs(data.itemMods.Item) do
+        if mod[1] and not mod[2] and (mod.type == "Prefix" or mod.type == "Suffix") and mod[1]:lower() == line then
+            for i, weightKey in ipairs(mod.weightKey or { }) do
+                if weightKey == "default" or base.tags[weightKey] then
+                    if (mod.weightVal[i] or 0) > 0 then found = found + 1 end
+                    break
+                end
+            end
+        end
+    end
+    return require("dkjson").encode(found)
 end

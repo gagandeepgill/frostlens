@@ -124,6 +124,29 @@ class Model {
     }
     static readonly Regex advanced=new Regex(
         @"^(?<sign>\+?)(?<value>[1-9]\d{0,2})(?<pct>%?)\s*\((?<low>\d{1,3})[-–](?<high>\d{1,3})\)(?<tail>%?) (?<label>[a-zA-Z ]+)$");
+    // "Adds 19(17-25) to 35(28-41) Physical Damage": each number with its own
+    // range. A side whose range is one number may print without one (PoB has
+    // "Adds (1-2) to 3"), but at least one side must show a range.
+    static readonly Regex twoNumber=new Regex(
+        @"^Adds (?<a>[1-9]\d{0,3})(?:\s*\((?<a1>[1-9]\d{0,3})[-–](?<a2>[1-9]\d{0,3})\))? to (?<b>[1-9]\d{0,3})(?:\s*\((?<b1>[1-9]\d{0,3})[-–](?<b2>[1-9]\d{0,3})\))? (?<label>[a-zA-Z ]+)$");
+    static bool CardModifier(string text){return advanced.IsMatch(text)||twoNumber.IsMatch(text);}
+    // The proof tag of a two-number row, or null. rolls.tsv stores, for these
+    // rows, the sum of the two low ends and the sum of the two high ends
+    // (pinned Exile-UI has no inner endpoints; the worker checks those in PoB).
+    string TwoNumberTag(string tag,string text,Match m,int itemLevel){
+        if(!m.Groups["a1"].Success && !m.Groups["b1"].Success)return null;
+        Func<string,int> at=g=>int.Parse(m.Groups[g].Value);
+        int a=at("a"),b=at("b");
+        int a1=m.Groups["a1"].Success?at("a1"):a,a2=m.Groups["a1"].Success?at("a2"):a;
+        int b1=m.Groups["b1"].Success?at("b1"):b,b2=m.Groups["b1"].Success?at("b2"):b;
+        if(a<a1 || a>a2 || b<b1 || b>b2 || a1>a2 || b1>b2 || a1>b1 || a2>b2 || (a1==a2 && b1==b2))return null;
+        List<string[]> pool;
+        if(!rolls.TryGetValue(tag+"/"+Key(text),out pool))return null;
+        // A tier with one fixed side ("Adds 1 to (4-6)") is stored with one range.
+        string ranges=a1==a2 || b1==b2?"1":"2";
+        int tiers=pool.Count(r=>r[8]==ranges && r[4]==(a1+b1).ToString() && r[5]==(a2+b2).ToString() && int.Parse(r[6])<=itemLevel);
+        return tiers==1?a1+"-"+a2+"/"+b1+"-"+b2+":t":null;
+    }
     // Step 1 slots and the class caption the card may show under the base.
     static readonly Dictionary<string,string> cardSlots=new Dictionary<string,string>{
         {"rings","Ring"},{"amulets","Amulet"},{"belts","Belt"},{"helmets","Helmet"},
@@ -154,7 +177,7 @@ class Model {
         int quality=-1,itemLevel=-1,level=-1;
         var needs=new int[3];
         var defences=new int[3];
-        var head=rows.Skip(n).TakeWhile(r=>!advanced.IsMatch(r.Text)).ToArray();
+        var head=rows.Skip(n).TakeWhile(r=>!CardModifier(r.Text)).ToArray();
         var mods=rows.Skip(n+head.Length).ToArray();
         int bad=0;
         foreach(var row in head){
@@ -191,6 +214,15 @@ class Model {
             var match=advanced.Match(row.Text);
             var stat=item.Stats.FirstOrDefault(s=>s.Box==row.Box && !row.Box.IsEmpty);
             if(stat!=null)matched++;
+            var two=twoNumber.Match(row.Text);
+            if(two.Success){
+                // Never the claimed implicit: a two-number row must be exactly one tier.
+                string pair=stat==null || !Same(StatText(row.Text),stat.Text)?null:TwoNumberTag(data[3],stat.Text,two,itemLevel);
+                if(pair==null){bad++;continue;}
+                proven=true;
+                tags.Add(pair);
+                continue;
+            }
             if(!match.Success || stat==null || !Same(StatText(row.Text),stat.Text) ||
                 match.Groups["pct"].Value+match.Groups["tail"].Value=="%%"){bad++;continue;}
             int lo=int.Parse(match.Groups["low"].Value),hi=int.Parse(match.Groups["high"].Value);
