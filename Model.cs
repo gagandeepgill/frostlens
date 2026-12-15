@@ -15,6 +15,7 @@ class Stat {
 }
 class Item {
     public string Name, Slot, Base, Summary, Focus, Why, Comparison;
+    public Requirements Needs;
     public string State;
     public string[] Changes=new string[0];
     public int Matched,TitleTop;
@@ -144,6 +145,7 @@ class Model {
         if(slot==null || a.Any(t=>Key(t).Contains("unidentified")))return null;
 
         var item=new Item{Slot=slot,Base=data==null?Title(slot):Title(data[1])};
+        item.Needs=Requirements.Tooltip(a.Skip(index+1));
         item.BaseBox=parts[index].Box;
         item.TextBoxes=raw.Select(l=>l.Box).Where(box=>!box.IsEmpty).ToArray();
         item.Name=item.Base;

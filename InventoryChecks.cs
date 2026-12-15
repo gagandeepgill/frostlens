@@ -265,6 +265,7 @@ static class InventoryChecks {
             for(int i=0;i<25;i++)lens.TestTick();
             expect(Game.Shots==1,"held Alt never polls inventory");
             var original=build.Saved(chest);
+            build.StageConfirmed=true;
             var before=build.Snapshot();
             // A bag hover on the same slot type must never adopt the bag item.
             Game.Pointer=new Point(2138,910);

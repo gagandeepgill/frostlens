@@ -49,7 +49,7 @@ class Lens : ApplicationContext {
         }
     }
     void SelectBuild(Build b){
-        Reset();profiles.Selected=b;
+        Reset();profiles.Selected.ConfirmedStats=null;profiles.Selected=b;
         try{profiles.Save();}catch(Exception){MessageBox.Show("The profile is active for this session. Windows could not save it.","FrostLens");}
         MenuBuilds();
     }
@@ -126,6 +126,14 @@ class Lens : ApplicationContext {
         menu.Items.Add(import);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Show sample for 12 seconds",null,(s,e)=>Preview());
+        var stats=new ToolStripMenuItem("Confirm totals for next comparison…");
+        menu.Items.Add(stats);
+        stats.Click+=(s,e)=>{
+            if(choosing || closing)return;
+            choosing=true;Reset();
+            try{Requirements.Confirm(profiles.Selected);}
+            finally{choosing=false;}
+        };
         var alt=new ToolStripMenuItem("Check one item on Alt"){Checked=true,CheckOnClick=true};
         alt.Click+=(s,e)=>{altEnabled=alt.Checked;Reset();};
         menu.Items.Add(alt);
@@ -163,6 +171,8 @@ class Lens : ApplicationContext {
         var stage=new ToolStripMenuItem{CheckOnClick=true};
         menu.Opening+=(s,e)=>{
             var b=profiles.Selected;
+            stats.Enabled=!b.Custom && shiftEnabled;
+            stats.Text=b.ConfirmedStats==null?"Confirm totals for next comparison…":"Update confirmed totals for next comparison…";
             stage.Visible=!b.Custom && (b.Hybrid || b.Crit);
             stage.Text=b.Hybrid?"I use Ghost Dance now":"I use critical hits now";
             stage.Checked=b.StageConfirmed;
@@ -364,6 +374,7 @@ class Lens : ApplicationContext {
                 var pos=new Point(anchor.X-crop.X,anchor.Y-crop.Y);
                 var active=profiles.Selected;
                 var build=active.Snapshot();
+                if(requested==Hold.Shift || requested==Hold.Detail)active.ConfirmedStats=null;
                 if(requested==Hold.Inventory){
                     int count=await Task.Run(()=>build.Inventory.ScanPanel(b));
                     if(!Valid(revision,requested) || active!=profiles.Selected)return;

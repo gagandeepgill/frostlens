@@ -137,7 +137,7 @@ class Check {
             Expect(compare(full,other).Verdict.Title=="KEEP","complete 30 vs 15 speed");
             var uncertain=compare(partial,other);
             Expect(uncertain.Verdict.Title=="CHECK FIRST" && uncertain.Verdict.Detail.Contains("boots") &&
-                uncertain.Checklist.Pick==null && !uncertain.Checklist.Rows.Any(row=>row.Key=="Gain" || row.Key=="Lose"),
+                uncertain.Checklist.Pick==null && uncertain.Checklist.Rows.Count==0 && uncertain.Keys.Length==0,
                 "partial equipped boots cannot authorize a replacement, left="+left+" detailed="+detailed);
             var manual=Comparison.Match(partial,other,false,false,build.Snapshot(),Rectangle.Empty,true,detailed,true);
             Expect(!manual.LeftConfirmed && manual.Checklist.Pick==null && !manual.TrackEquipped(build),"manual left also rejects incomplete reading");
@@ -462,6 +462,7 @@ class Check {
         var shield=read(new[]{"Frost Ward","Ancestral Tiara","Energy Shield: 212","+22 to Intelligence"});
         build.Remember(manual);
         Expect(pair(life,shield).Checklist.Pick.Action=="Keep equipped before Hybrid","no evasion on the original chest");
+        build.StageConfirmed=true;
         var swap=pair(chest,plain);
         Expect(!build.IsTracked("body armours") && swap.TrackEquipped(build) && build.IsTracked("body armours"),"commit marked evasion chest");
         Expect(pair(life,shield).Checklist.Pick.Action=="Use candidate for Hybrid","tracking one slot changes the next recommendation in another");
@@ -733,6 +734,9 @@ class Check {
         hybrid.Remember(Reference.Read(model.Read(Examples.Items[4],hybrid)));
         var frozen=hybrid.Snapshot();
         hybrid.Forget("body armours");
+        Expect(pick(frozen,life,shield).Action==later.Action && pick(frozen,life,shield).Reason.Contains("Ghost Dance"),
+            "an evasion chest cannot confirm Ghost Dance");
+        frozen.StageConfirmed=true;
         var risk=pick(frozen,withDex,lessDex);
         Expect(!risk.Upgrade && risk.Reason=="−8 Dex" && risk.Before.Contains("Life"),"a saved chest cannot clear a Dexterity requirement");
         var now=pick(frozen,life,shield);
@@ -755,6 +759,8 @@ class Check {
         crit.Remember(Reference.Read(model.Read(chance,crit)));
         Expect(pick(crit,speed,chance).Action=="Keep equipped before Critical","saved same slot cannot bootstrap crit");
         crit.Remember(Reference.Read(model.Read(Examples.Items[3],crit)));
+        Expect(pick(crit,speed,chance).Action=="Keep equipped before Critical","saved amulet alone cannot confirm the crit swap");
+        crit.StageConfirmed=true;
         Expect(pick(crit,speed,chance).Reason.Contains("saved amulet"),"saved crit complement");
         var custom=new Build("Speed"){Custom=true,Want="movement speed",Gear="boots"};
         Expect(pick(custom.ForRing(2),slow,fast)==null && custom.ForRing(2).Want==custom.Want,"custom rules snapshot and no guessed weights");
@@ -889,7 +895,10 @@ class Check {
                 Expect(Game.Shots==7,"short tap cancelled before capture");
                 shift(true);Game.Pointer=new Point(1560,636);settle();settle();
                 Expect(Game.Shots==7,"motion cancels pending capture without rearming");
+                var totals=Requirements.Parse(new[]{"Level 80, 100 Dex, 90 Int, 70 Str"});
+                lens.TestBuild.ConfirmedStats=totals;
                 shift(false);shift(true);settle();finish();
+                Expect(lens.TestBuild.ConfirmedStats==null,"Shift consumes entered totals");
                 for(int i=0;i<15;i++)shift(true);
                 Expect(lens.Showing && Game.Shots==8,"one hold reads both cards once");
                 var boots=lens.TestBuild.Saved("boots");
@@ -922,7 +931,9 @@ class Check {
                 }
                 shift(false);
                 Action detail=()=>{Thread.Sleep(215);lens.TestTick();finish();};
+                lens.TestBuild.ConfirmedStats=totals;
                 shift(true);alt(true);detail();detail();
+                Expect(lens.TestBuild.ConfirmedStats==null,"Shift + Alt consumes entered totals with tracking off");
                 Expect(lens.Showing && Game.Shots==15,"Shift then Alt reads one detailed comparison");
                 alt(false);detail();
                 Expect(!lens.Showing && Game.Shots==15,"releasing Alt never starts Shift");
@@ -1425,6 +1436,7 @@ class Check {
         PartialEquippedChecks(m);
         LossChecks.Run(m,Expect);
         IdentityChecks.Run(m,Expect);
+        RequirementChecks.Run(m,Expect);
         StatGuideChecks(m);
         string folder=background && args.Length==2?args[1]:null;
         using(var sample=Sample()){

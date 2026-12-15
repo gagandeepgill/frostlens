@@ -38,9 +38,13 @@ static class IdentityChecks {
         expect(!hybrid.NeedsCheck("rings") && hybrid.Saved("rings")==null,"clearing removes the invalidated ring");
         first.Apply(hybrid);
         expect(hybrid.Saved(chest).Get("Evasion")=="279" && hybrid.ForRing(2).Saved("rings").Get("Life")=="50","confirmed import clears old invalidations");
+        hybrid.StageConfirmed=true;
+        hybrid.ConfirmedStats=Requirements.Parse(new[]{"Level 80, 100 Dex, 90 Int, 70 Str"});
         second.Preview(early);
+        expect(hybrid.StageConfirmed && hybrid.ConfirmedStats!=null,"preview keeps current confirmations");
         expect(hybrid.Saved(chest)!=null && early.Saved(chest).Get("Evasion")=="279","an interrupted import leaves both profiles alone");
         second.Apply(early);
+        expect(!hybrid.StageConfirmed && hybrid.ConfirmedStats==null,"another character resets stage and totals on sibling presets");
         expect(hybrid.SavedCount==0 && hybrid.NeedsCheck(chest) && hybrid.Saved(chest)==null &&
             early.Saved(chest).Get("Evasion")=="410","another character cannot silently use the previous chest");
         expect(hybrid.DifferentImport && hybrid.LoadoutLabel.Contains("One") && hybrid.LoadoutLabel.Contains("Set 1") &&

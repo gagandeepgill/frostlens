@@ -34,9 +34,14 @@ static class LossChecks {
                     expect(!build.Snapshot().Inspect("quivers",model.Read(malformed,build)),"never save broken bonus");
                 }
             }
+            var trade=pair(new[]{"Broadhead Quiver","10% increased Attack Speed","20% increased Bow Damage","+240 to Accuracy Rating"},
+                quiver("11","15% increased Bow Damage"));
+            expect(trade.Verdict.Detail.Contains("240 Accuracy"),"mixed quiver rolls keep lost accuracy visible");
             var doubleLoss=pair(new[]{"Broadhead Quiver","10% increased Attack Speed","+240 to Accuracy Rating","+2 to Level of all Projectile Skills"},quiver("11",""));
             expect(doubleLoss.Verdict.Kind==GearVerdict.CheckFirst && doubleLoss.Verdict.Detail.Contains("240 Accuracy") &&
                 doubleLoss.Verdict.Detail.Contains("2 Projectile levels"),"both lost rolls remain visible");
+            var mixed=pair(new[]{"Broadhead Quiver","10% increased Attack Speed","+240 to Accuracy Rating","+2 to Level of all Projectile Skills","+40% to Fire Resistance"},quiver("11",""));
+            expect(mixed.Verdict.Detail.Contains("240 Accuracy") && mixed.Verdict.Detail.Contains("2 Projectile levels") && mixed.Verdict.Detail.Contains("more"),"compact costs keep both quiver losses");
             foreach(var key in new[]{"+40% to Fire Resistance","+20% to Chaos Resistance","+30 to Spirit"}){
                 var cost=pair(quiver("10",key),quiver("11",""));
                 expect(cost.Verdict.Kind==GearVerdict.CheckFirst && cost.Verdict.Detail.Contains(key.Split(' ')[2]),"retain warning for "+key);
@@ -51,6 +56,9 @@ static class LossChecks {
             expect(future.Verdict.Kind==GearVerdict.CheckFirst && future.Verdict.Condition.Contains("Keep equipped") &&
                 future.Verdict.Detail.Contains(loss) && future.Verdict.Detail.Contains("Save"),"protect current setup "+build.Name);
             expect(future.Checklist.Pick.Before.Contains(loss),"show interim roll");
+            var gated=pair(old,next.Concat(new[]{"Requires: Level 70, 100 Dex"}).ToArray());
+            expect(gated.Verdict.Condition.Contains("Keep equipped") && gated.Verdict.Eligibility.Contains("100") &&
+                gated.Verdict.Detail.Contains(loss),"requirements preserve interim advice");
             var ready=build.Snapshot();
             if(build.Hybrid){
                 ready.Remember(Reference.Read(model.Read(Examples.Items[4],ready)));

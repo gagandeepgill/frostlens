@@ -16,6 +16,7 @@ sealed class ShiftChecklist {
     public readonly List<KeyValuePair<string,string>> Rows=new List<KeyValuePair<string,string>>();
 
     public readonly Dictionary<int,string> Reasons=new Dictionary<int,string>();
+    public ShiftChecklist(){}
     public ShiftChecklist(Item a,Item b,Reference left,Reference right,int equipped,Build build,bool detailed=false){
         Profile=build.Name;
         if(build.Custom&&!build.Accepts(a.Slot))return;
@@ -106,7 +107,7 @@ sealed class Comparison {
         caption=marked;
         altMatch=fromAlt;LeftConfirmed=leftConfirmed;
         left=a;right=b;equipped=side;Keys=keys;Cards=cards;Checklist=checklist;
-        if(checklist.Pick!=null || (side==0 && checklist.Total>0))
+        if(incomplete || checklist.Pick!=null || (side==0 && checklist.Total>0))
             Verdict=new VerdictBanner(checklist.Pick,side,a.Slot,altEnabled,incomplete);
     }
     public static Comparison Match(Item a,Item b,bool wornLeft,bool wornRight,Build build,Rectangle cards,bool allowAlt=true,bool detailed=false,bool confirmLeft=false){
@@ -128,11 +129,12 @@ sealed class Comparison {
         // manually confirmed sides may write back to the live build.
         var marked=wornLeft?l:wornRight?r:null;
         bool incomplete=side!=0 && !fromAlt && build.IncompleteCaption(side<0?l:r);
-        if(incomplete)side=0;
+        // Missing OCR rows cannot establish a missing target on either side.
+        if(incomplete)return new Comparison(l,r,0,new string[0],cards,new ShiftChecklist(),false,allowAlt,false,marked,true);
         var keys=l.Shared(r,build).ToArray();
         var checklist=new ShiftChecklist(a,b,l,r,side,build,detailed);
         if(keys.Length==0 && checklist.Total==0)return null;
-        return new Comparison(l,r,side,keys,cards,checklist,fromAlt,allowAlt && !build.Custom,manual && !incomplete,marked,incomplete);
+        return new Comparison(l,r,side,keys,cards,checklist,fromAlt,allowAlt && !build.Custom,manual,marked,false);
     }
 
     static bool Equipped(Fragment line){
@@ -342,8 +344,10 @@ sealed class VerdictBanner {
     public readonly GearVerdict Kind;
     public readonly string Title,Detail,Condition,Requirement;
     readonly bool bow;
-    public int Height {get{return 76+(Condition==null?0:22)+(Requirement==null?0:24);}}
+    public readonly string Eligibility;
+    public int Height {get{return 76+(Eligibility==null?0:24)+(Condition==null?0:22)+(Requirement==null?0:24);}}
     public VerdictBanner(GearPick pick,int equipped,string slot,bool altEnabled,bool incomplete=false){
+        Eligibility=pick==null?null:pick.Eligibility;
         Kind=pick==null?GearVerdict.CheckFirst:pick.Verdict;
         if(incomplete){
             Title="CHECK FIRST";
@@ -406,8 +410,10 @@ sealed class VerdictBanner {
                 using(var band=new SolidBrush(Color.FromArgb(74,45,10)))g.FillRectangle(band,4,67,492,24);
                 line(Requirement,81);
             }
-            if(Condition!=null)line(Condition,bow?Height-19:57);
-            line(compactManual?"Manual left  ·  "+Detail:compactAlt?"Alt match  ·  "+Detail:Detail,bow?57:Height-19);
+            int last=Height-19-(Eligibility==null?0:24);
+            if(Condition!=null)line(Condition,bow?last:57);
+            line(compactManual?"Manual left  ·  "+Detail:compactAlt?"Alt match  ·  "+Detail:Detail,bow?57:last);
+            if(Eligibility!=null)line(Eligibility,Height-19);
         }
     }
     static void Symbol(Graphics g,Color color,float x,float y,bool keep,bool swap){

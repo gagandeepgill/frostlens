@@ -41,6 +41,7 @@ class Build {
             other.ClearTracked();
         }
     }
+    public Requirements ConfirmedStats;
     public int Ring=1;
     string Key(string slot){return slot=="rings" && Ring==2?"rings2":slot;}
     public Build ForRing(int n){
@@ -88,6 +89,7 @@ class Build {
     }
     public void ClearTracked(){
         StageConfirmed=false;
+        ConfirmedStats=null;
         stale.UnionWith(Inventory.Pending.Where(references.ContainsKey));
         tracked.Clear();
         Inventory=new Inventory();
@@ -108,6 +110,7 @@ class Build {
     public bool Track(Reference item){
         // The equipped caption doesn't say which ring position it belongs to.
         if(Custom || item==null || item.Slot=="rings" || !AcceptReading(item.Slot,item))return false;
+        if(!item.Same(Stored(item.Slot)))ConfirmedStats=null;
         CheckFallback(item.Slot,item);
         Inventory.Confirm(item.Slot,!item.Same(Stored(item.Slot)));
         Inventory.Inspected.Remove(item.Slot);
@@ -118,6 +121,7 @@ class Build {
         if(Custom || position==null || item==null || (position=="rings2"?"rings":position)!=item.Slot)return false;
         var read=Reference.Read(item,forChecklist:true);
         if(!AcceptReading(position,read))return false;
+        if(!read.Same(Stored(position)))ConfirmedStats=null;
         CheckFallback(position,read);
         tracked[position]=read;
         Inventory.Confirm(position);
@@ -129,6 +133,7 @@ class Build {
     }
     public void Remember(Reference r){
         string key=Key(r.Slot);
+        ConfirmedStats=null;
         Inventory.Reset(key);
         stale.Remove(key);
         tracked.Remove(key);
@@ -148,6 +153,7 @@ class Build {
     }
     public void Forget(string slot){
         string key=Key(slot);
+        ConfirmedStats=null;
         Inventory.Reset(key);
         stale.Remove(key);
         tracked.Remove(key);

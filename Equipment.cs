@@ -24,7 +24,7 @@ sealed class Equipment {
     [DataContract] sealed class Gear {
         [DataMember] public string inventoryId,name,baseType,typeLine;
         [DataMember] public bool? identified;
-        [DataMember] public Property[] properties;
+        [DataMember] public Property[] properties,requirements;
         [DataMember] public string[] implicitMods,explicitMods,craftedMods,runeMods,enchantMods,fracturedMods;
     }
     [DataContract] sealed class Property {
@@ -89,6 +89,8 @@ sealed class Equipment {
             if(g.identified==false || !model.KnownBase(basis,slot))continue;
             var name=Display(g.name);
             var item=new Item{Slot=slot,Base=basis,Name=name==""?basis:name};
+            if(g.requirements!=null && g.requirements.Length>0)
+                item.Needs=Requirements.Parse(g.requirements.Select(p=>p==null?"":p.Row()));
             if(g.properties!=null)
                 foreach(var p in g.properties)if(p!=null)item.Properties.Add(p.Row());
             foreach(var mods in new[]{g.implicitMods,g.explicitMods,g.craftedMods,g.runeMods,g.enchantMods,g.fracturedMods}){
@@ -114,7 +116,7 @@ sealed class Equipment {
         foreach(var pair in slots){
             var label=pair.Key=="Ring"?"Ring 1":pair.Key=="Ring2"?"Ring 2":Reference.Label(pair.Value);
             Reference r;
-            lines.Add(label+"    "+(found.TryGetValue(pair.Key,out r)?r.Name+"   ·   "+r.Summary:"No comparison"));
+            lines.Add(label+"    "+(found.TryGetValue(pair.Key,out r)?r.Name+"   ·   "+r.Summary+(r.Needs==null?"":"   ·   Needs "+r.Needs.Summary):"No comparison"));
         }
         return string.Join("\r\n",lines)+"\r\n\r\nReplace this build’s saved gear for this session?\r\nUnmatched positions will be cleared. Import again after changing gear.";
     }

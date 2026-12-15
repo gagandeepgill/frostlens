@@ -7,6 +7,7 @@ using System.Globalization;
 // A session keeps only the item name, slot and unambiguous visible numbers.
 sealed class Reference {
     public readonly string Name,Slot;
+    public readonly Requirements Needs;
     readonly string baseName;
     readonly Dictionary<string,string> numbers=new Dictionary<string,string>();
     readonly HashSet<string> ambiguous=new HashSet<string>();
@@ -20,7 +21,7 @@ sealed class Reference {
         {"belts","belt"},{"gloves","gloves"}
     };
     public static string Label(string slot){string label;return labels.TryGetValue(slot,out label)?label:"item";}
-    Reference(Item item){Name=item.Name;Slot=item.Slot;baseName=item.Base;}
+    Reference(Item item){Needs=item.Needs;Name=item.Name;Slot=item.Slot;baseName=item.Base;}
     public string Get(string key){string v;return numbers.TryGetValue(key,out v)?v:null;}
     void Set(string key,string value){
         if(ambiguous.Contains(key))return;
