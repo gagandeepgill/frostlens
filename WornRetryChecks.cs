@@ -17,6 +17,24 @@ static class WornRetryChecks {
         Console.WriteLine("  retry "+(next==null?"rejected":"accepted: "+next.State));
         if(next!=null)foreach(var s in next.Stats)Console.WriteLine("    ["+s.Text+"] "+s.Detail);
     }
+    // TEMPORARY diagnosis: what this OCR engine reads at nearby sizes.
+    static void Sweep(string[] rows,Item initial,bool belt){
+        var gaps=initial.Stats.Where(s=>s.Detail=="value unclear").ToArray();
+        foreach(string face in new[]{"Georgia","Palatino Linotype","Times New Roman"})
+        foreach(int size in new[]{19,20,21,22,23,24})
+        using(var screen=new Bitmap(692,390))
+        using(var font=new Font(face,size,GraphicsUnit.Pixel))
+        using(var blue=new SolidBrush(Color.FromArgb(152,152,255)))
+        using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}){
+            using(var g=Graphics.FromImage(screen)){
+                g.Clear(Color.Black);
+                g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                for(int j=0;j<rows.Length;j++)g.DrawString(rows[j],font,j<2?Brushes.Gold:blue,346,65+j*44,fmt);
+            }
+            var read=Reader.Advanced(screen,gaps).Result;
+            Console.WriteLine("  sweep "+face+" "+size+": "+string.Join(" | ",read.Skip(3).Select(f=>f.Text)));
+        }
+    }
     static void NumberColumns(Model model,Build build,Action<bool,string> expect){
         const string label="TO FIRE RESISTANCE";
         expect(Reader.RangePrefix("+31(30-35) "+label,label)=="+31(30-35)" &&
@@ -49,7 +67,7 @@ static class WornRetryChecks {
                 var saved=Reference.Read(full,true);
                 bool ok=initial.State=="Check reading" && saved!=null && !saved.Ambiguous &&
                     (belt?saved.Get("Life")=="90" && saved.Get("Fire resist")=="31%":saved.Get("Attack crit increase")=="10%");
-                if(!ok)Explain(screen,model,build,initial,full);
+                if(!ok){Explain(screen,model,build,initial,full);Sweep(rows,initial,belt);}
                 expect(ok,"advanced ranged percent recovery for "+(belt?"belt":"gloves"));
             }
         }
