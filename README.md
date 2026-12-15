@@ -6,6 +6,10 @@ FrostLens is an independent project. Grinding Gear Games has no affiliation with
 
 Hover an identified item, keep your pointer still and **hold Alt**. PoE 2 handles its normal inspection key. FrostLens waits at least 125 ms after detecting Alt, then reads one local screen area. It highlights readable stats in place and compares them with the reference saved for your build. **Release Alt** to clear the overlay. Press it again for the next item.
 
+Read the slot checklist beside the tooltip. **Has** marks a stat the active preset found. **Look for** means the read didn’t confirm it. **Check** means a number was unclear. Shift compares the same stat types. A match doesn’t tell you how strong the roll is or whether your total resistances are capped. Custom builds show up to six rules and a count of any others.
+
+The checklist looks for clear space first. It can sit over scenery beside a single tooltip, outside the inventory and details panel. If neither fits, the usual marks and hints still work. The [Ice Shot guide](https://mobalytics.gg/poe-2/builds/ice-shot-deadeye) explains why priorities vary by slot, including damage and speed on quivers. FrostLens uses the selected local preset.
+
 I, Alt and Shift are enabled by default for the built-in Ice Shot presets. A fresh hold can read the screen even during chat or combat while PoE 2 is in front and the pointer is over the game. Right-click the tray snowflake to turn off **Check one item on Alt**, **Compare visible items on Shift**, or both with **Pause all item checks**. Use one key at a time. A quick tap can end before the tooltip draws.
 
 ## Compare with Shift
@@ -226,3 +230,7 @@ Check.GuidePickerChecks covers confirming, undoing, canceling and clearing a ref
 The original reference reader rejected the quiver fixture. Check.SlotChecks now covers every supported gear type with each of the four built-in profiles. It also exercises individual ring replacement, mixed damage types, duplicate lines, missing values and total defenses. The background suite passed 539 checks. BackgroundPickerChecks uses detached controls and verifies that the picker never creates a desktop window. It doesn't exercise window activation or visual alignment.
 
 The 2560 × 1369 PoE 2 session showed stable overlays on gloves, body armour, a helmet, a quiver, boots and a belt. The overlay hid when the game lost focus. No shared comparison was recorded in that session. The numeric comparisons, including rings, were verified using fixtures.
+
+### Alt checklist checks
+
+Run `bash build.sh test` and `bin/Check.exe background` with an optional existing output directory after `background` to export two generated PNGs. Check.StatGuideChecks covers nine slots, four presets, placement from 720p to 2160p and combined attack and cast speed. Check.AltFrame compares the original overlay pixels with the same region after composition. These checks use generated frames and don’t exercise a live window.

@@ -389,8 +389,13 @@ class Lens : ApplicationContext {
 #endif
                 using(var original=b.Clone(rc,PixelFormat.Format32bppArgb)){
                     rc.Offset(crop.Location);
-                    if(inline)marks.Present(item,original,rc,game,anchor,active,Legend.FreeSpace(b,crop));
                     if(details||!inline)panel.Present(item,game,Rectangle.Inflate(rc,game.Height/35,0),anchor,false,active);
+                    if(inline){
+                        var clear=Legend.FreeSpace(b,crop);
+                        var reserved=panel.Visible?panel.Bounds:Rectangle.Empty;
+                        marks.Present(item,original,rc,game,anchor,active,r=>!reserved.IntersectsWith(r)&&clear(r),
+                            StatGuide.Scenery(b,crop,game,rc,anchor,reserved));
+                    }
                 }
                 TraceHover("Read "+item.Slot+" rows="+item.Stats.Count+" shared="+item.Changes.Length);
                 Status(item.State+" • "+item.Matched+" matches");

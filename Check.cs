@@ -1039,6 +1039,81 @@ class Check {
         if(!success){Console.Error.WriteLine("Failed: "+description);Environment.Exit(1);}
         checks++;
     }
+    static void StatGuideChecks(Model model){
+        foreach(var build in Build.Defaults())
+        foreach(var lines in Examples.Items.Take(9)){
+            var item=model.Read(lines,build);
+            Expect(item.Targets.Length>0 && item.Targets.All(t=>!string.IsNullOrEmpty(t.Why)),build.Name+" reasons "+item.Slot);
+            foreach(int h in new[]{720,1080,1440,2160}){
+                var screen=new Rectangle(-h*16/9,50,h*16/9,h);
+                var card=new Rectangle(screen.Left+h/2,50+h/4,h/2,h/2);
+                var guide=StatGuide.Place(item,card,screen,Point.Empty,r=>true);
+                Expect(!guide.IsEmpty && screen.Contains(guide) && !guide.IntersectsWith(card),"guide fits "+h);
+                var cursor=new Point(guide.Left+5,guide.Top+5);
+                var moved=StatGuide.Place(item,card,screen,cursor,r=>true);
+                Expect(!moved.IsEmpty && !moved.Contains(cursor),"avoid pointer "+h);
+            }
+        }
+        var early=Build.Defaults()[0];
+        Expect(Model.Grade("+12% increased Attack and Cast Speed",false)==Kind.Attack,"signed combined speed");
+        var quiver=model.Read(Examples.Items[0].Concat(new[]{"12% increased Attack and Cast Speed"}),early);
+        Expect(quiver.Targets.Single(t=>t.Name=="Attack speed").Hit &&
+            Reference.Read(quiver,true).Get("Attack speed")=="12%","combined attack and cast speed");
+        foreach(var text in new[]{"12% increased Cast Speed","12% reduced Attack and Cast Speed","12 increased Attack and Cast Speed","12% increased Attack and Cast Speed while moving"}){
+            var other=model.Read(Examples.Items[0].Concat(new[]{text}),early);
+            Expect(!other.Targets.Single(t=>t.Name=="Attack speed").Hit,"exclude "+text);
+        }
+        var savedGame=new Rectangle(0,23,2560,1369);
+        var pointer=new Point(2120,900);
+        var cardBox=new Rectangle(1793,70,692,776);
+        var crop=Detect.Crop(savedGame,pointer);
+        using(var frame=new Bitmap(crop.Width,crop.Height)){
+            using(var g=Graphics.FromImage(frame))g.Clear(Color.Gray);
+            var free=Legend.FreeSpace(frame,crop);
+            var dock=StatGuide.Scenery(frame,crop,savedGame,cardBox,pointer,Rectangle.Empty);
+            var guide=StatGuide.Place(quiver,cardBox,savedGame,pointer,free,dock);
+            Expect(!guide.IsEmpty && crop.Contains(guide) && guide.Right<Inventory.Crop(savedGame).Left,"dock beside inventory");
+            Expect(!StatGuide.Scenery(frame,crop,savedGame,cardBox,pointer,guide)(guide),"reserve details panel");
+        }
+        using(var pair=Pair()){
+            var bounds=new Rectangle(Point.Empty,pair.Size);
+            var cursor=new Point(960,650);
+            var first=Detect.Find(pair,cursor,pair.Height);
+            var dock=StatGuide.Scenery(pair,bounds,bounds,first,cursor,Rectangle.Empty);
+            Expect(!first.IsEmpty && !dock(new Rectangle(10,50,200,100)),"second tooltip blocks scenery fallback");
+        }
+        var custom=new Build("My rules"){Custom=true,Gear="boots",Want="life,life,cast speed"};
+        var game=new Rectangle(0,0,1920,1080);
+        var area=new Rectangle(600,200,600,450);
+        var ring=model.Read(Examples.Items[7],custom);
+        Expect(StatGuide.Place(ring,area,game,Point.Empty,r=>true).IsEmpty,"no off-build custom advice");
+        var boots=model.Read(Examples.Items[2],custom);
+        Expect(boots.Targets.Length==2 && boots.Matched==1,"custom targets");
+        Expect(StatGuide.Place(boots,area,game,Point.Empty,r=>false).IsEmpty,"occupied frame");
+        Expect(StatGuide.Place(boots,area,game,Point.Empty,null).IsEmpty,"uncaptured frame");
+    }
+    static void AltFrame(Bitmap scene,Rectangle area,Point mouse,Item item,Build build,string path){
+        Point at;
+        var game=new Rectangle(Point.Empty,scene.Size);
+        using(var card=scene.Clone(area,PixelFormat.Format32bppArgb))
+        using(var layer=Legend.Compose(item,card,area,game,mouse,build,true,out at,Legend.FreeSpace(scene,game))){
+            Expect(layer.Height>area.Height+100 || layer.Width>area.Width+100,"Alt guide rendered "+area+" "+layer.Size+" "+item.State+" "+item.Slot);
+            Point originalAt;
+            using(var original=Legend.Compose(item,card,area,game,mouse,build,true,out originalAt)){
+                using(var expected=new Bitmap(original.Width,original.Height,PixelFormat.Format32bppPArgb)){
+                    using(var g=Graphics.FromImage(expected))g.DrawImageUnscaled(layer,at.X-originalAt.X,at.Y-originalAt.Y);
+                    Expect(Enumerable.Range(0,original.Height).All(y=>Enumerable.Range(0,original.Width).All(x=>
+                        original.GetPixel(x,y)==expected.GetPixel(x,y))),"unchanged marks, legend and price");
+                }
+            }
+            if(path==null)return;
+            var crop=Rectangle.Intersect(game,Rectangle.Inflate(new Rectangle(at,layer.Size),20,20));
+            using(var frame=scene.Clone(crop,PixelFormat.Format32bppArgb)){
+                using(var g=Graphics.FromImage(frame))g.DrawImageUnscaled(layer,at.X-crop.X,at.Y-crop.Y);
+                frame.Save(path,ImageFormat.Png);
+            }
+        }
+    }
     [STAThread] public static void Main(string[] args){
         if(args.Length>0 && args[0]=="guide-stage"){
             Game.SetProcessDpiAwarenessContext(new IntPtr(-4));Application.EnableVisualStyles();
@@ -1097,6 +1172,13 @@ class Check {
         Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
         var m=new Model();
         var def=Build.Defaults();
+        StatGuideChecks(m);
+        string folder=background && args.Length==2?args[1]:null;
+        using(var sample=Sample()){
+            var cursor=new Point(1210,864);
+            var box=Detect.Find(sample,cursor,sample.Height);
+            AltFrame(sample,box,cursor,Lens.Read(sample,box,m,def[0]).Result,def[0],folder==null?null:folder+"/Alt-Early-Skull-Wrap.png");
+        }
         using(var scene=new Bitmap(1800,1369)){
             using(var g=Graphics.FromImage(scene))
             using(var font=new Font("Georgia",20,GraphicsUnit.Pixel))
@@ -1126,6 +1208,7 @@ class Check {
             other=Examples.Regrade(item,def[3]);
             other.Base="Cavalry Bow";
             Expect(Market.Estimate(other,Market.Checked)=="","different base excluded");
+            AltFrame(scene,area,new Point(900,1016),Examples.Regrade(item,def[3]),def[3],folder==null?null:folder+"/Alt-Critical-Dire-Bane.png");
             bool hint;
             var legend=Legend.Place(item,area,new Rectangle(Point.Empty,scene.Size),new Point(900,1016),out hint);
             Expect(!legend.IsEmpty&&legend.Bottom<230,"Greatbow legend above name");
