@@ -404,9 +404,15 @@ partial class Check {
         Expect(customPair.Checklist.Total==2 && customPair.Checklist.Left==1,"custom keyword deduplication and avoid list");
         var wrong=model.Read(new[]{"Iron Ring","+25 to maximum Life"},custom);
         Expect(Comparison.Match(wrong,wrong,true,false,custom,area).Checklist.Total==0,"no build advice outside custom slot");
-        using(var frame=new Bitmap(800,600)){
-            using(var layer=disjoint.Render(disjoint.Place(frame,Point.Empty).Size))
+        // Shift + Alt keeps the checklist; plain Shift shows the short banner alone.
+        var detailedDisjoint=Comparison.Match(a,b,true,false,early,area,true,true);
+        using(var frame=new Bitmap(800,700)){
+            using(var layer=detailedDisjoint.Render(detailedDisjoint.Place(frame,Point.Empty).Size))
                 Expect(layer.Width==360 && layer.Height>100,"target-only checklist fits at minimum width");
+            using(var layer=disjoint.Render(disjoint.Place(frame,Point.Empty).Size))
+                Expect(layer.Width==360 && layer.Height<100,"plain Shift shows the short banner without the checklist");
+        }
+        using(var frame=new Bitmap(800,600)){
             var dense=Comparison.Match(a,richer,true,false,early,new Rectangle(0,0,800,514));
             var box=dense.Place(frame,Point.Empty);
             Expect(!box.IsEmpty && box.Height<85,"tight space retains the verdict");
