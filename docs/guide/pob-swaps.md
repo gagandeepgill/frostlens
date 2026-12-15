@@ -10,7 +10,7 @@ The [Path of Upgrading scoring approach](https://github.com/coreydeli/path-of-up
 
 For optional PoB calculations use 64-bit Python 3.13 on PATH. Run `bash build.sh` and `bash setup-pob.sh`. Setup downloads about 420 MiB of SHA-256 checked archives into ignored bin/ and extracts [ExileLens](https://github.com/arewoz/ExileLens/tree/26968f47dadf71fa1e5055be8459dc069c9a4d22) and [PoB 2 v0.26.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.26.0). Existing release folders are reused. Keep pob_swap.py, pob_range.lua and both release folders alongside the executable.
 
-Choose **Link saved PoB build for Shift + Alt** in the tray once per session and preset. Select a trusted saved XML for your current build. Relink after changing the file or importing equipment. Hold Shift + Alt on the pair. No paste, sample fallback or extra screen read is involved. The same overlay can show the main skill’s map DPS change and effective hit pool change against the saved active loadout. The saved build may differ from your character.
+Choose **Link saved PoB build for Shift + Alt** in the tray once per session and preset. The link is not saved: after each start, and after an import (the status then says "PoB link removed"), the tray shows "PoB: not linked / Shift + Alt shows no PoB lines" until you link again. When linked it shows the XML's file name. Select a trusted saved XML for your current build. Relink after changing the file or importing equipment. Hold Shift + Alt on the pair. No paste, sample fallback or extra screen read is involved. The same overlay can show the main skill’s map DPS change and effective hit pool change against the saved active loadout. The saved build may differ from your character.
 
 ### Faster checks
 
