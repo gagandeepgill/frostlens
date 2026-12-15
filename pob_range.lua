@@ -80,7 +80,8 @@ end
 -- lower-cased, equals the line and whose weights let them roll on the base
 -- (the first weight key the base has, or "default", decides). -1: unknown base.
 function frostAffix(baseName, line)
-    local base = data.itemBases[baseName]
+    -- data.itemBases is keyed by metadata id; look the base up by its display name.
+    local base = data.getItemBase(baseName)
     if not base then return require("dkjson").encode(-1) end
     local found = 0
     for _, mod in pairs(data.itemMods.Item) do
