@@ -43,6 +43,15 @@ One tag per modifier row, in card order: `lo-hi:t` when the range is exactly one
 
 `ring-v1` requests from older builds still work in the worker.
 
+## Rows with two numbers (step 2, PR B)
+
+A row such as `Adds 6(5-6) to 10(9-11) Cold Damage to Attacks` is proven in two places:
+
+- Reader (`Model.TwoNumberTag`): each number inside its own printed range, low range not above the high one, and exactly one `rolls.tsv` tier for the base at the item level whose stored low equals the sum of the two low ends and whose stored high equals the sum of the two high ends. `rolls.tsv` keeps only those sums (pinned Exile-UI has no inner endpoints), so it is unchanged. A side whose range is one number may print without one (PoB's `Adds 1 to (4-6)`); such tiers are stored with one range in the table. Tag: `a1-a2/b1-b2:t`. A two-number row is never the claimed implicit.
+- Worker (`pob_swap.affixes`, `frostAffix` in `pob_range.lua`): PoB's own item modifiers must hold exactly one prefix or suffix whose text is `Adds (a1-a2) to (b1-b2) <label>` and whose weights let it roll on that base. None, two, or an unknown base refuses.
+
+The ordinary checklist roll match (`MatchRoll`) is unchanged. Limits: checked on generated frames only; that the game prints a range after each of the two numbers is an assumption, and another layout refuses. A digit misread inside the same range passes unless a printed property catches it.
+
 ## Known limits
 
 - With 1 to 6 modifiers a dropped row is caught by gate 1 (leftover pixels) and gate 4 only, not by a count of six.

@@ -253,6 +253,14 @@ ARMOUR = {"Helmet", "Body Armour", "Gloves", "Boots"}
 REASONS = {"unsupported item", "card not fully read", *(f"{n} row{'s' if n > 1 else ''} not proven"
                                                         for n in range(1, 10))}
 MODIFIER = re.compile(r"(\+?)([1-9]\d{0,2})(%?) ([a-z ]+)")
+# "Adds 19 to 35 Physical Damage" with tag "17-25/28-41:t" (step 2, PR B).
+TWO = re.compile(r"adds ([1-9]\d{0,3}) to ([1-9]\d{0,3}) ([a-z ]+)")
+TWO_TAG = re.compile(r"([1-9]\d{0,3})-([1-9]\d{0,3})/([1-9]\d{0,3})-([1-9]\d{0,3}):t")
+
+
+def pob_side(low, high):
+    """PoB's text for one side of a two-number modifier."""
+    return str(low) if low == high else f"({low}-{high})"
 
 
 def card_proof(candidate, proof, root):
@@ -276,6 +284,21 @@ def card_proof(candidate, proof, root):
         return None
     rows, labels, claimed, proven = [], set(), 0, False
     for line, tag in zip(candidate[2:], tags):
+        two, pair = TWO.fullmatch(key(line)), TWO_TAG.fullmatch(tag)
+        if two or pair:
+            if not two or not pair:
+                return None
+            a, b = int(two[1]), int(two[2])
+            a1, a2, b1, b2 = map(int, pair.groups())
+            if not (a1 <= a <= a2 and b1 <= b <= b2 and a1 <= b1 and a2 <= b2) or (a1, b1) == (a2, b2):
+                return None
+            label = "adds to " + two[3]
+            if label in labels:
+                return None
+            labels.add(label)
+            proven = True
+            rows.append(dict(line=line, tier=True, two=f"adds {pob_side(a1, a2)} to {pob_side(b1, b2)} {two[3]}"))
+            continue
         mod = MODIFIER.fullmatch(key(line))
         span = re.fullmatch(r"([1-9]\d{0,2})-([1-9]\d{0,2}):([t?])", tag)
         if not mod or not span or bool(mod[1]) != mod[4].startswith("to "):
@@ -311,6 +334,8 @@ def card_raw(engine, candidate, card):
     if count > 1 or len(rows) - count not in range(1, 7) or not all(row["tier"] for row in rows[count:]):
         return None
     for line, row in zip(lines, rows):
+        if "two" in row:
+            return None
         shown = re.sub(r"[1-9]\d{0,2}", f"({row['low']}-{row['high']})", key(row["line"]), count=1)
         if line != shown:
             return None
@@ -337,6 +362,13 @@ def computed(engine, raw):
     return lua(engine, "return frostCard([==[" + raw + "]==])", "card defences")
 
 
+def affixes(engine, base, line):
+    """How many of PoB's item modifiers have this exact text and can roll on the base."""
+    if not re.fullmatch(r"[a-z]+(?: [a-z]+){0,3}", key(base)) or not re.fullmatch(r"[a-z0-9 ()-]+", line):
+        return None
+    return lua(engine, "return frostAffix([==[" + base + "]==], [==[" + line + "]==])", "modifier lookup")
+
+
 def card_matches(engine, raw, candidate, card, item):
     if (item.get("type") != card["kind"] or item.get("rarity") != "RARE" or item.get("corrupted")
             or key(item.get("base_name", "")) != key(candidate[1]) or item.get("level_req") != card["level"]
@@ -349,6 +381,11 @@ def card_matches(engine, raw, candidate, card, item):
             or [key(r["line"]) for r in rows.get("implicit", [])] != [key(x) for x in candidate[2:2 + count]]
             or [key(r["line"]) for r in rows.get("explicit", [])] != [key(x) for x in candidate[2 + count:]]):
         return False
+    # A two-number row: PoB's own modifier data must hold exactly one modifier
+    # with these four endpoints that can roll on this base.
+    for row in card["rows"]:
+        if "two" in row and affixes(engine, candidate[1], row["two"]) != 1:
+            return False
     seen = computed(engine, raw)
     return bool(seen) and seen.get("ward") == 0 and all(seen.get(field) == card[name] for field, name in (
         ("quality", "quality"), ("armour", "armour"), ("evasion", "evasion"), ("energy_shield", "shield")))
