@@ -217,6 +217,10 @@ class Picker:Form {
             b.Name=label;b.Want=needs;b.Avoid=Clean(avoid);b.Gear=Clean(gear);
         }
         if(!b.Custom){
+            // Turned away before anything changes: the save file could not hold it.
+            if(pending!=null && !pending.Savable(true)){
+                info.Text="This item can’t be saved: its name or values didn’t read. Hold Alt on it again.";return;
+            }
             if(referenceSlot=="rings")b.Ring=ring;
             if(clearing && referenceSlot!=null)b.Forget(referenceSlot);
             if(pending!=null)b.Remember(pending);

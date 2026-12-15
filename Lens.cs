@@ -69,7 +69,8 @@ partial class Lens : ApplicationContext {
         if(!failed && profiles.GearError)WarnSave();
     }
     void WarnSave(){
-        if(tray.Visible)tray.ShowBalloonTip(5000,"Gear not saved","Windows could not update saved gear. Check the FrostLens tray menu.",ToolTipIcon.Warning);
+        // FrostLens's own refusal names the slot; a Windows failure keeps its wording.
+        if(tray.Visible)tray.ShowBalloonTip(5000,"Gear not saved",profiles.GearProblem??"Windows could not update saved gear. Check the FrostLens tray menu.",ToolTipIcon.Warning);
     }
     [STAThread] static void Main(string[] args){
         bool dpi=Game.SetProcessDpiAwarenessContext(new IntPtr(-4));

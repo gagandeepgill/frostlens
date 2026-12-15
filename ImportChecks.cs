@@ -120,7 +120,7 @@ static class ImportChecks {
         expect(r!=null && r.Get("Life")=="30" && r.Get("Cold resist")=="12%","a two-line modifier entry keeps both numbers");
     }
 
-    // Case 7: SaveGear never writes what the reader rejects.
+    // Case 7: SaveGear never writes what the reader rejects, and the door refuses it first.
     static void SaveGuards(Model model,Action<bool,string> expect){
         string path=Path.Combine("bin",Guid.NewGuid().ToString("N")+".tsv");
         string file=Path.ChangeExtension(path,"gear");
@@ -131,7 +131,10 @@ static class ImportChecks {
             store.SaveGear();
             var good=File.ReadAllBytes(file);
             foreach(var name in new[]{"",null}){
-                b.Remember(Reference.Read(new Item{Slot="rings",Base="Iron Ring",Name=name,Stats={new Stat{Text="+30 to maximum Life"}}}));
+                var bad=Reference.Read(new Item{Slot="rings",Base="Iron Ring",Name=name,Stats={new Stat{Text="+30 to maximum Life"}}});
+                expect(!b.Remember(bad) && b.StoredAt("rings")==null,"the picker door turns a "+(name==null?"null":"empty")+" name away");
+                // Past the door (GearLoadChecks covers each door): the read-back is the second net.
+                b.TestStore("rings",bad);
                 store.SaveGear();
                 expect(store.GearError && File.ReadAllBytes(file).SequenceEqual(good) && new Profiles(path).Selected.SavedCount==1,
                     "a "+(name==null?"null":"empty")+" name is refused and the old file kept");

@@ -31,8 +31,22 @@ if [[ ${1:-} == replay ]]; then
   grep -Eq 'WRONG [1-9]|broken [1-9]' "$f" && exit 1
   exit 0
 fi
+if [[ ${1:-} == gear-load ]]; then
+  f="$FAKE_DIR/gearload-$sha.txt"
+  [[ -f $f ]] || { echo "Unknown Check.exe mode \\"gear-load\\""; exit 2; }
+  [[ -n ${FAKE_GEARLOAD_TOUCH:-} ]] && echo x >> "$2"
+  cat "$f"
+  grep -q '^saved gear unreadable' "$f" && exit 1
+  exit 0
+fi
 echo "${1:-all} checks passed"
 exit "${FAKE_CHECK_CODE:-0}"
+'''
+GEAR = '''preset Ice Shot · Early: 10 stored, 1 pending, 0 partial
+preset Ice Shot · Midgame: 7 stored, 0 pending, 1 partial
+preset Ice Shot · Hybrid: 0 stored, 0 pending, 0 partial
+preset Ice Shot · Critical: 0 stored, 0 pending, 0 partial
+saved gear readable: 4 presets, 17 stored
 '''
 REPLAY_GOOD = '''Replay 3 cases from x
 pass       alt-amulet.case   (clip1 0:10)
@@ -84,6 +98,8 @@ class DeployCheckTest(unittest.TestCase):
         self.fake_dir.mkdir()
         self.write_replay(self.new, REPLAY_GOOD)
         self.write_replay(self.old, REPLAY_GOOD)
+        self.write_gear(self.new, GEAR)
+        self.write_gear(self.old, GEAR)
         self.set_processes([['FrostLens.exe', str(self.installed / 'FrostLens.exe')]])
         self.api = top / 'api'
         self.set_ci(self.new, ocr='failure', log='2026-12-15T15:42:43.1Z Failed: advanced ranged percent recovery for belt\n')
@@ -91,9 +107,13 @@ class DeployCheckTest(unittest.TestCase):
                         FROSTLENS_DEPLOY_FAKE=str(top / 'machine.json'), FROSTLENS_DEPLOY_HOME=str(self.home),
                         FROSTLENS_DEPLOY_LOCAL=str(self.local), FAKE_DIR=str(self.fake_dir))
         self.env.pop('FAKE_CHECK_CODE', None)
+        self.env.pop('FAKE_GEARLOAD_TOUCH', None)
 
     def write_replay(self, sha, text):
         (self.fake_dir / f'replay-{sha[:7]}.txt').write_text(text, newline='\n')
+
+    def write_gear(self, sha, text):
+        (self.fake_dir / f'gearload-{sha[:7]}.txt').write_text(text, encoding='utf-8', newline='\n')
 
     def set_processes(self, processes):
         (self.top / 'machine.json').write_text(json.dumps({'processes': processes}))
@@ -139,6 +159,8 @@ class DeployCheckTest(unittest.TestCase):
         self.assertIn('pass', self.row(text, 'vs installed'))
         self.assertIn('only the known runner case', self.row(text, 'CI OCR job'))
         self.assertIn(f'rename {self.installed / "FrostLens.exe"}', text)
+        self.assertIn('Early 10, Midgame 7 (1 partial), Hybrid 0, Critical 0', self.row(text, 'saved gear readable'))
+        self.assertIn(f'same counts as {self.old[:7]}', self.row(text, 'saved gear vs installed'))
         backups = list((self.home / 'Documents' / 'FrostLensBackups').glob('*/profiles.gear'))
         self.assertEqual(len(backups), 1)
         self.assertEqual(backups[0].read_bytes(), b'\x01secret gear')
@@ -174,6 +196,39 @@ class DeployCheckTest(unittest.TestCase):
         code, text = self.deploy('check', self.new[:7])
         self.assertEqual(code, 0, text)
         self.assertIn('has no replay mode', self.row(text, 'vs installed'))
+
+    def test_installed_without_gear_load_is_info(self):
+        (self.fake_dir / f'gearload-{self.old[:7]}.txt').unlink()
+        code, text = self.deploy('check', self.new[:7])
+        self.assertEqual(code, 0, text)
+        self.assertIn('pass', self.row(text, 'saved gear readable'))
+        self.assertIn('has no gear-load mode', self.row(text, 'saved gear vs installed'))
+
+    def test_new_build_cannot_read_save_fails(self):
+        self.write_gear(self.new, 'saved gear unreadable: InvalidDataException\n')
+        code, text = self.deploy('check', self.new[:7])
+        self.assertEqual(code, 1, text)
+        self.assertIn('cannot read the saved gear', self.row(text, 'saved gear readable'))
+        self.assertFalse((self.local / 'FrostLens' / 'deploy' / f'{self.new[:7]}.json').exists())
+
+    def test_different_counts_fail(self):
+        self.write_gear(self.new, GEAR.replace('Midgame: 7 stored', 'Midgame: 0 stored'))
+        code, text = self.deploy('check', self.new[:7])
+        self.assertEqual(code, 1, text)
+        self.assertIn('Ice Shot · Midgame (7, 0, 1)->(0, 0, 1)', self.row(text, 'saved gear vs installed'))
+
+    def test_gear_load_must_not_change_the_copy(self):
+        self.env['FAKE_GEARLOAD_TOUCH'] = '1'
+        code, text = self.deploy('check', self.new[:7])
+        self.assertEqual(code, 1, text)
+        self.assertIn('changed the backup copy', self.row(text, 'saved gear copy'))
+        self.assertEqual((self.local / 'FrostLens' / 'profiles.gear').read_bytes(), b'\x01secret gear')
+
+    def test_no_saved_gear_is_info(self):
+        (self.local / 'FrostLens' / 'profiles.gear').unlink()
+        code, text = self.deploy('check', self.new[:7])
+        self.assertEqual(code, 0, text)
+        self.assertIn('no profiles.gear', self.row(text, 'saved gear readable'))
 
     def test_game_open_stops_before_anything(self):
         self.set_processes([['PathOfExileSteam.exe', ''], ['FrostLens.exe', str(self.installed / 'FrostLens.exe')]])
