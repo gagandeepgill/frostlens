@@ -167,6 +167,14 @@ sealed class Comparison {
             // worn reference may match. GearPick still blocks a swap.
             if(saved!=null)side=saved.MatchesAlt(l)?-1:saved.MatchesAlt(r)?1:0;
         }
+        // A Broadhead Quiver with a physical prefix saves partial, so Alt never
+        // counts it as seen (Build.Inspect). Its exact save this session still
+        // marks the worn side; a restored, rechecked or failed save does not.
+        if(side==0 && allowAlt && !build.Custom && a.Slot=="quivers" && l.Name!=r.Name && !build.NeedsCheck(a.Slot) &&
+            !build.Restored(a.Slot) && !build.Inventory.FailedAlt.Contains(a.Slot)){
+            var saved=build.Saved(a.Slot);
+            if(saved!=null)side=saved.MatchesPartialQuiver(l)?-1:saved.MatchesPartialQuiver(r)?1:0;
+        }
         bool fromAlt=side!=0 && !wornLeft && !wornRight;
         // Guess only without any Alt evidence: a save that matches neither
         // card, a failed or partial Alt or a recheck keeps its warning.

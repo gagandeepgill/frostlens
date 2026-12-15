@@ -22,7 +22,7 @@ partial class Check {
         "gear-lab [integration]     PoB helper checks",
         "slots                      which worn slot the pointer is on (no OCR)",
         "replay <folder>            whole-app replay of private game frames (.case files)",
-        "replay-cards <folder>      draw 1920x1080 test cards and cases into folder, then replay them",
+        "replay-cards <folder>      draw 1920x1080 (and 2560x1369 stash) test cards and cases into folder, then replay them",
         "trace                      --check-hover trace checks",
         "shift-preview <frame>      Shift comparison on a saved frame",
         "shift-checklist <frame>    Shift checklist on a saved frame",
@@ -66,14 +66,15 @@ partial class Check {
         if(args.Length>0 && args[0]=="replay-cards"){
             if(args.Length!=2)UnknownMode("replay-cards");
             Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
-            Console.WriteLine(ReplayCards.Write(args[1])+" generated 1920x1080 cases written to "+args[1]);
+            Console.WriteLine(ReplayCards.Write(args[1])+" generated cases (1920x1080, stash also 2560x1369) written to "+args[1]);
             Environment.Exit(ReplayChecks.Run(args[1]));
         }
         if(args.Length>0 && args[0]=="slots"){
             SlotHoverChecks.Run(Expect);
             SavedReadsChecks.Run(Expect);
             CardWidthChecks.Run(new Model(),Expect);
-            Console.WriteLine(checks+" slot hover, saved read and card width checks passed");
+            StashWornChecks.Run(new Model(),Expect);
+            Console.WriteLine(checks+" slot hover, saved read, card width and stash worn side checks passed");
             return;
         }
         if(args.Length>0 && args[0]=="trace"){
@@ -435,6 +436,7 @@ partial class Check {
         CenteredSlotChecks.Run(Expect);
         InventoryChecks.Run(m,Expect);
         CardWidthChecks.Run(m,Expect);
+        StashWornChecks.Run(m,Expect);
         AltSlotChecks.Run(Expect);
         ReplayChecks.SelfCheck(Expect);
         ShiftFrameChecks.Run(m,Expect);

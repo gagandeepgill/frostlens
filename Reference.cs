@@ -365,6 +365,17 @@ sealed partial class Reference {
     public bool MatchesAlt(Reference other){
         return CanIdentify && other!=null && !other.Partial && !other.Ambiguous && baseName==other.baseName && Same(other);
     }
+    // A Broadhead Quiver's implicit plus a physical prefix leave the
+    // physical total unclear, so Alt saves that quiver partial without it.
+    // The same named quiver still marks the worn side when every other
+    // number is the same and the card's only unclear line is that total.
+    public bool MatchesPartialQuiver(Reference card){
+        return Slot=="quivers" && Partial && ambiguous.All(k=>k==PhysicalAttacks) && Get(PhysicalAttacks)==null &&
+            numbers.Count>=2 && !string.IsNullOrWhiteSpace(Name) && Name!=baseName &&
+            card!=null && !card.Partial && card.MultiplePhysical && card.Slot==Slot && card.baseName==baseName &&
+            card.Name==Name && card.numbers.Count==numbers.Count && numbers.All(p=>card.Get(p.Key)==p.Value);
+    }
+    const string PhysicalAttacks="Physical to attacks";
     public bool Same(Reference other){
         return other!=null && other.Partial==Partial && other.Slot==Slot && Name==other.Name && numbers.Count==other.numbers.Count &&
             (accuracyPart==0 || other.accuracyPart==0 || accuracyPart==other.accuracyPart) &&
