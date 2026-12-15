@@ -345,7 +345,8 @@ sealed class VerdictBanner {
     public readonly string Title,Detail,Condition,Requirement;
     readonly bool bow;
     public readonly string Eligibility;
-    public int Height {get{return 76+(Eligibility==null?0:24)+(Condition==null?0:22)+(Requirement==null?0:24);}}
+    const int Row=20;
+    public int Height {get{return 55+(Eligibility==null?0:Row)+(Condition==null?0:Row)+(Requirement==null?0:Row);}}
     public VerdictBanner(GearPick pick,int equipped,string slot,bool altEnabled,bool incomplete=false){
         Eligibility=pick==null?null:pick.Eligibility;
         Kind=pick==null?GearVerdict.CheckFirst:pick.Verdict;
@@ -380,45 +381,51 @@ sealed class VerdictBanner {
 
     public void Draw(Graphics g,StringFormat fmt,bool compactAlt,bool compactManual=false){
         bool keep=Kind==GearVerdict.Keep,swap=Kind==GearVerdict.Replace;
-        var bright=keep?Color.FromArgb(255,159,141):swap?Color.FromArgb(141,255,190):Color.FromArgb(255,211,111);
-        var top=keep?Color.FromArgb(137,36,39):swap?Color.FromArgb(15,106,69):Color.FromArgb(139,81,10);
-        var bottom=keep?Color.FromArgb(53,12,19):swap?Color.FromArgb(5,38,29):Color.FromArgb(60,31,4);
-        using(var bg=new LinearGradientBrush(new Rectangle(0,0,500,Height),top,bottom,90f))
-        using(var edge=new Pen(Color.FromArgb(175,bright),1))
+        var bright=keep?Color.FromArgb(245,148,135):swap?Color.FromArgb(143,224,167):Color.FromArgb(255,209,112);
+        var brass=Color.FromArgb(168,129,73);
+        using(var bg=new LinearGradientBrush(new Rectangle(0,0,500,Height),Color.FromArgb(48,37,24),Color.FromArgb(12,11,11),90f))
+        using(var edge=new Pen(brass,1))
         using(var ink=new SolidBrush(bright))
-        using(var white=new SolidBrush(Color.FromArgb(255,249,228)))
-        using(var large=new Font("Cambria",33,FontStyle.Bold,GraphicsUnit.Pixel))
-        using(var small=new Font("Cambria",19,GraphicsUnit.Pixel)){
+        using(var ivory=new SolidBrush(Color.FromArgb(249,239,214)))
+        using(var gold=new SolidBrush(Color.FromArgb(242,204,142)))
+        using(var title=new Font("Cambria",22,FontStyle.Bold,GraphicsUnit.Pixel))
+        using(var small=new Font("Cambria",17,GraphicsUnit.Pixel)){
             g.FillRectangle(bg,2,2,496,Height-2);
             g.DrawLine(edge,5,Height,495,Height);
-            float width=g.MeasureString(Title,large,1000,fmt).Width;
-            float start=(500-width-40)/2;
-            float y=27;
-            g.DrawLine(edge,25,y,start-18,y);
-            g.DrawLine(edge,518-start,y,475,y);
-            Marks.Diamond(g,24,27,4,bright);
-            Marks.Diamond(g,476,27,4,bright);
-            Symbol(g,bright,start+14,y,keep,swap);
-            g.DrawString(Title,large,ink,new RectangleF(start+34,5,width+12,43),fmt);
-            Action<string,int> line=(text,cy)=>{
-                float measured=g.MeasureString(text,small,1000,fmt).Width;
-                float size=Math.Min(19,19*460/Math.Max(1,measured));
-                using(var fit=new Font("Cambria",size,GraphicsUnit.Pixel))
-                    g.DrawString(text,fit,white,new RectangleF(12,cy-13,476,26),fmt);
-            };
-            if(Requirement!=null){
-                using(var band=new SolidBrush(Color.FromArgb(74,45,10)))g.FillRectangle(band,4,67,492,24);
-                line(Requirement,81);
+            float width=g.MeasureString(Title,title,1000,fmt).Width;
+            float start=(500-width-28)/2;
+            const int y=19;
+            g.DrawLine(edge,22,y,start-14,y);
+            g.DrawLine(edge,514-start,y,478,y);
+            foreach(float x in new[]{22f,478f}){
+                Marks.Diamond(g,x,y,4,brass);
+                Marks.Diamond(g,x,y,2,Color.FromArgb(34,26,19));
             }
-            int last=Height-19-(Eligibility==null?0:24);
-            if(Condition!=null)line(Condition,bow?last:57);
-            line(compactManual?"Manual left  ·  "+Detail:compactAlt?"Alt match  ·  "+Detail:Detail,bow?57:last);
-            if(Eligibility!=null)line(Eligibility,Height-19);
+            Symbol(g,bright,start+10,y,keep,swap);
+            g.DrawString(Title,title,ink,new RectangleF(start+24,y-15,width+8,30),fmt);
+            int cy=39;
+            Action<string,Brush> line=(text,brush)=>{
+                if(text==null)return;
+                float measured=g.MeasureString(text,small,1000,fmt).Width;
+                float size=Math.Min(small.Size,small.Size*460/Math.Max(1,measured));
+                using(var fit=new Font("Cambria",size,GraphicsUnit.Pixel))
+                    g.DrawString(text,fit,brush,new RectangleF(12,cy-12,476,24),fmt);
+                cy+=Row;
+            };
+            if(!bow)line(Condition,gold);
+            line(compactManual?"Manual left  ·  "+Detail:compactAlt?"Alt match  ·  "+Detail:Detail,ivory);
+            if(Requirement!=null){
+                using(var band=new SolidBrush(Color.FromArgb(74,45,10)))g.FillRectangle(band,5,cy-10,490,Row);
+                line(Requirement,gold);
+            }
+            if(bow)line(Condition,gold);
+            line(Eligibility,ivory);
         }
     }
     static void Symbol(Graphics g,Color color,float x,float y,bool keep,bool swap){
         var state=g.Save();
         g.TranslateTransform(x,y);
+        g.ScaleTransform(.68f,.68f);
         using(var pen=new Pen(color,2.8f){LineJoin=LineJoin.Round,StartCap=LineCap.Round,EndCap=LineCap.Round}){
             if(keep){
                 g.DrawPolygon(pen,new[]{new Point(0,-13),new Point(11,-9),new Point(10,3),

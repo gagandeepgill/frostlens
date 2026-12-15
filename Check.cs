@@ -265,8 +265,7 @@ class Check {
             Expect(pair.Checklist.Pick.Action=="Use candidate if your gear allows" && pair.Checklist.Pick.Reason=="−12% Fire resist  ·  −3 Dex",
                 "show both conditions even when all targets match");
             using(var warning=pair.Render(box.Size)){
-                var tint=warning.GetPixel(36,20);
-                Expect(tint.R>=95 && tint.R>tint.G && tint.G>tint.B*2,"visible amber banner when losing resistance and Dexterity");
+                CheckBanner(warning,GearVerdict.CheckFirst);
             }
             Expect(box.Top>=621 && box.Top<=628 && Math.Abs(box.Left+box.Right-2*960)<=5,
                 "Shift hugs the last modifier, not OCR padding "+box);
@@ -507,6 +506,19 @@ class Check {
         }
         Expect(pair(other,old).TrackEquipped(build) && build.Saved("boots").Get("Move speed")==null,"a different pair replaces the whole reference");
     }
+    static void CheckBanner(Bitmap layer,GearVerdict verdict){
+        int colored=0;
+        int bottom=(int)(layer.Width*31/500.0);
+        for(int y=5;y<bottom;y++)for(int x=layer.Width/4;x<layer.Width*3/4;x++){
+            var c=layer.GetPixel(x,y);
+            if(verdict==GearVerdict.Replace?c.G>150 && c.G>c.R+30 && c.G>c.B+20:
+                verdict==GearVerdict.Keep?c.R>155 && c.R>c.G+50 && c.G<c.B+30:
+                c.R>200 && c.G>150 && c.G>c.B+45)colored++;
+        }
+        Expect(colored>40,"visible verdict accent "+verdict);
+        var bg=layer.GetPixel(layer.Width/12,bottom-2);
+        Expect(Math.Max(bg.R,Math.Max(bg.G,bg.B))<65 && bg.A>230,"dark tooltip background "+verdict);
+    }
     static void VerdictChecks(Model model,string output=null){
         var build=Build.Defaults()[0];
         Func<int,int,int,int,Item> boots=(speed,life,fire,dex)=>model.Read(new[]{"Bound Boots",
@@ -531,9 +543,8 @@ class Check {
                 else Expect(pair.Verdict.Detail.Contains("−12%") && pair.Verdict.Detail.Contains("−3 Dex"),"both swap costs");
                 var box=pair.Place(frame,Point.Empty);
                 using(var layer=pair.Render(box.Size)){
-                    var c=layer.GetPixel(36,20);
-                    Expect(i==0?c.G>2*c.R && c.G>c.B:i==1?c.R>2*c.G && c.R>2*c.B:
-                        c.R>c.G && c.G>2*c.B,"header color "+names[i]);
+                    Expect(pair.Verdict.Height<=56,"compact single-line verdict");
+                    CheckBanner(layer,expected[i]);
                     if(output!=null)layer.Save(output+"-"+names[i].ToLowerInvariant().Replace(' ','-')+".png",ImageFormat.Png);
                 }
             }
@@ -559,8 +570,7 @@ class Check {
                 Expect(available==60?box.Height<60:available==130?box.Height>110:box.Height>160,
                     "retain as much detail as fits "+available);
                 using(var layer=pair.Render(box.Size)){
-                    var c=layer.GetPixel(22,15);
-                    Expect(c.G>2*c.R && c.G>c.B,"green header retained at "+available);
+                    CheckBanner(layer,GearVerdict.Replace);
                     if(output!=null)layer.Save(output+"-"+available+".png",ImageFormat.Png);
                 }
             }
@@ -606,7 +616,7 @@ class Check {
                 var box=manual.Place(scene,Point.Empty);
                 Expect(box.Top==596 && box.Right+box.Left==area.Right+area.Left,"lower edge and midpoint");
                 using(var layer=manual.Render(box.Size)){
-                    var stripe=layer.GetPixel(15,(int)(box.Width*76/500.0));
+                    var stripe=layer.GetPixel(15,(int)(box.Width*62/500.0));
                     Expect(stripe.R>stripe.G && stripe.G>stripe.B,"visible amber requirement");
                     if(output!=null)layer.Save(output+(details?"-detail":"-dex")+".png",ImageFormat.Png);
                 }
@@ -689,7 +699,7 @@ class Check {
         using(var small=new Bitmap(800,600)){
             var sample=Comparison.Match(weak,strong,true,false,early,new Rectangle(0,0,800,515));
             var box=sample.Place(small,Point.Empty);
-            Expect(box.Width==360 && box.Height>=70 && box.Height<=80,"compact bow verdict retains both lines");
+            Expect(box.Width==360 && box.Height>=52 && box.Height<=56,"compact bow verdict retains both lines");
             using(var layer=sample.Render(box.Size)){
                 if(output!=null)layer.Save(output+"-compact.png",ImageFormat.Png);
             }

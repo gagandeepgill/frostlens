@@ -28,7 +28,7 @@ The banner sits centered below the lower of the two tooltips. If space is tight,
 
 If the worn item is missing rolls from a previous reading of the same item, both comparison modes show **CHECK FIRST** and name the slot to inspect. The previous numbers help detect an incomplete read but never fill in missing rolls. A ring caption cannot identify a ring position, so neither ring gets overwritten. Check.PartialEquippedChecks covers the 30% versus 15% boots case, both tooltip orders, the manual left setting, both ring positions and a new pair.
 
-Read the colored banner above the Shift comparison first. **Left** and **right** follow the tooltips on screen.
+Read the verdict and symbol at the top of the comparison first. **Left** and **right** follow the tooltips on screen.
 
 - **REPLACE** (green, double chevron) points to the candidate. At least one build priority improves. For bows, read the range and accuracy costs below the choice. Check **Still need** for missing targets.
 - **KEEP** (red, shield) points to the equipped item. It wins on the readable build priorities.
@@ -181,6 +181,8 @@ Check.MotionChecks originally found no boots after a successful comparison. It n
 The [live bow reversal in #8](https://github.com/gagandeepgill/frostlens/issues/8#issuecomment-7718768373) reached a penalty warning. The exact modifier wasn't logged. Check.BowVerdicts reproduces the previous warning with sample bows at 200 and 335 physical DPS, 165 and 131 accuracy, and 50% reduced range on the stronger bow. The same bow now wins in either order. The tests also cover an equal-DPS projectile skill gain, a 9.9% versus 10% gain, 50 versus 51 accuracy lost, missing data and the 360-pixel layout.
 
 ## Shift verdicts, December 14, 2026
+
+The compact banner uses Cambria on a dark background with brass rules. Check.VerdictChecks verifies all three accents and the narrow layout. On the saved Dire Bane frame with a sample equipped bow, the 629-pixel-wide Early comparison went from 468 to 434 pixels high on Shift and from 499 to 465 on Shift + Alt. Both kept the same top edge and four shared rolls. These are offscreen measurements.
 
 The previous Shift card failed the amber banner check for a 12-point fire resistance loss and a 3-point Dexterity loss. Check.VerdictChecks renders three boot comparisons, reverses the equipped side, and checks for a visible verdict at the 360-pixel minimum width with 60, 130 and 220 pixels of free height. The first layout dropped a three-row checklist with no shared numbers. The compact checklist now reclaims unused table padding. The PNGs use sample gear and the same renderer as the overlay. These tests do not establish live timing or placement.
 
