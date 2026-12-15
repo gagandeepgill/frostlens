@@ -253,6 +253,74 @@ static class ShiftFrameChecks {
             Game.Fixture=null;Game.Mock=false;
         }
     }
+    // A click while Alt is held (the press log of 15 Dec: 8 finished Alt reads
+    // thrown away). After the capture the click keeps the hold and its result;
+    // before the capture it still cancels, and a click alone never reads.
+    public static void AltClick(Action<bool,string> expect){
+        string path=Path.Combine("bin",Guid.NewGuid().ToString("N")+".tsv");
+        using(var blank=new Bitmap(W,H))
+        using(var lens=new Lens(false,true,path)){
+            Game.Fixture=blank;Game.Shots=0;
+            Game.ShiftDown=Game.AltDown=Game.InventoryDown=Game.OtherKey=Game.ClickDown=false;
+            Action<Point> move=p=>{Game.Pointer=p;lens.TestTick();};
+            Action finish=()=>{
+                var wait=Stopwatch.StartNew();
+                while(lens.Reading && wait.ElapsedMilliseconds<5000){Application.DoEvents();Thread.Sleep(10);}
+                expect(!lens.Reading,"Alt read finished");
+            };
+            var amulet=new Point(2266,308);
+            var ring=new Point(2263,388);
+            move(amulet);
+            Game.AltDown=true;lens.TestTick();Thread.Sleep(150);lens.TestTick();
+            Game.ClickDown=true;lens.TestTick();
+            expect(lens.TestClicked,"a click after the capture is noted");
+            finish();
+            Game.ClickDown=false;lens.TestTick();
+            expect(Game.Shots==1,"Alt then click: one capture");
+            move(ring);
+            Thread.Sleep(200);lens.TestTick();
+            expect(lens.TestHint==ShiftHint.HeldAlt,"the hold outlived the click, so sliding on says release "+lens.TestHint);
+            Game.AltDown=false;lens.TestTick();
+            expect(!lens.TestClicked,"releasing Alt forgets the click");
+            // A click before the capture cancels as before: no capture at all.
+            lens.TestClearHint();
+            move(amulet);
+            Game.AltDown=true;lens.TestTick();
+            Game.ClickDown=true;lens.TestTick();
+            Thread.Sleep(150);lens.TestTick();
+            Game.ClickDown=false;lens.TestTick();Thread.Sleep(150);lens.TestTick();
+            expect(Game.Shots==1 && !lens.TestClicked,"a click before the capture: no read");
+            Game.AltDown=false;lens.TestTick();
+            // Shift + Alt + click is the game's price check: never outlasted.
+            Game.Shots=0;
+            Game.ShiftDown=true;Game.AltDown=true;lens.TestTick();Thread.Sleep(200);lens.TestTick();
+            Game.ClickDown=true;lens.TestTick();
+            expect(!lens.TestClicked,"Shift + Alt with a click is not kept");
+            finish();
+            Game.ClickDown=Game.ShiftDown=Game.AltDown=false;lens.TestTick();
+            File.Delete(Path.ChangeExtension(path,"gear"));
+            File.Delete(Path.ChangeExtension(path,"gear.lock"));
+            Game.Fixture=null;Game.Mock=false;
+        }
+    }
+    // What Shift says when it builds no comparison: fixed words for the log,
+    // a note only when a card showed beside the pointer.
+    public static void Misses(Action<bool,string> expect){
+        expect(new ShiftMiss(0,ShiftMiss.NoCard,null,null).Note(false)==null,"no card: Shift in play, no note");
+        expect(new ShiftMiss(2,ShiftMiss.NotPair,null,null).Note(false)==null,"two cards apart: no note");
+        expect(new ShiftMiss(1,ShiftMiss.OneCard,null,null).Note(true)==ShiftHint.OneCardDetail,"one card, Shift + Alt");
+        expect(new ShiftMiss(3,ShiftMiss.ThreeCards,null,null).Note(false)==ShiftHint.Three,"three cards");
+        var gloves=new Item{Slot="gloves"};
+        var bow=new Item{Slot="bows"};
+        var m=new ShiftMiss(2,ShiftMiss.Types,gloves,bow);
+        expect(m.Log=="2, types gloves bows, different item types","log names both types: "+m.Log);
+        expect(m.Status=="Need two readable items of the same type","tray wording kept for a type mismatch");
+        var u=new ShiftMiss(2,ShiftMiss.Unread,gloves,null);
+        expect(u.Log=="2, types gloves unread, a card unread" && u.Note(false)=="Couldn't read one card. Press Shift again.","an unread card");
+        expect(new ShiftMiss(2,ShiftMiss.NoShared,gloves,gloves).Note(false)==ShiftHint.NoShared,"no shared stats");
+        foreach(var text in new[]{ShiftHint.Three,ShiftHint.NoShared,ShiftHint.NoRoom,"Cards read as different items. Press Shift + Alt again."})
+            expect(ShiftHint.Measure(text,1080).Width<1080*0.62,"note fits beside a card at 1080: "+text);
+    }
     // Rows Windows OCR returned on the runner for the drawn 1080 quiver pair
     // (PR 86): serif "TT" read as "IT", and the spare's "20%" dropped.
     static void OcrSlips(Model model,Action<bool,string> expect){

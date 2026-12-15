@@ -237,12 +237,14 @@ sealed class Comparison {
             basis.Top-box.Bottom<=8*basis.Height &&
             Math.Abs(box.Left+box.Width/2-basis.Left-basis.Width/2)<=4*basis.Height;
     }
-    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true,bool detailed=false,int usualSide=0,Action<string> why=null){
+    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true,bool detailed=false,int usualSide=0,Action<ShiftMiss> why=null){
         int h=frame.Height;
+        Action<int,string,Item,Item> miss=(n,reason,x,y)=>{if(why!=null)why(new ShiftMiss(n,reason,x,y));};
         var a=Detect.Find(frame,mouse,h);
-        if(a.IsEmpty)return null;
+        if(a.IsEmpty){miss(0,ShiftMiss.NoCard,null,null);return null;}
         var b=Detect.Find(frame,mouse,h,a);
-        if(b.IsEmpty || !Detect.Find(frame,mouse,h,a,b).IsEmpty)return null;
+        if(b.IsEmpty){miss(1,ShiftMiss.OneCard,null,null);return null;}
+        if(!Detect.Find(frame,mouse,h,a,b).IsEmpty){miss(3,ShiftMiss.ThreeCards,null,null);return null;}
         if(a.Left>b.Left){var swap=a;a=b;b=swap;}
         // Detect gives every card one fixed width. Cards sized to a long
         // line (a bow) are wider, so measure the gap and crop each card
@@ -250,7 +252,7 @@ sealed class Comparison {
         var bodyA=Detect.Body(frame,a,b);
         var bodyB=Detect.Body(frame,b,a);
         if(a.Width<h*.30 || b.Width<h*.30 || bodyB.Left-bodyA.Right>h*.16 ||
-            Math.Min(a.Bottom,b.Bottom)-Math.Max(a.Top,b.Top)<h*.055)return null;
+            Math.Min(a.Bottom,b.Bottom)-Math.Max(a.Top,b.Top)<h*.055){miss(2,ShiftMiss.NotPair,null,null);return null;}
         // Separate adjacent cards before OCR. Keep room for the equipped caption.
         int split=bodyA.Right<=bodyB.Left?(bodyA.Right+bodyB.Left)/2:(a.Right+b.Left)/2;
         var foundA=a;
@@ -274,7 +276,7 @@ sealed class Comparison {
 #if TEST
         TestRows=new[]{Describe(first,l),Describe(second,r)};
 #endif
-        if(first.Any(Equipped) && second.Any(Equipped))return null;
+        if(first.Any(Equipped) && second.Any(Equipped)){miss(2,ShiftMiss.BothWorn,l,r);return null;}
         // A card sized to a long line can run past the fixed-width crop.
         // Re-read cut rows from each card's measured width, same capture.
         if(l!=null && r!=null){
@@ -315,7 +317,7 @@ sealed class Comparison {
             }
         }
         // Both items read as the same type but share nothing to compare.
-        if(pair==null && why!=null && l!=null && r!=null && l.Slot==r.Slot)why("No shared stats to compare on these two items");
+        if(pair==null)miss(2,l==null || r==null?ShiftMiss.Unread:l.Slot!=r.Slot?ShiftMiss.Types:ShiftMiss.NoShared,l,r);
         return pair;
     }
 #if TEST
@@ -352,6 +354,17 @@ sealed class Comparison {
         var a=Detect.Find(frame,mouse,h);
         if(a.IsEmpty || !Detect.Find(frame,mouse,h,a).IsEmpty)return Rectangle.Empty;
         return a;
+    }
+    // Every card Read found (up to three), for placing a note beside them.
+    // Reuses the same capture; never takes another.
+    public static Rectangle Found(Bitmap frame,Point mouse){
+        int h=frame.Height;
+        var a=Detect.Find(frame,mouse,h);
+        if(a.IsEmpty)return a;
+        var b=Detect.Find(frame,mouse,h,a);
+        if(b.IsEmpty)return a;
+        var c=Detect.Find(frame,mouse,h,a,b);
+        return c.IsEmpty?Rectangle.Union(a,b):Rectangle.Union(Rectangle.Union(a,b),c);
     }
     // Left (-1) over the backpack, right (+1) over the stash or shop panel
     // on the left of the window, otherwise none. Window size and window coordinates.
@@ -732,9 +745,46 @@ sealed class VerdictBanner {
     }
 }
 
+// Why a Shift read built no comparison: the cards found, each card's item type
+// and a fixed reason, for the press log and the note by the pointer.
+sealed class ShiftMiss {
+    public const string NoCard="no card",OneCard="one card",ThreeCards="three cards",NotPair="cards not side by side",
+        BothWorn="both cards say equipped",Unread="a card unread",Types="different item types",NoShared="no shared stats";
+    public readonly int Cards;
+    public readonly string Reason,Left,Right;
+    public ShiftMiss(int cards,string reason,Item left,Item right){
+        Cards=cards;Reason=reason;
+        bool read=cards==2 && reason!=NotPair;
+        Left=!read?null:left==null?"unread":left.Slot??"unknown";
+        Right=!read?null:right==null?"unread":right.Slot??"unknown";
+    }
+    // The tray line, as before for the common case.
+    public string Status {get{
+        return Reason==NoShared?"No shared stats to compare on these two items":
+            Reason==ThreeCards?"Three cards showed, FrostLens compares two":"Need two readable items of the same type";
+    }}
+    // The note by the pointer, or null to stay quiet: no card at all is Shift
+    // used in play, and two cards apart from each other may be unrelated.
+    public string Note(bool detailed){
+        string again=detailed?"Press Shift + Alt again.":"Press Shift again.";
+        if(Reason==OneCard)return detailed?ShiftHint.OneCardDetail:ShiftHint.OneCard;
+        if(Reason==ThreeCards)return ShiftHint.Three;
+        if(Reason==Unread)return "Couldn't read one card. "+again;
+        if(Reason==Types)return "Cards read as different items. "+again;
+        if(Reason==NoShared)return ShiftHint.NoShared;
+        if(Reason==BothWorn)return "Both cards say equipped. "+again;
+        return null;
+    }
+    public string Log {get{
+        return Cards+(Left==null?"":", types "+Left+" "+Right)+", "+Reason;
+    }}
+}
 // A short click-through note for a Shift press that ends without a panel.
 // It is drawn from what the press already saw and never takes a capture.
 static class ShiftHint {
+    public const string Three="Three cards showed. FrostLens compares two.";
+    public const string NoShared="These two share no stats to compare.";
+    public const string NoRoom="No room for the comparison here.";
     public const string OneCard="Only one card showed. Press Shift again.";
     public const string OneCardDetail="Only one card showed. Press Shift + Alt again.";
     public const string Held="Release Shift, then press it over the item.";
