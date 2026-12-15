@@ -77,7 +77,9 @@ class PanelView : Glass {
         int y=BodyStart(v)-65;
         bool off=v.State=="Off build", unclear=v.State=="Check reading";
         Label(g,v.Focus,18,y,454,20,unclear?Gold:White,true,false,true);
+        var fit=GearScore.Rate(v,b);
         string note=off?"Outside the selected gear types":unclear?"One or more values are unclear":
+            fit!=null?"Visible fit "+fit.Points+"/100   ·   "+v.Matched+" of "+v.Targets.Length+" priorities   ·   Check losses":
             v.Matched+" of "+v.Targets.Length+" priorities seen   ·   Check the values before swapping";
         Label(g,note,18,y+32,455,15,Muted);
         y=BodyStart(v);

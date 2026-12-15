@@ -281,3 +281,17 @@ The 2560 × 1369 PoE 2 session showed stable overlays on gloves, body armour, a 
 ### Alt checklist checks
 
 Run `bash build.sh test` and `bin/Check.exe background` with an optional existing output directory after `background` to export two generated PNGs. Check.StatGuideChecks covers nine slots, four presets, placement from 720p to 2160p and combined attack and cast speed. Check.AltFrame compares the original overlay pixels with the same region after composition. These checks use generated frames and don’t exercise a live window.
+
+## Visible fit and saved PoB swaps
+
+Hold Alt over an identified item for its fit on the Ice Shot checklist. Shift compares fit by side. The verdict and its damage or trade-off reason come first. A higher fit can still mean lower DPS. Identity, ambiguous numbers, missing reads and safety gates can suppress the scores without hiding useful stats.
+
+The [Path of Upgrading scoring approach](https://github.com/coreydeli/path-of-upgrading/blob/034c8e3778d3860028137c710269ff3cc14af876/src/core/gearscore.cpp) uses FrostLens benchmarks in GearScore.cs. The first two slot priorities weigh 3 and 2. Others weigh 1. Each gets at most full credit. Missing stats earn zero. Custom presets and detected penalties don't get scores. Keep Path-of-Upgrading-LICENSE.txt with the executable. Fit needs no external engine.
+
+For optional PoB calculations use 64-bit Python 3.13 on PATH. Run `bash build.sh` and `bash setup-pob.sh`. Setup downloads about 420 MiB of SHA-256 checked archives into ignored bin/ and extracts [ExileLens](https://github.com/arewoz/ExileLens/tree/26968f47dadf71fa1e5055be8459dc069c9a4d22) and [PoB 2 v0.26.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.26.0). Existing release folders are reused. Keep pob_swap.py and both release folders alongside the executable.
+
+Choose **Link saved PoB build for Shift + Alt** in the tray once per session and preset. Select a trusted saved XML for your current build. Relink after changing the file or importing equipment. Hold Shift + Alt on the pair. No paste, sample fallback or extra screen read is involved. The same overlay can show the main skill’s map DPS change and effective hit pool change against the saved active loadout. The saved build may differ from your character.
+
+The worker only simulates a pair of named rares when the names, bases and complete modifier lists uniquely match both items already saved in the XML, including the equipped slot. Newly found items absent from the file, unsupported modifiers, extra metadata such as sockets or quality, uncertain swaps and results arriving after the hold expires get no PoB numbers. Ordinary comparisons still work. A character equipment JSON alone has no skill tree or calculation settings.
+
+On December 14, 2026 a parser-only check isolated an unsupported 50% reduced Projectile Range on a Greatbow. Its two implicits are in PoB 0.26.0 src/Data/Bases/bow.lua lines 120–125. An earlier synthetic Greatbow omitted the penalty. Discard its fit and DPS results. Greatbow fit and simulation stay suppressed under [#32](https://github.com/gagandeepgill/frostlens/issues/32). The integration test instead adds a second named ring to a temporary public Spark build. Run `bash build.sh test`, `bin/Check.exe gear-lab integration` and `bin/Check.exe background` to check scoring, the verified swap, rejected partial reads and cancellation.
