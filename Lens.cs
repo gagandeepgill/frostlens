@@ -103,6 +103,8 @@ partial class Lens : ApplicationContext {
         bool failed=profiles.GearError;
         profiles.SaveGear();
         if(!failed && profiles.GearError)WarnSave();
+        // An import or clear that dropped a link must not bring it back at the next start.
+        SaveLinks();
     }
     void WarnSave(){
         // FrostLens's own refusal names the slot; a Windows failure keeps its wording.
@@ -175,6 +177,7 @@ partial class Lens : ApplicationContext {
 #endif
     public Lens(bool preview){
         profiles=new Profiles(config);
+        foreach(var linked in profiles.All.Where(b=>b.PobPath!=null))CheckPob(linked);
         try{reads.On=SavedReads.Remembered(reads.Root);}catch(Exception){}
         var menu=TrayMenu();
         tray.Icon=MakeIcon();tray.Text="FrostLens  •  Alt to check  /  Shift to compare";
@@ -202,16 +205,11 @@ partial class Lens : ApplicationContext {
     void ClosePob(){
         if(pob!=null){pob.Dispose();pob=null;}
     }
+    // The helper peaks near 650 MB with a real character, so it starts on the
+    // first Shift + Alt that needs it (Simulate), never at a start, link or
+    // preset change, and closes after five idle minutes.
     void RefreshPob(){
         ClosePob();
-        var build=profiles.Selected;
-        if(paused || build.PobPath==null || build.PobRevision==null)return;
-        var session=pob=new PobSession(build.PobPath,build.PobRevision);
-        retirePob=time.ElapsedMilliseconds+300000;
-        Task.Run(()=>{
-            try{session.Warm();}
-            catch(Exception){/* A later manual comparison can retry. */}
-        });
     }
     // Only a linked swap needs
     // more time, and a late result must never revive an expired hold.

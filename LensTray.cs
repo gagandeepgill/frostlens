@@ -95,9 +95,10 @@ partial class Lens {
         import.DropDownItems.Add("Weapon set 1…",null,(s,e)=>ImportGear(1));
         import.DropDownItems.Add("Weapon set 2…",null,(s,e)=>ImportGear(2));
         menu.Items.Add(import);
+        var refresh=menu.Items.Add("Refresh my character in PoB…",null,(s,e)=>OpenPob());
         menu.Items.Add("Link saved PoB build for Shift + Alt…",null,(s,e)=>LinkPob());
         menu.Items.Add("Unlink PoB build",null,(s,e)=>{
-            Reset();profiles.Selected.PobPath=profiles.Selected.PobRevision=null;ClosePob();
+            Reset();profiles.Selected.PobPath=profiles.Selected.PobRevision=null;ClosePob();SaveLinks();
         });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Show sample for 12 seconds",null,(s,e)=>Preview());
@@ -155,7 +156,8 @@ partial class Lens {
             var b=profiles.Selected;
             gearStatus.Visible=profiles.GearError || !b.Custom;
             pobStatus.Visible=!b.Custom;
-            pobStatus.Text=PobLine(b.PobPath).Replace("&","&&");
+            pobStatus.Text=CheckPob(b).Replace("&","&&");
+            refresh.Visible=!b.Custom && b.PobPath!=null && PobLink.PobExe(b.PobPath)!=null;
             // Only when the file was rejected at start, never after a failed write.
             setAside.Visible=profiles.GearBlocked;
             gearStatus.Text=profiles.GearError?"Gear file unavailable  /  Changes are temporary":
@@ -225,13 +227,25 @@ partial class Lens {
         try{
             using(var dialog=new OpenFileDialog{Title="Link this preset to a saved PoB 2 build",
                 Filter="PoB 2 build (*.xml)|*.xml",RestoreDirectory=true}){
+                // Start at the newest save, so linking is usually Open.
+                var newest=PobLink.NewestSave(new[]{
+                    profiles.Selected.PobPath==null?null:Path.GetDirectoryName(profiles.Selected.PobPath),
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"Path of Building (PoE2)","Builds")});
+                if(newest!=null){dialog.InitialDirectory=Path.GetDirectoryName(newest);dialog.FileName=Path.GetFileName(newest);}
                 using(var owner=Front())
                 if(dialog.ShowDialog(owner)!=DialogResult.OK)return;
-                string hash=PobSwap.Fingerprint(dialog.FileName);
-                profiles.Selected.PobPath=dialog.FileName;
-                profiles.Selected.PobRevision=hash;
+                var build=profiles.Selected;
+                string oldPath=build.PobPath,oldRevision=build.PobRevision;
+                build.PobPath=dialog.FileName;
+                string line=CheckPob(build);
+                if(build.PobRevision==null){
+                    build.PobPath=oldPath;build.PobRevision=oldRevision;
+                    using(var owner=Front())MessageBox.Show(owner,line+".\r\nThe previous link is kept.","FrostLens");
+                    return;
+                }
                 RefreshPob();
-                Status("PoB linked for "+profiles.Selected.Name);
+                SaveLinks();
+                Status("PoB linked for "+build.Name);
             }
         }catch(Exception){Status("Could not link build");}
         finally{choosing=false;}
@@ -464,10 +478,54 @@ partial class Lens {
         if(status.Text==message)return;
         status.Text=message;tray.Text=TrayText(message);
     }
-    // The selected preset's PoB link, file name only. The link is not saved,
-    // so after a start this says not linked until it is linked again.
+    // The selected preset's PoB link, file name only.
     internal static string PobLine(string path){
         return path==null?"PoB: not linked   /   Shift + Alt shows no PoB lines":"PoB: linked to "+Path.GetFileName(path);
+    }
+    static string latestTree;
+    static string LatestTree(){
+        if(latestTree==null){
+            try{latestTree=PobLink.LatestTree(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+                "PathOfBuilding-PoE2-0.26.0","src","GameVersions.lua"));}catch(Exception){}
+            latestTree=latestTree??"";
+        }
+        return latestTree;
+    }
+    // Reads the linked save again: a newer save of the same file is adopted
+    // (its new revision), and a file FrostLens cannot use gets no revision,
+    // so Shift + Alt runs no PoB line from it. The path stays linked, so
+    // saving the build again in PoB fixes it without linking again.
+    internal static string CheckLink(Build b,string latest,DateTime now){
+        if(b.PobPath==null){b.PobRevision=null;return PobLine(null);}
+        string name=Path.GetFileName(b.PobPath);
+        PobLink.Info info;
+        try{
+            if(!File.Exists(b.PobPath)){b.PobRevision=null;return "PoB: "+name+" not found   /   Link it again";}
+            info=PobLink.Describe(b.PobPath);
+            if(PobLink.Newer(info.Tree,latest)){b.PobRevision=null;return "PoB: "+info.Name+" has a newer passive tree than FrostLens reads";}
+            b.PobRevision=PobSwap.Fingerprint(b.PobPath);
+        }catch(Exception){b.PobRevision=null;return "PoB: "+name+" could not be read   /   Save it again in PoB";}
+        return PobLink.Line(info,now);
+    }
+    string CheckPob(Build b){
+        string before=b.PobRevision;
+        string line=CheckLink(b,LatestTree(),DateTime.UtcNow);
+        if(b==profiles.Selected && before!=b.PobRevision)ClosePob();
+        return line;
+    }
+    void SaveLinks(){
+        try{profiles.SaveLinks();}catch(Exception){Status("PoB link kept for this session only");}
+    }
+    // Opens PoB 2 so the owner can press Import and Save; FrostLens never
+    // signs in or imports itself. PoB opens on a new build, not the linked
+    // one (it takes no build path at launch).
+    void OpenPob(){
+        var exe=profiles.Selected.PobPath==null?null:PobLink.PobExe(profiles.Selected.PobPath);
+        if(exe==null)return;
+        try{
+            Process.Start(new ProcessStartInfo(exe){WorkingDirectory=Path.GetDirectoryName(exe),UseShellExecute=true});
+            Status("PoB open: load "+Path.GetFileNameWithoutExtension(profiles.Selected.PobPath)+", Import, then Save");
+        }catch(Exception){Status("Could not open Path of Building");}
     }
     // An import removes the preset's link (the preview says so first).
     internal static string ImportStatus(int count,bool unlinked){
