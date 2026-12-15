@@ -14,7 +14,8 @@ class Lens : ApplicationContext {
     readonly Marks marks=new Marks();
     Item latest;
     bool inline=true,details;
-    HoverStamp stamp;
+    bool shown;
+    ScanKey key;
     readonly PanelView panel=new PanelView();
     readonly NotifyIcon tray=new NotifyIcon();
     readonly Model model=new Model();
@@ -23,11 +24,10 @@ class Lens : ApplicationContext {
     readonly ToolStripMenuItem status=new ToolStripMenuItem("Waiting for Path of Exile 2"){Enabled=false};
     bool paused,busy,closing,choosing;
     readonly EventWaitHandle request=new EventWaitHandle(false, EventResetMode.AutoReset,@"Local\FrostLensPicker");
-    long previewUntil,nextScan;
+    long previewUntil,expires;
     Point anchor;
     int version;
     bool verify;
-    int stableSamples;
     void TraceHover(string state){
         if(!verify || time.Elapsed.TotalMinutes>=10)return;
         try{Console.WriteLine(time.ElapsedMilliseconds+" ms   "+state);}
@@ -41,6 +41,7 @@ class Lens : ApplicationContext {
     void Choose(){
         if(choosing)return;
         choosing=true;Reset();
+        if(key!=null)key.Enable(false);
         using(var picker=new Picker(profiles,model,latest)){
             if(picker.ShowDialog()==DialogResult.OK) SelectBuild(picker.Choice);
             choosing=false;
@@ -97,18 +98,20 @@ class Lens : ApplicationContext {
     public Lens(bool preview,bool test){
         Game.Mock=test;
     }
-    public bool MarksShowing {get{return marks.Visible;}}
     public bool Reading {get{return busy;}}
-    public HoverStamp VisibleStamp {get{return stamp;}}
+    public bool Showing {get{return shown;}}
+    public void TestPress(){Scan();}
+    public void TestExpire(){expires=0;TestTick();}
     public void TestTick(){Tick(null,EventArgs.Empty);}
 #endif
     public Lens(bool preview){
         var menu=new ContextMenuStrip();
         menu.Items.Add("FrostLens   /   Gear highlights").Enabled=false;
         menu.Items.Add(status);
+        menu.Items.Add("Import equipped gear from PoB 2…",null,(s,e)=>ImportGear());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Show sample for 12 seconds",null,(s,e)=>Preview());
-        var pause=new ToolStripMenuItem("Pause hover reading"){CheckOnClick=true};
+        var pause=new ToolStripMenuItem("Pause Ctrl+F8 checks"){CheckOnClick=true};
         pause.Click+=(s,e)=>{paused=pause.Checked; Reset();Status(paused?"Paused":"Waiting for Path of Exile 2");};
         menu.Items.Add(pause);
         var highlight=new ToolStripMenuItem("Highlight priorities inside tooltip"){Checked=true,CheckOnClick=true};
@@ -134,12 +137,38 @@ class Lens : ApplicationContext {
         menu.Items.Add("Guide and data license",null,(s,e)=>Guide());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit FrostLens",null,(s,e)=>ExitThread());
-        tray.Icon=MakeIcon();tray.Text="FrostLens  •  Hover reader";
+        tray.Icon=MakeIcon();tray.Text="FrostLens  •  Ctrl+F8 item check";
         tray.ContextMenuStrip=menu;tray.Visible=true;
         tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)Choose();};
+        key=new ScanKey(Scan);
         timer.Tick+=Tick;
         timer.Start();
         if(preview)Preview();
+    }
+    void ImportGear(){
+        if(choosing||closing)return;
+        if(profiles.Selected.Custom){
+            MessageBox.Show("Select an Ice Shot build to compare equipped items.","FrostLens");
+            return;
+        }
+        choosing=true;Reset();
+        if(key!=null)key.Enable(false);
+        try{
+            using(var dialog=new OpenFileDialog{
+                Title="Choose poe_api_response.json after importing your character in Path of Building 2",
+                Filter="Character response (*.json)|*.json",FileName="poe_api_response.json",RestoreDirectory=true}){
+                if(dialog.ShowDialog()!=DialogResult.OK)return;
+                Equipment gear;
+                using(var file=File.OpenRead(dialog.FileName))gear=Equipment.Read(file,model);
+                var build=profiles.Selected;
+                if(MessageBox.Show(gear.Preview(build),"FrostLens   /   Check your gear",MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+                gear.Apply(build);
+                Status(gear.Count+" positions loaded");
+            }
+        }catch(Exception){
+            MessageBox.Show("No gear changed. In Path of Building 2, import your character’s items, then choose the new poe_api_response.json. A character list or build XML won’t work.","FrostLens");
+        }finally{choosing=false;}
     }
     void OpenLink(string url){
         try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
@@ -150,7 +179,7 @@ class Lens : ApplicationContext {
         using(var stream=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("license"))){
             f.Controls.Add(new TextBox{Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
                 Font=new Font("Segoe UI",11),BackColor=Color.FromArgb(18,29,42),ForeColor=Color.AliceBlue,
-                Text="Hover an identified item in your inventory or stash. Move freely over the same item. Highlights stay while the same tooltip is visible and clear on focus loss. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Hover an equipped item first. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to remember the item for this build until exit. Future hovers compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Clear the reference after changing gear.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nNo images are stored. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
+                Text="Hover an identified item and press Ctrl+F8 once. Each press takes one local screen crop. Hold still while reading. Moving away or waiting eight seconds clears the highlights. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Import equipped gear from the tray using Path of Building 2, or check one equipped item with Ctrl+F8. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to remember the item for this build until exit. Future checks compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Clear the reference after changing gear.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nNo images are stored. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
             f.ShowDialog();
         }
     }
@@ -158,10 +187,11 @@ class Lens : ApplicationContext {
         if(status.Text==message)return;
         status.Text=message;tray.Text="FrostLens • "+message;
     }
-    void HideAll(){stamp=null;marks.Hide();panel.Hide();}
-    void Reset(){version++;previewUntil=0;HideAll();nextScan=0;}
+    void HideAll(){shown=false;marks.Hide();panel.Hide();}
+    void Reset(){version++;previewUntil=0;HideAll();expires=0;}
     void Preview(){
         Reset();
+        if(key!=null)key.Enable(false);
         previewUntil=time.ElapsedMilliseconds+12000;
         var demo=model.Read(new[]{"Frost Stride","Bound Boots","Boots","Evasion Rating: 279","30% increased Movement Speed","+105 to maximum Life","+38% to Fire Resistance","+24 to Dexterity","20% increased Spell Damage"},profiles.Selected);
         panel.Present(demo,Screen.FromPoint(Game.Mouse).WorkingArea,Rectangle.Empty,Game.Mouse,true,profiles.Selected);
@@ -172,7 +202,7 @@ class Lens : ApplicationContext {
             return model.Read(lines,build);
         }
     }
-    async void Tick(object sender,EventArgs e){
+    void Tick(object sender,EventArgs e){
         if(closing||choosing)return;
 #if TEST
         if(!Game.Mock)
@@ -180,77 +210,95 @@ class Lens : ApplicationContext {
         if(request.WaitOne(0)){Choose();return;}
         if(previewUntil>time.ElapsedMilliseconds)return;
         if(previewUntil!=0)Reset();
-        if(paused)return;
+        Rectangle game=Rectangle.Empty;
+        bool active=false;
+        try{active=!paused && Game.Active(out game);}
+        catch(ArgumentException){}
+        catch(InvalidOperationException){}
+        catch(System.ComponentModel.Win32Exception){}
+        if(!active){
+            if(key!=null)key.Enable(false);
+            if(!lastGame.IsEmpty){Reset();lastGame=Rectangle.Empty;}
+            Status(paused?"Paused":"Waiting for Path of Exile 2");return;
+        }
+        if(game!=lastGame){Reset();lastGame=game;}
+        if(key!=null && !key.Enable(true)){Status("Ctrl+F8 unavailable");return;}
+        if((busy||shown) && !Still(game))Reset();
+        if(!busy&&!shown)Status("Hover gear and press Ctrl+F8");
+    }
+    bool Still(Rectangle game){
+        var mouse=Game.Mouse;
+        return game==lastGame && time.ElapsedMilliseconds<expires &&
+            Math.Abs(mouse.X-anchor.X)<=6 && Math.Abs(mouse.Y-anchor.Y)<=6;
+    }
+    async void Scan(){
+        if(closing||choosing||busy||paused||previewUntil!=0)return;
         try{
             Rectangle game;
-            if(!Game.Active(out game)){
-                if(panel.Visible||marks.Visible||lastGame!=Rectangle.Empty){
-                    Reset();lastGame=Rectangle.Empty;TraceHover("Game inactive, overlay hidden");
-                }
-                Status("Waiting for Path of Exile 2");return;
-            }
-            Point mouse=Game.Mouse;
-            long now=time.ElapsedMilliseconds;
-            if(game!=lastGame){
-                Reset();anchor=mouse;lastGame=game;nextScan=now+100;
-                TraceHover("Foreground game "+game.Size);
-                Status("Hover an identified item");return;
-            }
-            // Movement can mean a different item, but the visible tooltip decides.
-            bool moved=Math.Abs(anchor.X-mouse.X)>6||Math.Abs(anchor.Y-mouse.Y)>6;
-            if(moved)anchor=mouse;
-            if(busy)return;
-            if(stamp!=null){
-                if(!moved && now<nextScan)return;
-                if(stamp.Stable()){
-                    if(verify && ++stableSamples==5)TraceHover("Stable across five rechecks, visible="+marks.Visible);
-                    nextScan=now+75;return;
-                }
-                Reset();nextScan=now+65;return;
-            }
-            // Bring forward a long idle retry without starving reads during motion.
-            if(moved)nextScan=Math.Min(nextScan,now+65);
-            if(now<nextScan)return;
-            busy=true;
+            if(!Game.Active(out game)||game!=lastGame)return;
+            Reset();
+            anchor=Game.Mouse;
+            expires=time.ElapsedMilliseconds+8000;
             int revision=version;
-            try{
-                var crop=Detect.Crop(game,mouse);
-                if(!Game.Active(out game)||game!=lastGame){HideAll();return;}
-                using(var b=Game.Take(crop)){
-                    var pos=new Point(mouse.X-crop.X,mouse.Y-crop.Y);
-                    var rc=Detect.Find(b,pos,game.Height);
-                    if(rc.IsEmpty){HideAll();Status("Hover an identified item");nextScan=now+380;return;}
-                    var selected=profiles.Selected;
-                    Item item=await Task.Run(()=>Read(b,rc,model,selected));
-                    if(closing||revision!=version||!Game.Active(out game)||game!=lastGame)return;
-                    mouse=Game.Mouse;
-                    if(item==null){HideAll();Status("Waiting for readable gear");nextScan=now+510;return;}
-                    rc.Offset(crop.Location);
-                    using(var original=b.Clone(new Rectangle(rc.X-crop.X,rc.Y-crop.Y,rc.Width,rc.Height),PixelFormat.Format32bppArgb)){
-                        stamp=new HoverStamp(original,rc,item);
-                        if(!stamp.Stable()){Reset();nextScan=now+70;return;}
-                        latest=item;
+            var crop=Detect.Crop(game,anchor);
+            if(!Game.Active(out game)||!Still(game))return;
+            busy=true;
+            using(var b=Game.Take(crop)){
+                var pos=new Point(anchor.X-crop.X,anchor.Y-crop.Y);
+                var rc=Detect.Find(b,pos,game.Height);
+                if(rc.IsEmpty){Status("No tooltip found");return;}
+                var selected=profiles.Selected;
+                Item item=await Task.Run(()=>Read(b,rc,model,selected));
+                if(closing||revision!=version||!Game.Active(out game)||!Still(game))return;
+                if(item==null){Status("No readable gear");return;}
+                latest=item;shown=true;
 #if TEST
-                        if(Game.Mock)return;
+                if(Game.Mock)return;
 #endif
-                        if(inline)marks.Present(item,original,rc,game,mouse,selected,Legend.FreeSpace(b,crop));
-                        if(details||!inline)panel.Present(item,game,Rectangle.Inflate(rc,game.Height/35,0),mouse,false,selected);
-                    }
-                    stableSamples=0;
-                    if(verify)TraceHover("Read "+item.Slot+" rows="+item.Stats.Count+" visible="+marks.Visible+
-                        " canSave="+(Reference.Read(item)!=null)+" shared="+item.Changes.Length);
-                    Status(item.State+" • "+item.Matched+" matches");
-                    nextScan=time.ElapsedMilliseconds+75;
+                using(var original=b.Clone(rc,PixelFormat.Format32bppArgb)){
+                    rc.Offset(crop.Location);
+                    if(inline)marks.Present(item,original,rc,game,anchor,selected,Legend.FreeSpace(b,crop));
+                    if(details||!inline)panel.Present(item,game,Rectangle.Inflate(rc,game.Height/35,0),anchor,false,selected);
                 }
-            }finally{busy=false;}
+                TraceHover("Read "+item.Slot+" rows="+item.Stats.Count+" shared="+item.Changes.Length);
+                Status(item.State+" • "+item.Matched+" matches");
+            }
         }catch(Exception ex){
-            if(closing)return;
-            TraceHover("Retry "+ex.GetType().Name);HideAll();Status("Retrying • "+ex.GetType().Name.Substring(0,Math.Min(26,ex.GetType().Name.Length)));nextScan=time.ElapsedMilliseconds+1800;
-        }
+            if(!closing){Reset();TraceHover(ex.GetType().Name);Status("Check failed");}
+        }finally{busy=false;}
     }
     protected override void ExitThreadCore(){
-        closing=true;version++;timer.Stop();timer.Dispose();marks.Dispose();panel.Dispose();request.Dispose();
+        closing=true;version++;key.Dispose();timer.Stop();timer.Dispose();marks.Dispose();panel.Dispose();request.Dispose();
         tray.Visible=false;tray.Icon.Dispose();tray.ContextMenuStrip.Dispose();tray.Dispose();
         base.ExitThreadCore();
     }
+}
+
+// Register only while the game is foreground. MOD_NOREPEAT prevents held-key scans.
+sealed class ScanKey:NativeWindow,IDisposable {
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr window,int id,uint modifiers,uint key);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr window,int id);
+    const int Id=1,Hotkey=0x0312;
+    const uint ControlNoRepeat=0x0002|0x4000;
+    readonly Action press;
+    bool enabled;
+    public ScanKey(Action press){
+        this.press=press;
+        CreateHandle(new CreateParams{Parent=new IntPtr(-3)});
+    }
+    public bool Enable(bool value){
+        if(value!=enabled){
+            if(value)enabled=RegisterHotKey(Handle,Id,ControlNoRepeat,(uint)Keys.F8);
+            else{UnregisterHotKey(Handle,Id);enabled=false;}
+        }
+        return enabled;
+    }
+    protected override void WndProc(ref Message m){
+        if(m.Msg==Hotkey && m.WParam.ToInt32()==Id){
+            if(enabled)press();
+            return;
+        }
+        base.WndProc(ref m);
+    }
+    public void Dispose(){Enable(false);DestroyHandle();}
 }

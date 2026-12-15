@@ -7,6 +7,61 @@ using System.Windows.Forms;
 using System.Threading;
 
 class Check {
+    static void EquipmentChecks(Model model){
+        const string boot=@"{ 'inventoryId':'Boots','name':'Fleet','baseType':'Bound Boots',
+            'explicitMods':['20% increased Movement Speed','+63 to maximum [Life]'] }";
+        const string more=@",{ 'inventoryId':'Ring','baseType':'Iron Ring','explicitMods':['+30 to maximum Life'] },
+            { 'inventoryId':'Ring2','baseType':'Iron Ring','implicitMods':['+50 to maximum Life'] },
+            { 'inventoryId':'Weapon','baseType':'Greatbow','properties':[
+                {'name':'[Physical Damage]','values':[['150-250',1]]},
+                {'name':'Elemental Damage','values':[['10-20',4],['30-40',5]]},
+                {'name':'Attacks per Second','values':[['1.50',0]]}] },
+            { 'inventoryId':'Offhand','baseType':'Broadhead Quiver','explicitMods':['18% increased Projectile Speed'] },
+            { 'inventoryId':'Weapon2','baseType':'Greatbow','properties':[] },
+            { 'inventoryId':'Helm','baseType':'Ancestral Tiara','properties':[{'name':'Energy Shield','values':[['245',1]]}] },
+            { 'inventoryId':'BodyArmour','baseType':'Monastic Garb','properties':[{'name':'[Evasion|Evasion Rating]','values':[['279',1]]}] },
+            { 'inventoryId':'Belt','baseType':'Double Belt','explicitMods':['+25 to Strength'] },
+            { 'inventoryId':'Amulet','baseType':'Amber Amulet','explicitMods':['+32 to Spirit'] },
+            { 'inventoryId':'Gloves','baseType':'Bound Cuffs','runeMods':['+25% to Fire Resistance'],'explicitMods':['+72 to maximum Life'] }";
+        const string payload="{'character':{'name':'Sample','league':'Test','realm':'poe2','equipment':["+boot+more+"]}}";
+        Func<string,Equipment> read=json=>Equipment.Read(new System.IO.MemoryStream(
+            System.Text.Encoding.UTF8.GetBytes(json.Replace('\'','"'))),model);
+        var all=read(payload);
+        Expect(all.Count==10,"all equipment slots including both rings");
+        foreach(var b in Build.Defaults()){
+            Expect(all.Preview(b).Contains("10 of 10") && b.Saved("boots")==null,"preview never commits");
+            all.Apply(b);
+            Expect(b.Saved("rings").Get("Life")=="30" && b.ForRing(2).Saved("rings").Get("Life")=="50","ring IDs");
+            Expect(b.Saved("bows").Get("Physical damage/sec")=="300" && b.Saved("bows").Get("Elemental damage/sec")=="75","first weapon set");
+            Expect(b.Saved("body armours").Get("Evasion")=="279" && b.Saved("helmets").Get("Energy shield")=="245","displayed defense");
+            Expect(b.Saved("boots").Get("Life")=="63" && b.Saved("gloves").Get("Fire resist")=="25%","linked text and runes");
+            foreach(var row in Examples.Items.Take(9)){
+                var i=model.Read(row,b);
+                Expect(b.Saved(i.Slot)!=null && i.Changes.Length>0,"compared "+i.Slot+" for "+b.Name);
+            }
+            Expect(model.Read(Examples.Items[2],b).Comparison.Contains("20% → 30%"),"import to comparison");
+            var partial=read(payload.Replace(more,""));
+            Expect(partial.Preview(b).Contains("1 of 10") && b.Saved("rings")!=null,"cancel preserves previous set");
+            partial.Apply(b);
+            Expect(b.Saved("boots")!=null && b.Saved("bows")==null && b.Saved("rings")==null && b.ForRing(2).Saved("rings")==null,"confirmed replacement clears stale gear");
+        }
+        var second=read(payload.Replace(boot+more,"{'inventoryId':'Ring2','baseType':'Iron Ring','explicitMods':['+33 to maximum Life']}"));
+        var only=Build.Defaults()[0];
+        second.Apply(only);
+        Expect(only.Ring==2 && only.Saved("rings").Get("Life")=="33" && only.ForRing(1).Saved("rings")==null,"only second ring present");
+        var minimal=payload.Replace(more,"");
+        foreach(var bad in new[]{"{}",new string('x',4194305),payload.Substring(0,payload.Length-5),payload.Replace("poe2","pc"),
+            minimal.Replace("Bound Boots","Iron Ring"),minimal.Replace(boot,boot+","+boot),
+            minimal.Replace("Boots','name","Weapon2','name"),minimal.Replace("'name':'Fleet'","'identified':false"),
+            minimal.Replace("equipment","inventory"),minimal.Replace("Sample","") }){
+            bool rejected=false;
+            try{read(bad);}catch(System.IO.InvalidDataException){rejected=true;}
+            catch(System.Runtime.Serialization.SerializationException){rejected=true;}
+            catch(System.Xml.XmlException){rejected=true;}
+            Expect(rejected,"reject wrong or incomplete response");
+        }
+        Expect(read(payload.Replace("'realm':'poe2'","'realm':'pc','skills':[]")).Count==10,"platform realm with PoE 2 skills");
+    }
     public static Bitmap Sample(){
         var b=new Bitmap(1800,1369);
         using(var g=Graphics.FromImage(b))
@@ -34,52 +89,34 @@ class Check {
         using(var lens=new Lens(false,true)){
             Game.Fixture=frame;
             Game.Pointer=new Point(1210,864);
-            Action tick=()=>{
-                lens.TestTick();
+            Game.Shots=0;
+            Action finish=()=>{
                 var wait=Stopwatch.StartNew();
                 while(lens.Reading&&wait.ElapsedMilliseconds<5000){Application.DoEvents();Thread.Sleep(10);}
                 Expect(!lens.Reading,"OCR finished");
             };
-            tick();Thread.Sleep(135);tick();
-            var first=lens.VisibleStamp;
-            Expect(first!=null,"initial hover");
-            Game.Pointer=new Point(1240,910);tick();
-            Expect(lens.VisibleStamp==first,"moving within item keeps same marks");
-            Game.Pointer=new Point(1155,610);tick();
-            Expect(lens.VisibleStamp==first,"moving across tooltip keeps same marks");
-            using(var covered=new Bitmap(frame)){
-                using(var g=Graphics.FromImage(covered))g.FillRectangle(Brushes.Magenta,1140,583,48,48);
-                Game.Fixture=covered;
-                Thread.Sleep(120);tick();
-                Expect(lens.VisibleStamp==first,"game cursor can cover part of a row");
+            lens.TestTick();Thread.Sleep(135);lens.TestTick();finish();
+            Expect(Game.Shots==0,"no screen read without a manual keypress");
+            lens.TestPress();lens.TestPress();finish();
+            Expect(lens.Showing && Game.Shots==1,"one capture despite overlapping requests");
+            for(int i=0;i<20;i++)lens.TestTick();
+            Expect(lens.Showing && Game.Shots==1,"no periodic reread");
+            Game.Pointer=new Point(1240,910);lens.TestTick();
+            Expect(!lens.Showing && Game.Shots==1,"motion clears marks without scanning");
+            lens.TestPress();finish();lens.TestExpire();
+            Expect(!lens.Showing && Game.Shots==2,"expire without reading again");
+            lens.TestPress();Game.Fixture=null;lens.TestTick();finish();
+            lens.TestPress();
+            Expect(!lens.Showing && Game.Shots==3,"focus loss during OCR and inactive press");
+            Game.Fixture=frame;lens.TestTick();lens.TestPress();
+            Game.Pointer=new Point(1210,864);lens.TestTick();finish();
+            Expect(!lens.Showing && Game.Shots==4,"discard delayed result after motion");
+            using(var blank=new Bitmap(frame.Width,frame.Height)){
+                Game.Fixture=blank;lens.TestPress();finish();
+                Thread.Sleep(450);lens.TestTick();finish();
+                Expect(!lens.Showing && Game.Shots==5,"blank screen never retries");
             }
-            using(var changed=new Bitmap(frame)){
-                using(var g=Graphics.FromImage(changed))g.FillRectangle(Brushes.Black,1040,355,305,33);
-                Game.Fixture=changed;
-                Thread.Sleep(145);tick();
-                Expect(lens.VisibleStamp==null,"same mods, different title drops old highlight");
-            }
-            Game.Fixture=frame;
-            Thread.Sleep(145);lens.TestTick();
-            Expect(lens.Reading,"started new recognition");
-            Game.Pointer=new Point(1310,843);
-            tick();
-            Expect(lens.VisibleStamp!=null,"movement during recognition");
-            using(var empty=new Bitmap(frame.Width,frame.Height)){
-                Game.Fixture=empty;
-                Game.Pointer=new Point(1450,860);
-                Thread.Sleep(135);tick();
-                Expect(lens.VisibleStamp==null,"lost tooltip clears during motion");
-            }
-            Game.Fixture=frame;
-            Thread.Sleep(465);tick();
-            Expect(lens.VisibleStamp!=null,"reacquire after blank");
-            Game.Fixture=null;tick();
-            Expect(lens.VisibleStamp==null,"lost game focus");
-            Game.Fixture=frame;tick();Thread.Sleep(160);lens.TestTick();
-            Game.Fixture=null;tick();
-            Expect(lens.VisibleStamp==null,"focus lost while reading");
-            Game.Mock=false;
+            Game.Mock=false;Game.Fixture=null;
         }
     }
     static void NativeMotion(){
@@ -96,7 +133,7 @@ class Check {
             var starter=Build.Defaults()[0];
             var item=Lens.Read(scene,rc,new Model(),starter).Result;
             int shown=0;
-            HoverStamp prior=null;
+            bool prior=false;
             f.Paint+=(s,e)=>e.Graphics.DrawImageUnscaled(scene,-origin.X,-origin.Y);
             f.MouseMove+=(s,e)=>Game.Pointer=new Point(origin.X+e.X,origin.Y+e.Y);
             f.MouseClick+=(s,e)=>{
@@ -105,10 +142,10 @@ class Check {
             };
             timer.Tick+=(s,e)=>{
                 lens.TestTick();
-                var stamp=lens.VisibleStamp;
+                var stamp=lens.Showing;
                 if(stamp==prior)return;
                 prior=stamp;
-                if(stamp==null){marks.Hide();return;}
+                if(!stamp){marks.Hide();return;}
                 shown++;
                 var bounds=rc;
                 bounds.Offset(f.PointToScreen(Point.Empty));bounds.Offset(-origin.X,-origin.Y);
@@ -423,8 +460,7 @@ class Check {
             return;
         }
         if(args.Length>0&&args[0]=="motion-stage"){NativeMotion();return;}
-        if(args.Length>0&&args[0]=="motion"){LiveCheck.Motion();return;}
-        if(args.Length>0&&args[0]=="live"){LiveCheck.Run();return;}
+        if(args.Length>0&&(args[0]=="motion"||args[0]=="live")){Console.WriteLine("Continuous capture removed. Use background.");return;}
         if(args.Length>0 && (args[0]=="picker"||args[0]=="stage")){
             Game.SetProcessDpiAwarenessContext(new IntPtr(-4));Application.EnableVisualStyles();
             var mm=new Model();var testStore=new Profiles("bin/fixture.tsv");
@@ -695,6 +731,7 @@ class Check {
         CornerChecks(m,def[0]);
         GuideChecks(m);
         SlotChecks(m);
+        EquipmentChecks(m);
         if(background)BackgroundPickerChecks(m);
         else GuidePickerChecks(m);
         MotionChecks();

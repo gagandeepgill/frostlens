@@ -43,6 +43,10 @@ class Model {
             }
         }
     }
+    public bool KnownBase(string name,string slot){
+        string[] row;
+        return bases.TryGetValue(Key(name),out row) && row[2]==slot;
+    }
     static string Key(string s){return Regex.Replace(s.ToLowerInvariant(),"[^a-z]","");}
     static string Title(string s){return Regex.Replace(En.TextInfo.ToTitleCase(s.ToLowerInvariant()),@"\b(To|Of|The|With|For|And|Per)\b",m=>m.Value.ToLowerInvariant());}
     static bool Has(string k,string exp){return Regex.IsMatch(k,exp,RegexOptions.CultureInvariant);}

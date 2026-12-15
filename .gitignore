@@ -11,3 +11,6 @@
 !rolls.tsv
 .vs/
 local/
+
+# Private Path of Building character snapshot
+poe_api_response.json
