@@ -160,8 +160,26 @@ static class Reader {
     public static Task<Fragment[]> Scan(Bitmap input,bool second=false){
         return Read(input,Math.Min(2.4,1000.0/input.Width),second?right:main,135,4);
     }
-    // Reuse the captured card at a different scale when advanced rolls run together.
-    public static Task<Fragment[]> Advanced(Bitmap input){return Read(input,1.25,main,135,4);}
+    // The caller owns a private clone of this one card. Raise the OCR threshold
+    // only on incomplete rows so faint properties and requirements stay legible.
+    public static Task<Fragment[]> Advanced(Bitmap input,Stat[] gaps){
+        var bounds=new Rectangle(Point.Empty,input.Size);
+        var bits=input.LockBits(bounds,ImageLockMode.ReadWrite,PixelFormat.Format32bppArgb);
+        try{
+            var line=new byte[input.Width*4];
+            for(int y=0;y<input.Height;y++){
+                if(!gaps.Any(g=>g.Box.Top-g.Box.Height/4<=y && g.Box.Bottom+g.Box.Height/4>y))continue;
+                var address=IntPtr.Add(bits.Scan0,y*bits.Stride);
+                Marshal.Copy(address,line,0,line.Length);
+                for(int i=0;i<line.Length;i++)if(i%4!=3)line[i]=(byte)Math.Max(0,line[i]-40);
+                Marshal.Copy(line,0,address,line.Length);
+            }
+        }finally{input.UnlockBits(bits);}
+        // Long affix text leaves less space for the leading number and range.
+        if(gaps.Any(s=>s.Box.Width>input.Width/2))
+            return Read(input,Math.Min(1.55,1500.0/input.Width),main,135,4);
+        return Scan(input);
+    }
     public static Task<Fragment[]> Heading(Bitmap b){return Read(b,1,heading,175,5);}
     static async Task<Fragment[]> Read(Bitmap input,double scale,Lane lane,int threshold,int factor){
         string key=Key(input,scale,threshold,factor);
@@ -205,9 +223,9 @@ static class Reader {
             var text=result.Lines.Select(l=>l.Text).ToArray();
             // Windows OCR can skip the entire leading number when its percent sign touches it.
             // Retry only when a separate, wide last glyph precedes a known percentage phrase.
-            var retry=new List<int>();
+            var retry=new Dictionary<int,int>();
             for(int i=0;i<text.Length;i++){
-                if(!System.Text.RegularExpressions.Regex.IsMatch(text[i],@"(?i)^(increased |reduced |to (?:fire|cold|chaos|lightning|all elemental) resis)"))continue;
+                if(result.Lines[i].Words.Count==0 || !System.Text.RegularExpressions.Regex.IsMatch(text[i],@"(?i)^(increased |reduced |to (?:fire|cold|chaos|lightning|all elemental) resis)"))continue;
                 var rect=result.Lines[i].Words[0].BoundingRect;
                 int left=(int)rect.Left,lineH=(int)rect.Height;
                 int top=Math.Max(0,(int)rect.Top-lineH/4),bottom=Math.Min(h,(int)rect.Bottom+lineH/4);
@@ -220,20 +238,38 @@ static class Reader {
                 for(int y=top;y<bottom;y++)
                     for(int x=start+1;x<=end;x++)
                         for(int c=0;c<3;c++)pixels[(y*w+x)*4+c]=255;
-                retry.Add(i);
+                retry.Add(i,start);
             }
             if(retry.Count>0){
                 using(var alt=SoftwareBitmap.CreateCopyFromBuffer(pixels.AsBuffer(),BitmapPixelFormat.Bgra8,w,h)){
                     var again=await reader.RecognizeAsync(alt).AsTask().ConfigureAwait(false);
-                    foreach(int i in retry){
+                    foreach(int i in retry.Keys){
                         var origin=result.Lines[i].Words[0].BoundingRect;
+                        string recovered=null;
                         foreach(var line in again.Lines){
-                            if(Math.Abs(line.Words[0].BoundingRect.Top-origin.Top)>origin.Height*.45)continue;
+                            if(line.Words.Count==0 || Math.Abs(line.Words[0].BoundingRect.Top-origin.Top)>origin.Height*.45)continue;
+                            // Windows OCR may return the advanced range in a
+                            // separate column immediately left of the % glyph.
+                            string candidate=RangePrefix(line.Text,text[i]);
+                            if(candidate!=null){
+                                bool split=candidate==line.Text;
+                                if(split && !again.Lines.Any(t=>t.Words.Count>0 && t.Text.Equals(text[i],StringComparison.OrdinalIgnoreCase) &&
+                                    Math.Abs(t.Words[0].BoundingRect.Left-origin.Left)<origin.Height*.5 &&
+                                    Math.Abs(t.Words[0].BoundingRect.Top-origin.Top)<origin.Height*.45))continue;
+                                var edge=line.Words[split?line.Words.Count-1:0].BoundingRect.Right;
+                                if(Math.Abs(edge-retry[i])<origin.Height*.5){
+                                    if(recovered!=null){recovered=null;break;}
+                                    recovered=candidate;
+                                }
+                                continue;
+                            }
                             var prefix=System.Text.RegularExpressions.Regex.Match(line.Text,@"^([+]?[0-9]{1,3})\s+");
                             if(prefix.Success&&line.Text.Substring(prefix.Length).Equals(text[i],StringComparison.OrdinalIgnoreCase)){
-                                text[i]=prefix.Groups[1].Value+"% "+text[i];break;
+                                if(recovered!=null){recovered=null;break;}
+                                recovered=prefix.Groups[1].Value;
                             }
                         }
+                        if(recovered!=null)text[i]=recovered+"% "+text[i];
                     }
                 }
             }
@@ -247,6 +283,12 @@ static class Reader {
             }
             return lines.ToArray();
         }
+    }
+    internal static string RangePrefix(string text,string label){
+        var match=System.Text.RegularExpressions.Regex.Match(text,@"^(\+?([1-9][0-9]{0,2})\(([0-9]{1,3})[-–]([0-9]{1,3})\))(?:\s+(.+))?$");
+        if(!match.Success || match.Groups[5].Success && !match.Groups[5].Value.Equals(label,StringComparison.OrdinalIgnoreCase))return null;
+        int value=int.Parse(match.Groups[2].Value);
+        return int.Parse(match.Groups[3].Value)<=value && value<=int.Parse(match.Groups[4].Value)?match.Groups[1].Value:null;
     }
     static bool Ink(byte[] pixels,int w,int x,int y1,int y2){
         for(int y=y1;y<y2;y++)if(pixels[(y*w+x)*4]<150)return true;

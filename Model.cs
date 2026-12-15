@@ -12,6 +12,9 @@ class Stat {
     public string Text, Detail;
     public Kind Kind;
     public bool Matches;
+    public int RollMin,RollMax;
+    public bool ExactRange;
+    public string PhysicalRoll;
     public System.Drawing.Rectangle Box;
 }
 class Item {
@@ -238,14 +241,30 @@ class Model {
             // Keep a cost label even when OCR dropped the number.
             bool cost=slot=="bows" && Has(k,"projectilerange|accuracyrating") ||
                 slot=="quivers" && Has(k,"accuracy|level.*projectile");
-            if(!cost && !Regex.IsMatch(s,"[0-9]") && !Has(k,"reducedattributerequirements|additionalarrow|resistance|maximumlife|increasedmovement|increasedattack|increasedphys|increaseddamage|increasedprojectile|tos[p]irit|toevasionrating|criticalhit|levelofallprojectile|maximumenergyshield|stunthreshold|reducedrequirements"))continue;
+            if(!cost && !Regex.IsMatch(s,"[0-9]") && !Has(k,"reducedattributerequirements|additionalarrow|resistance|maximumlife|increasedmovement|increasedattack|increasedarrowspeed|increasedphys|increaseddamage|increasedprojectile|tos[p]irit|toevasionrating|criticalhit|levelofallprojectile|maximumenergyshield|stunthreshold|reducedrequirements"))continue;
             if(Has(k,"^(requires|requirement|level[0-9]|quality|itemlevel|sockets|durability|prefix|suffix)"))continue;
             if(Has(k,"^(evasionrating|energyshield|armour|physicaldamage|elementaldamage|attackspersecond|criticalhitchance|spirit)$") && !Regex.IsMatch(s,@"^[+\d]")){
                 summary.Add(Title(s));continue;
             }
             if(k.Length<5||s.Length>108)continue;
             string match=!Regex.IsMatch(s,"[0-9]")?(Has(k,"fire(s)?anadditional(arrow|projectile)$")?"":"value unclear"):data==null?"":MatchRoll(data[3],s);
-            item.Stats.Add(new Stat{Text=Title(s),Box=part.Box,Detail=match});
+            var stat=new Stat{Text=Title(s),Box=part.Box,Detail=match};
+            // Keep the evidence for flat lines that Shift may display as one total.
+            if(item.ExactBase && part.Box.Height>0 && part.Text.StartsWith("+") && part.Text.Contains("(")){
+                var evidence=advanced.Match(part.Text);
+                if(evidence.Success && evidence.Groups["pct"].Length+evidence.Groups["tail"].Length<=1){
+                    int lo=int.Parse(evidence.Groups["low"].Value),hi=int.Parse(evidence.Groups["high"].Value);
+                    int value=int.Parse(evidence.Groups["value"].Value);
+                    if(lo>0 && lo<=value && value<=hi && lo<hi){
+                        stat.RollMin=lo;stat.RollMax=hi;
+                        List<string[]> pool;
+                        stat.ExactRange=rolls.TryGetValue(data[3]+"/"+k,out pool) &&
+                            pool.Any(r=>r[4]==lo.ToString() && r[5]==hi.ToString() && r[8]=="1");
+                    }
+                }
+            }
+            if(slot=="rings" && k=="addstophysicaldamagetoattacks")stat.PhysicalRoll=part.Text;
+            item.Stats.Add(stat);
         }
         if(item.Stats.Count==0||item.Stats.Count>16)return null;
         item.Summary=string.Join("    ·    ",summary.Take(3));

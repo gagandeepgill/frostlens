@@ -212,7 +212,7 @@ class Lens : ApplicationContext {
             var b=profiles.Selected;
             gearStatus.Visible=profiles.GearError || !b.Custom;
             gearStatus.Text=profiles.GearError?"Gear file unavailable  /  Changes are temporary":
-                b.SavedCount+" of 10 slots saved on this PC"+(b.Inventory.Pending.Count>0?"   /   "+b.Inventory.Pending.Count+" to recheck":"");
+                b.SaveProgress+(b.Inventory.Pending.Count>0?"   /   "+b.Inventory.Pending.Count+" to recheck":"");
             clear.Visible=!b.Custom;
             stats.Enabled=!b.Custom && shiftEnabled;
             stats.Text=b.ConfirmedStats==null?"Confirm totals for next comparison…":"Update confirmed totals for next comparison…";
@@ -370,7 +370,12 @@ class Lens : ApplicationContext {
     }
     void Status(string message){
         if(status.Text==message)return;
-        status.Text=message;tray.Text="FrostLens • "+message;
+        status.Text=message;tray.Text=TrayText(message);
+    }
+    // A long tooltip must never tear down the overlay after a successful read.
+    internal static string TrayText(string message){
+        string text="FrostLens • "+message;
+        return text.Length<=63?text:text.Substring(0,char.IsHighSurrogate(text[61])?61:62)+"…";
     }
     void HideAll(){
 #if TEST
@@ -388,26 +393,66 @@ class Lens : ApplicationContext {
     public static async Task<Item> WornRead(Bitmap screen,Rectangle card,Model model,Build build,Item first){
         if(first==null || first.State!="Check reading" || !first.ExactBase)return first;
         using(var roi=screen.Clone(card,PixelFormat.Format32bppArgb)){
-            var next=model.Read(await Reader.Advanced(roi).ConfigureAwait(false),build);
+            var gaps=first.Stats.Where(s=>s.Detail=="value unclear").ToArray();
+            var rows=await Reader.Advanced(roi,gaps).ConfigureAwait(false);
+            var next=model.Read(rows,build);
             return CompleteRetry(first,next)?next:first;
         }
     }
-    public static bool CompleteRetry(Item first,Item next){
-        if(next==null || next.Name!=first.Name || next.Base!=first.Base || next.Slot!=first.Slot ||
-            next.State=="Check reading" || next.Stats.Count<first.Stats.Count)return false;
-        // Only accept a more complete read of the same lines. Don't splice
-        // rolls between passes or lose a previously recognised modifier.
-        int at=0;
-        foreach(var prior in first.Stats){
-            while(at<next.Stats.Count && next.Stats[at].Text!=prior.Text &&
-                !(prior.Detail=="value unclear" && next.Stats[at].Text.EndsWith(" "+prior.Text,StringComparison.OrdinalIgnoreCase))){
-                if(!next.Stats[at].Text.EndsWith("% Increased Arrow Speed",StringComparison.OrdinalIgnoreCase))return false;
-                at++;
-            }
-            if(at==next.Stats.Count)return false;
-            at++;
+    // Re-read only a failed, previously saved slot, from the same capture.
+    // A few pixels of padding can change how Windows groups words. Accept a
+    // whole independent reading only if it agrees with every stored value.
+    public static async Task<Item> WornSlot(Bitmap screen,Rectangle card,Model model,Build build,Item first,string slot){
+        var item=await WornRead(screen,card,model,build,first).ConfigureAwait(false);
+        var prior=build.AtPosition(slot);
+        if(prior==null || !prior.MissingFrom(item))return item;
+        int pad=Math.Max(2,screen.Height/400);
+        foreach(int shift in new[]{pad,-pad}){
+            var bounds=card;
+            bounds.Offset(shift,0);
+            bounds.Intersect(new Rectangle(Point.Empty,screen.Size));
+            if(bounds.Width<=0)continue;
+            var retry=await Read(screen,bounds,model,build).ConfigureAwait(false);
+            if(retry==null || retry.Slot!=item.Slot)continue;
+            retry=await WornRead(screen,bounds,model,build,retry).ConfigureAwait(false);
+            if(!prior.RecoveredBy(retry) || !RequirementsAgree(item.Needs,retry.Needs,prior.Needs))continue;
+            int dx=bounds.X-card.X;
+            foreach(var row in retry.Stats)row.Box.Offset(dx,0);
+            for(int i=0;i<retry.TextBoxes.Length;i++)retry.TextBoxes[i].Offset(dx,0);
+            retry.BaseBox.Offset(dx,0);
+            retry.TitleBox.Offset(dx,0);
+            return retry;
         }
-        return at==next.Stats.Count;
+        return item;
+    }
+    internal static bool RequirementsAgree(Requirements first,Requirements retry,Requirements saved){
+        if(first==null)return saved==null || retry!=null && retry.Summary==saved.Summary;
+        if(retry==null)return false;
+        if(retry.Summary==first.Summary)return true;
+        return first.Summary=="unclear" && saved!=null && retry.Summary==saved.Summary;
+    }
+    static bool PercentageRow(Stat stat){
+        return System.Text.RegularExpressions.Regex.IsMatch(stat.Text,@"(?i)^(?:increased |reduced |to critical (?:hit chance|damage bonus)|to (?:fire|cold|lightning|chaos|all elemental) resistance)");
+    }
+    public static bool CompleteRetry(Item first,Item next){
+        if(first==null || next==null || !first.ExactBase || !next.ExactBase ||
+            next.Name!=first.Name || next.Base!=first.Base || next.Slot!=first.Slot ||
+            !first.Properties.SequenceEqual(next.Properties) ||
+            (first.Needs==null?"":first.Needs.Summary)!=(next.Needs==null?"":next.Needs.Summary) ||
+            next.State=="Check reading" || next.Stats.Count!=first.Stats.Count)return false;
+        // Accept only a numeric prefix on the same line. A range that failed
+        // validation in Model still has parentheses and cannot qualify here.
+        for(int i=0;i<first.Stats.Count;i++){
+            var prior=first.Stats[i];
+            var after=next.Stats[i];
+            if(after.Text==prior.Text)continue;
+            if(prior.Detail!="value unclear" || !after.Text.EndsWith(" "+prior.Text,StringComparison.OrdinalIgnoreCase) ||
+                !prior.Box.IsEmpty && !prior.Box.IntersectsWith(after.Box))return false;
+            string prefix=after.Text.Substring(0,after.Text.Length-prior.Text.Length-1);
+            if(!System.Text.RegularExpressions.Regex.IsMatch(prefix,PercentageRow(prior)?
+                @"^\+?[0-9]{1,3}(?:[.,][0-9]{1,2})?%$":@"^\+?[1-9][0-9]{0,3}$"))return false;
+        }
+        return true;
     }
     public static async Task<Item> Read(Bitmap screen,Rectangle card,Model model,Build build){
         using(var roi=screen.Clone(card,PixelFormat.Format32bppArgb)){
@@ -540,7 +585,7 @@ class Lens : ApplicationContext {
         string label=Inventory.Label(slot);
         string title="Not saved",detail;
         if(item==null)detail="Hold Alt until the tooltip appears.";
-        else if(hovered!=slot)detail="Open inventory with I, then retry Alt.";
+        else if(hovered!=slot)detail="Slot unclear. Reopen with I, retry Alt.";
         else if((slot=="rings2"?"rings":slot)!=item.Slot || !model.KnownBase(item.Base,item.Slot))
             detail="Item type unclear. Retry Alt.";
         else if(!build.Inspect(slot,item))detail="Rolls unclear. Check the worn item.";
@@ -550,8 +595,8 @@ class Lens : ApplicationContext {
             if(profiles.GearError)detail="File unavailable. Temporary only.";
             else{
                 item.SaveConfirmed=!saved.Partial;
-                title=(saved.Partial?"Partial ":"Saved ")+build.SavedCount+"/10";
-                detail=saved.Partial?"Some rolls unclear. Check before use.":
+                title=saved.Partial?"Partial":"Saved "+build.CompleteCount+"/10";
+                detail=saved.Partial?saved.RecheckReason(item):
                     slot=="rings" || slot=="rings2"?label+" saved for this build.":
                     item.ReadyToCompare?"Hold Shift over the spare to compare.":"Saved for this build.";
             }
@@ -655,7 +700,7 @@ class Lens : ApplicationContext {
                     else item=await Task.Run(()=>model.Read(rows,build));
                 }
                 if(hovered!=null && item!=null && (hovered=="rings2"?"rings":hovered)==item.Slot)
-                    item=await WornRead(b,rc,model,build,item);
+                    item=await WornSlot(b,rc,model,build,item,hovered);
                 if(revision!=version)return;
                 if(hasPanel && item!=null)SetHoldArea(b,pos,crop,false,true,item.Slot);
                 if(!Valid(revision,requested) || active!=profiles.Selected)return;

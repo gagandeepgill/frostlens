@@ -407,6 +407,20 @@ static class InventoryChecks {
                 g.FillRectangle(Brushes.Gold,2075,516,122,20);
             }
             expect(inv.ScanPanel(scene).Result==10,"I establishes a verified inventory for jewelry");
+            var swapped=Build.Defaults()[0];
+            swapped.Inventory=inv.Snapshot();
+            var firstBelt=model.Read(new[]{"Test Strap","Double Belt","+55 to maximum Life"},swapped);
+            var newBelt=model.Read(new[]{"New Strap","Double Belt","+90 to maximum Life"},swapped);
+            expect(swapped.Inspect("belts",firstBelt) && swapped.Inspect("belts",newBelt),
+                "two confirmed belts without sampling a shaded icon");
+            using(var changed=new Bitmap(scene)){
+                using(var g=Graphics.FromImage(changed)){
+                    g.FillRectangle(Brushes.Black,2072,515,130,58);
+                    g.FillRectangle(Brushes.Gold,2075,543,122,24);
+                }
+                expect(swapped.Inventory.ScanPanel(changed).Result==10 && !swapped.NeedsCheck("belts"),
+                    "an earlier belt icon cannot invalidate a confirmed replacement");
+            }
             var belt=new Point(2130,533);
             var above=new Rectangle(1791,0,692,539);
             expect(inv.Snapshot().Read(scene,belt,above,false).Result=="belts" &&
