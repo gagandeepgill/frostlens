@@ -15,11 +15,11 @@ Use the [Ice Shot Deadeye guide](https://mobalytics.gg/poe-2/builds/ice-shot-dea
 | Gesture | Expected behavior |
 | --- | --- |
 | I | Wait at least 200 ms, check the visible inventory panel once, flag changed icons and show progress. An icon cannot supply hidden rolls. |
-| Hold Alt | After 125 ms, inspect the identified item, highlight priorities and show the checklist. Save only a confirmed worn position. Release between items. |
+| Hold Alt | After 125 ms, inspect the identified item, highlight priorities and show the checklist. Save only a confirmed worn position. Release between items. Alt held onto another item after a result shows "Release Alt, then hold it over the item." (no capture). |
 | Hold Shift over a spare | After 110 ms, compare both visible cards. The equipped card can move to either side in inventory or stash. Use an equipped caption or a verified item match. Never assume left means equipped. |
 | Hold Shift + Alt | After 165 ms, show a single detailed comparison, with a PoB delta only when the evidence supports it. Release both before the next check. |
 
-Keep the overlay visible as the pointer moves inside the recognized item. Clear it on release, exit from the item, focus loss or timeout. The normal hold expires after eight seconds. An active linked calculation can extend it to twenty. A second key can start a new check if the first already completed.
+Keep the overlay visible as the pointer moves inside the recognized item. Clear it on release, exit from the item, focus loss or timeout. The normal hold expires after eight seconds. An active linked calculation can extend it to twenty. A second key can start a new check if the first already completed. A Windows foreground event (`Game.WatchFocus` in `Reader.cs`) runs one tick as soon as the game comes to the front, so a press right after focus arms; the 65 ms timer stays as the fallback, and pulses stay at 15 ms while the game is in front even with the pointer outside it. A key held across the focus change never reads.
 
 Preserve the external click-through overlay and the game's original glyphs. Green marks damage, blue defense, purple build priorities and yellow situational stats. Leave everything else unchanged. Fit the legend and eligible price in clear space under the name. Move or omit them when crowded. Center the comparison under the lower edge of the two cards when possible. Green **REPLACE** points to the candidate and red **KEEP** to the worn piece. Amber **CHECK FIRST** explains the risk. When identity is missing, show the evidence and a next step. Never manufacture an upgrade.
 
@@ -29,7 +29,7 @@ Use one local screen read per deliberate keypress. Reprocess the same pixels for
 
 | Area | Start here |
 | --- | --- |
-| Tray, hold lifecycle, capture, cancellation, preset changes | `Lens.cs` (holds, capture, Scan, PoB session) and `Reader.cs`. The tray menu, dialogs, PoB import and guide text are in `LensTray.cs`, the same class. The "Keep my last 20 reads" tick writes replay cases through `SavedReads.cs`. Check the active build, gesture and focus again before publishing asynchronous results. |
+| Tray, hold lifecycle, capture, cancellation, preset changes | `Lens.cs` (holds, capture, Scan, PoB session) and `Reader.cs`. The tray menu, dialogs, PoB import and guide text are in `LensTray.cs`, the same class. The "Keep my last 200 reads" tick writes replay cases through `SavedReads.cs`; every press writes one line to the press log through `PressLog.cs` (hooks: `StartPress`, `NotRead`, `Unread`, `HandRead` in `LensTray.cs`). Check the active build, gesture and focus again before publishing asynchronous results. |
 | Finding an item and proving a worn slot | `Detect.cs`, `Inventory.cs`, `WornBounds.cs`. Look for clipping, obscured headings, neighboring icon evidence and a second tooltip. Never learn an icon from covered pixels. |
 | Parsing and saving | `Model.cs`, `WornReader.cs`, `Reference.cs`, `Build.cs`, `GearStore.cs`. Follow `WornSlot` (the worn re-read rules in `WornReader.cs`) → `CheckWorn` → `Inspect` → `SaveGear`. Preserve unknown values and richer references. |
 | Advice | `Targets.cs`, `Guide.cs`, `GearScore.cs`, `GearPick.cs`, `Requirements.cs`, `Compare.cs`. Fit weights start at 3, 2, then 1. Fit measures visible priority coverage. A stronger fit can still lower DPS. |
