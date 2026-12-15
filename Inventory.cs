@@ -4,6 +4,9 @@ using System.Drawing.Imaging;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Globalization;
+using System.IO;
+using System.Text;
 
 // The right-aligned desktop panel uses a fixed fraction of the client height.
 // Only inspect pixels already in the user's single capture.
@@ -291,6 +294,7 @@ sealed partial class Inventory {
         return Bits((prior.Shape^current.Shape)&visible)<=2 && Bits((prior.Dim^current.Dim)&visible)<=3;
     }
     public bool KnownPanel(Bitmap frame,Rectangle card,Point mouse){
+        Recall();
         string key=AtSlot(frame.Size,mouse);
         if(key==null || card.IsEmpty || panel.Count<3)return false;
         // Do not use a saved profile or a single hovered icon as panel evidence.
@@ -318,6 +322,7 @@ sealed partial class Inventory {
         // An Alt that found no card proves nothing about the panel. The game's
         // short plain box before the card would otherwise flag its neighbours.
         if(!shift && card.IsEmpty)return null;
+        Recall();
         bool verified=await Open(frame).ConfigureAwait(false) ||
             !shift && DimTitle(frame,card,mouse) && await ReadDimTitle(frame).ConfigureAwait(false);
         if(!verified && (shift || !KnownPanel(frame,card,mouse)))return null;
@@ -405,13 +410,16 @@ sealed partial class Inventory {
     // A centered card above gloves or boots can cover almost every other
     // slot. Require a verified inventory and strong prior icon agreement.
     // The OCR crop is clipped at the right edge over boots.
-    bool AboveArmour(Bitmap frame,Rectangle card,string key,Rectangle rect){
+    // Proven: the heading or three other worn icons show the inventory. The
+    // hovered item's own icon is then not needed, so a newly worn pair of
+    // boots or gloves is recognised on its first Alt.
+    bool AboveArmour(Bitmap frame,Rectangle card,string key,Rectangle rect,bool proven=false,Point mouse=default(Point)){
         int h=frame.Height;
         int center=card.Left+(int)(h*.253);
         bool clipped=key=="boots" && card.Right==frame.Width;
         if(card.Top>rect.Top-h/8 || Math.Abs(card.Bottom-rect.Top)>h/17 ||
             Math.Abs(center-rect.Left-rect.Width/2)>(clipped?rect.Width/2:h/38))return false;
-        return StableIcon(frame,key,rect);
+        return StableIcon(frame,key,rect) || proven && Worn(frame,rect,mouse);
     }
     bool StableIcon(Bitmap frame,string key,Rectangle rect){
         Icon prior;
@@ -440,6 +448,29 @@ sealed partial class Inventory {
         var current=Fingerprint(frame,rect,prior.Mean);
         return Bits((prior.Shape^current.Shape)&visible)<=2 && Bits((prior.Dim^current.Dim)&visible)<=3;
     }
+    // The hovered slot holds an item: beside the pointer crystal its icon has
+    // bright samples and a dark background (clip frames: the amulet can show
+    // only 4 bright samples beside the crystal), and no bright line
+    // runs across it (a card's rule over the slot). Proof that the slot is
+    // not empty or covered, never a baseline.
+    static bool Worn(Bitmap frame,Rectangle rect,Point mouse){
+        var blocked=PointerBox(frame,mouse);
+        ulong visible=0;
+        double light=0;
+        for(int i=0;i<64;i++){
+            int x=rect.X+(2*(i%8)+1)*rect.Width/16,y=rect.Y+(2*(i/8)+1)*rect.Height/16;
+            if(blocked.Contains(x,y))continue;
+            visible|=1UL<<i;
+            for(int dx=-1;dx<=1;dx++)for(int dy=-1;dy<=1;dy++){var c=frame.GetPixel(x+dx,y+dy);light+=c.R+c.G+c.B;}
+        }
+        if(Bits(visible)<24)return false;
+        // The bright crystal would raise the contrast cutoff: use the mean
+        // of the samples beside it.
+        var now=Fingerprint(frame,rect,light/Bits(visible));
+        if(Bits(visible)<24 || Bits(now.Shape&visible)<4 || Bits(~now.Dim&visible)<6)return false;
+        for(int row=0;row<8;row++)if(((now.Shape>>(row*8))&255)==255)return false;
+        return true;
+    }
     // A short slot can sit under the padded bottom of the advanced tooltip.
     // Resolve position from the previous visible slot and this frame's other
     // icons. The caller must still verify the item class before saving.
@@ -453,8 +484,8 @@ sealed partial class Inventory {
         // A tall amulet tooltip can extend across the ring below it. The
         // pointer and the item class still have to agree on the amulet.
         if(key=="amulets" && card.Right==frame.Width && Math.Abs(offset)<=rect.Width/2 &&
-            depth>=0 && depth<=h/8 && KnownPanel(frame,card,mouse))
-            return StableIcon(frame,key,rect) || BesidePointer(frame,key,rect,mouse);
+            depth>=0 && depth<=h/8 && (verifiedTitle || KnownPanel(frame,card,mouse)))
+            return StableIcon(frame,key,rect) || BesidePointer(frame,key,rect,mouse) || Worn(frame,rect,mouse);
         // Some right ring tooltips shift left instead of clipping. An
         // extended belt crop can include text below the whole belt. For
         // either exceptional position require the unchanged icon as proof.
@@ -462,6 +493,9 @@ sealed partial class Inventory {
             offset>h/38 && offset<=h/14 && Math.Abs(depth)<=h/8;
         bool deep=key=="belts" && verifiedTitle && Math.Abs(offset)<=h/100 &&
             depth>h/14 && depth<=h/8;
+        // With the inventory proven, the ring's own old icon is not needed:
+        // a newly worn ring is recognised on its first Alt.
+        if(inset && (verifiedTitle || KnownPanel(frame,card,mouse)) && Worn(frame,rect,mouse))return true;
         if(inset || deep){
             Icon prior;
             if(!panel.TryGetValue(key,out prior) || Bits(prior.Shape)<7 || Bits(prior.Shape)>56)return false;
@@ -472,7 +506,8 @@ sealed partial class Inventory {
         if((!separated && Math.Abs(offset)>h/38) || Math.Abs(depth)>h/14)return false;
         // A centered belt tooltip can cover all nine neighbors. Only a
         // visible heading can substitute for the three independent matches.
-        if(MatchesIcon(frame,key) || BesidePointer(frame,key,rect,mouse))return verifiedTitle || KnownPanel(frame,card,mouse);
+        if(MatchesIcon(frame,key) || BesidePointer(frame,key,rect,mouse) || key!="belts" && Worn(frame,rect,mouse))
+            return verifiedTitle || KnownPanel(frame,card,mouse);
         // A centered ring card can shade part of the icon. Require three
         // independent neighbors and a shared pattern across multiple rows.
         // This proves the slot only. Never learn the shaded icon as a baseline.
@@ -513,7 +548,8 @@ sealed partial class Inventory {
             int gap=Math.Max(rect.Left-card.Right,card.Left-rect.Right);
             bool adjacent=target && (gap>=frame.Height/200 || WornBounds.Beside(frame,card,rect));
             if(target && !adjacent && safe.IntersectsWith(card) && (
-                (slot.Key=="gloves" || slot.Key=="boots") && AboveArmour(frame,card,slot.Key,rect) ||
+                (slot.Key=="gloves" || slot.Key=="boots") &&
+                    AboveArmour(frame,card,slot.Key,rect,rememberPanel || KnownPanel(frame,card,mouse),mouse) ||
                 AboveSmallSlot(frame,mouse,card,slot.Key,rect,rememberPanel))){
                 hovered=slot.Key;
                 continue;
@@ -548,8 +584,78 @@ sealed partial class Inventory {
             count++;
             if(target && current.Shape!=0)hovered=key;
         }
+        if(rememberPanel)Keep(panel);
         return count;
     }
+}
+
+// Worn-slot icons from the last inventory FrostLens saw, kept between
+// restarts and build switches. They only prove that the inventory is open
+// (three unchanged neighbours, KnownPanel). They never supply stats, never
+// flag a slot for a recheck and never become a slot's baseline. The file is a
+// cache: an unreadable one is ignored and replaced by the next verified look.
+sealed partial class Inventory {
+#if TEST
+    // Checks stay independent of each other unless one opts in.
+    internal static string MemoryFile=null;
+#else
+    internal static string MemoryFile=Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FrostLens","panel.tsv");
+#endif
+    static readonly object memoryLock=new object();
+    static Dictionary<string,Icon> remembered;
+    static string rememberedFile;
+    static Dictionary<string,Icon> Memory(){
+        if(remembered!=null && rememberedFile==MemoryFile)return remembered;
+        remembered=new Dictionary<string,Icon>();
+        rememberedFile=MemoryFile;
+        try{
+            if(MemoryFile!=null && File.Exists(MemoryFile))
+                foreach(var line in File.ReadAllLines(MemoryFile)){
+                    var f=line.Split('\t');
+                    if(f.Length!=4 || !slots.ContainsKey(f[0]))continue;
+                    remembered[f[0]]=new Icon{Shape=ulong.Parse(f[1],NumberStyles.HexNumber),
+                        Dim=ulong.Parse(f[2],NumberStyles.HexNumber),Mean=double.Parse(f[3],CultureInfo.InvariantCulture)};
+                }
+        }catch(Exception){remembered.Clear();}
+        return remembered;
+    }
+    // Fill only the slots this session has not seen itself.
+    void Recall(){
+        lock(memoryLock){
+            if(MemoryFile==null)return;
+            foreach(var pair in Memory())if(!panel.ContainsKey(pair.Key))panel[pair.Key]=pair.Value;
+        }
+    }
+    // Called after a verified look. Writes a few hundred bytes, and only when
+    // an icon changed.
+    static void Keep(Dictionary<string,Icon> seen){
+        lock(memoryLock){
+            if(MemoryFile==null)return;
+            var memory=Memory();
+            bool changed=false;
+            foreach(var pair in seen){
+                Icon old;
+                if(memory.TryGetValue(pair.Key,out old) && old.Shape==pair.Value.Shape && old.Dim==pair.Value.Dim)continue;
+                memory[pair.Key]=pair.Value;
+                changed=true;
+            }
+            if(!changed)return;
+            try{
+                Directory.CreateDirectory(Path.GetDirectoryName(MemoryFile));
+                var text=new StringBuilder();
+                foreach(var pair in memory.OrderBy(p=>p.Key,StringComparer.Ordinal))
+                    text.Append(pair.Key).Append('\t').Append(pair.Value.Shape.ToString("x16")).Append('\t')
+                        .Append(pair.Value.Dim.ToString("x16")).Append('\t')
+                        .Append(pair.Value.Mean.ToString("R",CultureInfo.InvariantCulture)).Append('\n');
+                string temp=MemoryFile+".tmp";
+                File.WriteAllText(temp,text.ToString());
+                if(File.Exists(MemoryFile))File.Replace(temp,MemoryFile,null);
+                else File.Move(temp,MemoryFile);
+            }catch(Exception){}
+        }
+    }
+    internal static void ForgetMemory(){lock(memoryLock){remembered=null;rememberedFile=null;}}
 }
 
 // Brief click-through summary beside the inventory. Counts describe the
