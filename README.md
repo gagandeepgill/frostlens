@@ -1,5 +1,7 @@
 # FrostLens
 
+FrostLens is an independent project. Grinding Gear Games has no affiliation with it and does not endorse it.
+
 ## Inspect with Alt
 
 Hover an identified item, keep your pointer still and **hold Alt**. PoE 2 handles its normal inspection key. FrostLens waits at least 125 ms after detecting Alt, then reads one local screen area. It highlights readable stats in place and compares them with the reference saved for your build. **Release Alt** to clear the overlay. Press it again for the next item.
@@ -26,15 +28,19 @@ A trade-off means you gain one priority and lose another. More targets can still
 
 The columns follow the tooltips on screen. When exactly one card has a readable English “Equipped” or “Currently equipped” label, the other column shows the change from equipped to candidate. For example, 20% to 30% shows +10%, a gain of ten percentage points. Ranges keep both endpoints. Without that label, use **Left only** and **Right only**. FrostLens skips directional advice. When space is tight, the verdict and reason take priority over the checklist and shared rows. If even the banner cannot fit outside the tooltips and cursor, it stays hidden. The panel skips unknown values, mixed slots, ambiguous pairs and layouts with no space.
 
-### Automatic gear updates
+### Inventory OCR and automatic gear updates
 
-**Update equipped gear on Shift** is on by default. When one of the two cards has a clear equipped caption above its base, **Equipped · tracked** means FrostLens remembered that item for the active Ice Shot preset. The guide labels it **Seen on Shift**. Your next Alt comparison and later Shift recommendations use it. The last inspected Alt item stays separate.
+Open your inventory. Hover an **equipped** item and hold **Alt** still until the tooltip is read. **Equipped · Tracked** means the item is now the reference for the active Ice Shot preset. No save button is needed. The guide shows **Seen on Alt**. In the desktop layout FrostLens calls the left ring Ring 1 and the right ring Ring 2. Check the selected position when comparing a ring from your backpack.
 
-A swap becomes visible on your next Shift comparison for that slot. For example, after equipping a new chest, compare a chest before checking how a helmet fits your Hybrid setup. A recommendation alone never changes what FrostLens thinks you wear. It doesn't watch clicks, detect empty slots, or scan between checks. If a caption is missing or unclear, the previous reference can be stale.
+A fresh Alt or Shift press can also spot changed icons in the same capture. When a slot changes, FrostLens stops using its old numbers. The tray and gear guide tell you which item needs another Alt inspection. For example, if a chest changes, its old evasion can no longer support a Hybrid helmet recommendation. A Shift comparison with one clear equipped caption also refreshes that slot and shows **Equipped · tracked**. Shift alone can't identify ring positions.
 
-This works for bows, quivers, helmets, body armour, gloves, boots, belts and amulets. Rings still compare directly on Shift. Use the gear guide or a PoB import to assign Ring 1 and Ring 2. The caption alone can't distinguish them. FrostLens remembers one bow and one quiver per build. Recheck both after switching weapon sets.
+**Track equipment on Alt and Shift** is on by default. Right-click the snowflake to turn it off, discard automatic readings and restore manual and imported references. Manually saving or clearing a slot replaces its automatic reading. A confirmed PoB import replaces that build's references. Gear and small icon fingerprints stay in memory until exit. Restart or import a fresh set when changing characters. Recheck your bow and quiver after switching weapon sets.
 
-Right-click the snowflake and uncheck **Update equipped gear on Shift** to discard automatic readings for all presets and restore manual or imported references. Manually saving or clearing a slot replaces its automatic reading. Confirming a PoB import replaces that build's references. Gear stays in memory until exit. Restart FrostLens or import a fresh set when changing characters.
+The icon check expects a right-aligned English desktop inventory, a visible gold title and red close button, and a client height of at least 720 pixels. A partial crop, a covered slot, a different UI scale or unreadable text can prevent updates. Similar icons can hide a swap. Highlights and other changes can prompt a recheck. Inspect the new item with Alt even if its art looks identical. A swap offscreen cannot update a reference on its own.
+
+### Screen reading policy
+
+[GGG's third-party policy](https://www.pathofexile.com/developer/docs) limits screen or clipboard access to one read per manual keypress and requires user awareness. [Terms of Use, sections 1 and 7](https://www.pathofexile.com/legal/terms-of-use-and-privacy-policy) cover both games and restrict automation. FrostLens takes at most one local screen crop per fresh manual Alt or Shift hold. The title, icon checks and tooltip OCR use that same image. No inventory scanning occurs on a timer, on a hover alone or between presses. This design is not an individual approval from GGG.
 
 ## Getting started with Ice Shot
 
@@ -75,7 +81,7 @@ Click the snowflake in the Windows system tray, or run FrostLens.exe again, to s
 
 ## How it works
 
-The external click-through window tints blue, pale cyan and muted gold pixels in recognized stat rows. PoE 2 still renders the original letters. The legend and hint use Cambria. Alt checks one item. Shift reads both cards from the same crop. The timer checks foreground focus, cursor position, expiry and modifier state. A held key cannot trigger a second read. It sends no game input and uses no clipboard, process memory, saved screenshots or network service. It leaves game files untouched. Only visible tooltip data is read.
+The external click-through window tints blue, pale cyan and muted gold pixels in recognized stat rows. PoE 2 still renders the original letters. The legend and hint use Cambria. Alt checks one item. Shift reads both cards from the same crop. The timer checks foreground focus, cursor position, expiry and modifier state. A held key cannot trigger a second read. It sends no game input and uses no clipboard, process memory, saved screenshots or network service. It leaves game files untouched. Inventory tracking also reads visible equipment icons and the Inventory heading from that crop.
 
 Windows OCR can miss modifiers or read numbers incorrectly. Overlapping cards, tinted displays, very small text and unusual layouts may affect recognition. Tier labels in details are estimates from value ranges. Use the game's advanced display to confirm.
 
@@ -102,6 +108,12 @@ From Git Bash on x64 Windows with .NET Framework 4.8 and the Windows 10 SDK inst
     ./bin/Check.exe guide-stage
 
 Use the background command for generated equipment, OCR and detached picker checks. The shift commands render PNGs offscreen. Other stages can open native test windows. No test requires PoE 2.
+
+## Inventory OCR checks, December 14, 2026
+
+InventoryChecks.Run first failed to remember a generated chest on Alt. It now checks one capture per hold, canceled reads, backpack hovers, changed and obscured icons, both ring positions and turning tracking off. A changed chest masks the previous 279 evasion until the slot is inspected again.
+
+The default tooltip OCR contrast missed the heading in the [equipment layout reference](https://www.poe2wiki.net/images/thumb/3/33/Sampleequipmentinventory.png/600px-Sampleequipmentinventory.png). An offscreen check with a separate title threshold recognized it at 720, 800, 973, 1080, 1369, 1440 and 2160 pixels high. The saved Shoreline frame showed the inventory heading, a backpack bow and a tooltip covering the equipment area. No covered slot was sampled. These are image checks. They don't establish live placement, ring ordering in an imported character or reliable detection of every icon change.
 
 ## Automatic tracking checks, December 14, 2026
 

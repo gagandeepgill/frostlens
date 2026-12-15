@@ -13,6 +13,7 @@ class Build {
     // A fresh observation takes precedence while tracking is on. Keep the
     // user's original manual or PoB reference available when they turn it off.
     Dictionary<string,Reference> tracked=new Dictionary<string,Reference>();
+    public Inventory Inventory=new Inventory();
     public int Ring=1;
     string Key(string slot){return slot=="rings" && Ring==2?"rings2":slot;}
     public Build ForRing(int n){
@@ -23,25 +24,44 @@ class Build {
     public Build Snapshot(){
         var draft=(Build)MemberwiseClone();
         draft.references=new Dictionary<string,Reference>(references);
+        draft.Inventory=Inventory.Snapshot();
         draft.tracked=new Dictionary<string,Reference>(tracked);
         return draft;
     }
-    public Reference Saved(string slot){
+    public Reference Saved(string slot){return At(Key(slot));}
+    Reference At(string key){
         Reference value;
-        string key=Key(slot);
+        if(Inventory.Pending.Contains(key))return null;
         if(tracked.TryGetValue(key,out value))return value;
         return references.TryGetValue(key,out value)?value:null;
     }
-    public bool IsTracked(string slot){return tracked.ContainsKey(Key(slot));}
-    public void ClearTracked(){tracked.Clear();}
+    public bool IsTracked(string slot){return !NeedsCheck(slot) && tracked.ContainsKey(Key(slot));}
+    public bool NeedsCheck(string slot){return Inventory.Pending.Contains(Key(slot));}
+    public bool SeenOnAlt(string slot){return !NeedsCheck(slot) && Inventory.Inspected.Contains(Key(slot));}
+    public void ClearTracked(){tracked.Clear();Inventory=new Inventory();}
     public bool Track(Reference item){
         // The equipped caption doesn't say which ring position it belongs to.
         if(Custom || item==null || item.Slot=="rings" || !item.CanTrackOver(Saved(item.Slot)))return false;
+        Inventory.Pending.Remove(item.Slot);
+        Inventory.Inspected.Remove(item.Slot);
         tracked[item.Slot]=item;
+        return true;
+    }
+    public bool Inspect(string position,Item item){
+        if(Custom || position==null || item==null || (position=="rings2"?"rings":position)!=item.Slot)return false;
+        var read=Reference.Read(item,forChecklist:true);
+        if(read==null || !read.CanTrackOver(At(position)))return false;
+        tracked[position]=read;
+        Inventory.Pending.Remove(position);
+        Inventory.Inspected.Add(position);
+        item.Changes=new string[0];item.Comparison=null;
+        item.Focus="Equipped "+Inventory.Label(position)+"  ·  Tracked";
+        item.Why="This item is the reference for your next comparison.";
         return true;
     }
     public void Remember(Reference r){
         string key=Key(r.Slot);
+        Inventory.Reset(key);
         tracked.Remove(key);
         references[key]=r;
     }
@@ -56,6 +76,7 @@ class Build {
     }
     public void Forget(string slot){
         string key=Key(slot);
+        Inventory.Reset(key);
         tracked.Remove(key);
         references.Remove(key);
     }

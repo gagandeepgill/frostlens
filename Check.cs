@@ -1260,6 +1260,7 @@ class Check {
         PickChecks(m);
         VerdictChecks(m);
         TrackingChecks(m);
+        InventoryChecks.Run(m,Expect);
         AdvancedChecks(m);
         MotionChecks();
         Console.WriteLine(checks+" checks passed");

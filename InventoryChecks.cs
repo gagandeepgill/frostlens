@@ -1,0 +1,113 @@
+using System;
+using System.Drawing;
+using System.Threading;
+using System.Windows.Forms;
+using System.Diagnostics;
+
+static class InventoryChecks {
+    static Bitmap Scene(){
+        var frame=new Bitmap(2560,1369);
+        using(var card=Check.Sample(true))
+        using(var g=Graphics.FromImage(frame))
+        using(var font=new Font("Georgia",24,GraphicsUnit.Pixel))
+        using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}){
+            g.Clear(Color.FromArgb(28,26,24));
+            g.DrawImageUnscaled(card,130,0);
+            g.FillRectangle(Brushes.Wheat,1980,67,315,44);
+            g.DrawString("INVENTORY",font,Brushes.Black,2138,89,fmt);
+            g.FillEllipse(Brushes.DarkRed,2498,70,34,34);
+            g.FillEllipse(Brushes.Gold,1982,370,36,36);
+            g.FillEllipse(Brushes.Aquamarine,2249,370,36,36);
+            g.FillRectangle(Brushes.Black,2065,290,141,206);
+            g.FillRectangle(Brushes.Silver,2068,293,64,198);
+        }
+        return frame;
+    }
+    public static void Run(Model model,Action<bool,string> expect){
+        using(var scene=Scene())
+        using(var lens=new Lens(false,true)){
+            lens.TestBuild.Hybrid=true;
+            Game.Fixture=scene;Game.Pointer=new Point(2138,394);
+            Game.Shots=0;
+            Game.ShiftDown=false;Game.AltDown=false;Game.OtherKey=false;
+            Action finish=()=>{
+                var watch=Stopwatch.StartNew();
+                while(lens.Reading && watch.ElapsedMilliseconds<5000){Application.DoEvents();Thread.Sleep(10);}
+                expect(!lens.Reading,"finished inventory OCR");
+            };
+            Action begin=()=>{
+                Game.AltDown=false;lens.TestTick();
+                Game.AltDown=true;lens.TestTick();Thread.Sleep(165);lens.TestTick();
+            };
+            begin();finish();
+            var build=lens.TestBuild;
+            const string chest="body armours";
+            expect(lens.Showing && Game.Shots==1 && lens.TestItem.Slot==chest,"one Alt crop includes the equipped chest and its tooltip");
+            expect(build.SeenOnAlt(chest) && build.Saved(chest).Get("Evasion")=="279","Alt remembers the chest without a manual save");
+            for(int i=0;i<25;i++)lens.TestTick();
+            expect(Game.Shots==1,"held Alt never polls inventory");
+            var original=build.Saved(chest);
+            var before=build.Snapshot();
+            // A bag hover on the same slot type must never adopt the bag item.
+            Game.Pointer=new Point(2138,910);
+            begin();finish();
+            expect(Game.Shots==2 && original==build.Saved(chest) && !build.NeedsCheck(chest),"stable icons and bag tooltip");
+            using(var g=Graphics.FromImage(scene)){
+                g.FillRectangle(Brushes.Black,2065,290,141,206);
+                g.FillRectangle(Brushes.Silver,2138,293,64,198);
+            }
+            begin();Game.AltDown=false;lens.TestTick();finish();
+            expect(Game.Shots==3 && original==build.Saved(chest),"discard changed icon on canceled Alt");
+            begin();finish();
+            expect(Game.Shots==4 && build.NeedsCheck(chest) && build.Saved(chest)==null &&
+                lens.TestItem.Changes.Length==0 && lens.TestItem.Focus.Contains("Gear changed"),"hide old stats until inspection");
+            expect(!build.IsTracked(chest) && build.Inventory.Reminder().Contains("body armour"),"pending slot is named and no longer confirmed");
+            Func<Build,string> helmet=profile=>{
+                var life=model.Read(new[]{"Stone Guard","Ancestral Tiara","Evasion Rating: 121","+90 to maximum Life","+22 to Intelligence"},profile);
+                var shield=model.Read(new[]{"Frost Ward","Ancestral Tiara","Energy Shield: 212","+22 to Intelligence"},profile);
+                return Comparison.Match(life,shield,true,false,profile,Rectangle.Empty).Checklist.Pick.Action;
+            };
+            expect(helmet(before)=="Use candidate for Hybrid" && helmet(build)=="Keep equipped before Hybrid",
+                "a changed chest no longer supports a Hybrid helmet recommendation");
+            expect(before.Saved(chest)==original && !before.NeedsCheck(chest),"inventory snapshot is independent");
+            Game.Pointer=new Point(2138,394);
+            begin();finish();
+            expect(Game.Shots==5 && !build.NeedsCheck(chest) && build.Saved(chest)!=null,"Alt on replaced gear restores the reference");
+            expect(helmet(build)==helmet(before),"reinspection restores the pairing");
+            lens.TestTracking(false);
+            begin();finish();
+            expect(Game.Shots==6 && lens.Showing && build.Saved(chest)==null,"disabled tracking still inspects with Alt");
+            Game.AltDown=false;lens.TestTick();
+            Game.Fixture=null;Game.Mock=false;
+        }
+        using(var scene=Scene()){
+            var build=Build.Defaults()[0];
+            var inventory=build.Inventory;
+            var pointer=new Point(2138,394);
+            var card=Detect.Find(scene,pointer,scene.Height);
+            var original=inventory.Read(scene,pointer,card,false).Result;
+            expect(original=="body armours","right-aligned panel coordinates");
+            var left=inventory.Read(scene,new Point(2000,390),card,false).Result;
+            var right=inventory.Read(scene,new Point(2267,390),card,false).Result;
+            var one=model.Read(new[]{"Iron Ring","+33 to maximum Life"},build);
+            var two=model.Read(new[]{"Iron Ring","+48 to maximum Life"},build);
+            expect(left=="rings" && right=="rings2" && build.Inspect(left,one) && build.Inspect(right,two) &&
+                build.Saved("rings").Get("Life")=="33" && build.ForRing(2).Saved("rings").Get("Life")=="48","ring positions stay separate");
+            expect(!build.Inspect(original,one) && !build.Inspect(null,two),"slot mismatch and bag cannot track");
+            using(var g=Graphics.FromImage(scene))g.FillRectangle(Brushes.DimGray,2065,290,141,206);
+            expect(inventory.Read(scene,pointer,card,false).Result==null,"no tracking from a blank slot");
+            inventory=build.Inventory=new Inventory();
+            using(var g=Graphics.FromImage(scene))g.FillRectangle(Brushes.Silver,2068,293,64,198);
+            expect(inventory.Read(scene,pointer,card,false).Result==original,"restore a visible icon");
+            using(var g=Graphics.FromImage(scene))g.FillRectangle(Brushes.DimGray,2065,290,141,206);
+            var covered=inventory.Read(scene,pointer,new Rectangle(1960,240,460,400),false).Result;
+            expect(covered==null && !build.NeedsCheck(original),"covered icon stays unknown");
+            var result=inventory.Read(scene,pointer,card,true).Result;
+            expect(result==null && build.NeedsCheck(original),"Shift can detect an icon change without treating a hover as equipped");
+            using(var g=Graphics.FromImage(scene))g.FillRectangle(Brushes.Wheat,1980,67,315,44);
+            expect(inventory.Read(scene,pointer,card,false).Result==null,"no Inventory text, no update");
+            build.ClearTracked();
+            expect(!build.NeedsCheck(original) && build.Saved("rings")==null,"clear both icon history and automatic references");
+        }
+    }
+}
