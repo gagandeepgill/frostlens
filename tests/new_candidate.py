@@ -173,8 +173,8 @@ class RingTest(unittest.TestCase):
             target[field] = old
 
 
-class CardTest(unittest.TestCase):
-    """card-v1: any supported rare proven from one Shift + Alt capture."""
+class CardSetup(unittest.TestCase):
+    """A new Laced Boots card against plain worn boots, with a mocked engine."""
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -229,6 +229,10 @@ class CardTest(unittest.TestCase):
 
     def refused(self, message=None):
         self.assertEqual(self.evaluate(), swap.UNVERIFIED, message)
+
+
+class CardTest(CardSetup):
+    """card-v1: any supported rare proven from one Shift + Alt capture."""
 
     def test_complete_armour_card(self):
         self.assertEqual(self.evaluate(), "PoB map · new item · Ice Shot DPS +0.0% · EHP +10.0%")
@@ -384,9 +388,10 @@ class WornTest(CardTest):
             self.worn = ["Old Stride", "Laced Boots", "Quality: +20%", *rows]
             self.refused(rows)
 
-    def test_filled_runes_and_unknown_headers_still_refuse(self):
-        for old, new in [("Rune: None\nRune: None", "Rune: Iron Rune\nRune: None"),
-                         ("Implicits: 0", "Implicits: 1\n{enchant}{rune}+30% to Fire Resistance"),
+    def test_other_tags_and_unknown_headers_still_refuse(self):
+        for old, new in [("Implicits: 0", "Implicits: 1\n{crafted}+30% to Cold Resistance"),
+                         ("Implicits: 0", "Implicits: 1\n{enchant}+30% to Cold Resistance"),
+                         ("Implicits: 0", "Implicits: 1\n{enchant}{rune}{fractured}+30% to Cold Resistance"),
                          ("Unique ID: 3f2a9c", "Corrupted"), ("Unique ID: 3f2a9c", "Catalyst: Life")]:
             text = self.worn_text.replace(old, new)
             self.assertNotEqual(text, self.worn_text)
@@ -400,6 +405,378 @@ class WornTest(CardTest):
         self.assertIn("PoB map · Ice Shot DPS", swap.evaluate(self.engine, self.path, self.worn, candidate, None))
         candidate[2] = "Quality: +10%"
         self.assertEqual(swap.evaluate(self.engine, self.path, self.worn, candidate, None), swap.UNVERIFIED)
+
+
+class RuneTest(CardTest):
+    """Saved worn armour with filled runes, as PoB writes it (core04 fixture shape)."""
+    def setUp(self):
+        super().setUp()
+        self.worn_text = "\n".join([
+            "Rarity: RARE", "Old Stride", "Laced Boots", "Evasion: 310", "Quality: 20", "Sockets: S S",
+            "Rune: Perfect Mind Rune", "Rune: Perfect Mind Rune", "LevelReq: 65", "Implicits: 3",
+            "{enchant}{rune}Bonded: +40 to maximum Life", "{enchant}{rune}+100 to maximum Mana",
+            "{enchant}{rune}Bonded: +40 to maximum Mana", "+90 to maximum Life", "+30% to Fire Resistance"])
+        self.worn = ["Old Stride", "Laced Boots", "Quality: +20%", "+100 to maximum Mana",
+                     "+90 to maximum Life", "+30% to Fire Resistance"]
+        self.save("")
+        self.equipped[:] = [dict(slot="Boots", raw=self.worn_text, equipped=True)]
+        # PoB's own rebuild of the saved rune names.
+        self.rebuilt = dict(rune=[{"line": "Bonded: +40 to maximum Life"}, {"line": "+100 to maximum Mana"},
+                                  {"line": "Bonded: +40 to maximum Mana"}],
+                            implicit=[], explicit=[{"line": "+90 to maximum Life"},
+                                                   {"line": "+30% to Fire Resistance"}], enchant=[])
+        self.bonded = False
+        self.worn_calls = 0
+        bonded = unittest.mock.patch.object(swap, "lua", lambda engine, code, label: self.bonded)
+        bonded.start()
+        self.addCleanup(bonded.stop)
+
+    def call(self, method, params):
+        if method == "describe_item" and params["item_raw"] == self.worn_text:
+            self.worn_calls += 1
+            return self.rebuilt
+        return super().call(method, params)
+
+    def test_one_and_two_rune_lines_match(self):
+        self.assertIn("new item", self.evaluate())
+        self.assertEqual(self.worn_calls, 1)
+        two = self.worn_text.replace("{enchant}{rune}Bonded: +40 to maximum Mana",
+                                     "{enchant}{rune}+12% to Cold Resistance")
+        self.assertTrue(swap.matches(two, [*self.worn, "+12% to Cold Resistance"]))
+        one = self.worn_text.replace("Rune: Perfect Mind Rune\nRune: Perfect Mind Rune",
+                                     "Rune: Perfect Mind Rune\nRune: None")
+        self.assertTrue(swap.matches(one, self.worn))
+
+    def test_bonded_lines_are_optional_on_the_card(self):
+        for rows in (["Bonded: +40 to maximum Life"], ["Bonded: +40 to maximum Life", "Bonded: +40 to maximum Mana"]):
+            self.assertTrue(swap.matches(self.worn_text, [*self.worn, *rows]), rows)
+        self.assertFalse(swap.matches(self.worn_text, [*self.worn, "Bonded: +41 to maximum Life"]))
+        self.assertFalse(swap.matches(self.worn_text, [*self.worn, "Bonded: +40 to maximum Life",
+                                                         "Bonded: +40 to maximum Life"]))
+
+    def test_card_must_show_every_rune_effect_and_nothing_else(self):
+        base = self.worn
+        for rows in (base[:3] + base[4:], base + ["+10 to Dexterity"], base[:3] + ["+101 to maximum Mana"] + base[4:],
+                     base[:2] + base[3:]):
+            self.worn = rows
+            self.refused(rows)
+        self.engine.load_build.assert_not_called()
+
+    def test_pob_must_give_the_saved_rune_lines_back(self):
+        for rows in ([{"line": "+50 to maximum Mana"}], [{"line": "+100 to maximum Mana"}, {"line": "+5% to Cold Resistance"}],
+                     [{"line": "+100 to maximum Mana", "crafted": True}]):
+            old = self.rebuilt["rune"]
+            self.rebuilt["rune"] = rows
+            self.refused(rows)
+            self.rebuilt["rune"] = old
+        self.engine.evaluate_candidate.assert_not_called()
+
+    def test_named_rune_without_effect_lines_is_checked_in_pob(self):
+        self.worn_text = self.worn_text.replace("{enchant}{rune}+100 to maximum Mana\n", "")
+        self.worn = [x for x in self.worn if x != "+100 to maximum Mana"]
+        self.save("")
+        self.equipped[:] = [dict(slot="Boots", raw=self.worn_text, equipped=True)]
+        self.assertTrue(swap.matches(self.worn_text, self.worn), "text alone cannot see the missing effect")
+        self.refused("PoB rebuilds the rune and finds +100 to maximum Mana")
+        self.rebuilt["rune"] = [r for r in self.rebuilt["rune"] if r["line"].startswith("Bonded")]
+        self.assertIn("new item", self.evaluate())
+
+    def test_build_that_uses_bonded_modifiers_refuses(self):
+        for self.bonded in (True, None, "yes"):
+            self.refused(self.bonded)
+        self.engine.evaluate_candidate.assert_not_called()
+
+    def test_items_without_runes_skip_the_rune_check(self):
+        self.worn_text = self.worn_text.replace("Rune: Perfect Mind Rune", "Rune: None")
+        self.worn_text = "\n".join(x for x in self.worn_text.splitlines() if "{" not in x)
+        self.worn = [x for x in self.worn if x != "+100 to maximum Mana"]
+        self.save("")
+        self.equipped[:] = [dict(slot="Boots", raw=self.worn_text, equipped=True)]
+        self.bonded = True
+        self.assertIn("new item", self.evaluate())
+        self.assertEqual(self.worn_calls, 0)
+
+    def test_saved_pair_with_runes(self):
+        saved = self.worn_text.replace("Old Stride", "Gale Stride").replace("+90 to", "+110 to")
+        self.save("<Item>" + saved + "</Item>")
+        candidate = ["Gale Stride", *self.worn[1:3], "+100 to maximum Mana", "+110 to maximum Life",
+                     "+30% to Fire Resistance"]
+        rebuilt = dict(self.rebuilt, explicit=[{"line": "+110 to maximum Life"}, {"line": "+30% to Fire Resistance"}])
+        answers = {self.worn_text: self.rebuilt, saved: rebuilt}
+        self.engine._call.side_effect = lambda method, params: answers[params["item_raw"]]
+        self.assertIn("PoB map · Ice Shot DPS", swap.evaluate(self.engine, self.path, self.worn, candidate, None))
+        answers[saved] = dict(rebuilt, rune=[{"line": "+50 to maximum Mana"}])
+        self.assertEqual(swap.evaluate(self.engine, self.path, self.worn, candidate, None), swap.UNVERIFIED)
+
+
+class TwoNumberTest(CardSetup):
+    """card-v1 rows with two numbers: "Adds 19 to 35 ..." (step 2, PR B)."""
+    def setUp(self):
+        super().setUp()
+        self.worn = ["Old Grip", "Suede Bracers", "+90 to maximum Life", "+30% to Fire Resistance"]
+        self.worn_text = "\n".join(["Rarity: RARE", *self.worn])
+        self.save("")
+        self.equipped[:] = [dict(slot="Gloves", raw=self.worn_text, equipped=True)]
+        self.result["slot"] = "Gloves"
+        self.engine.parse_item.return_value["compatible_slots"] = ["Gloves"]
+        self.item.update(type="Gloves", base_name="Suede Bracers", quality=0, req_dex=50, level_req=60)
+        self.seen.update(quality=0, evasion=150)
+        self.metrics["Dex"] = 80
+        self.candidate = ["Rift Grip", "Suede Bracers", "Adds 6 to 10 Cold damage to Attacks",
+                          "+500 to Accuracy Rating"]
+        self.proof = ["card-v1", "gloves", "60", "0", "50", "0", "0", "0", "150", "0", "5-6/9-11:t", "451-550:t"]
+        self.lookups = []
+        self.found = 1
+        lookup = unittest.mock.patch.object(swap, "affixes", self.affixes)
+        lookup.start()
+        self.addCleanup(lookup.stop)
+
+    def affixes(self, engine, base, line):
+        self.lookups.append((base, line))
+        return self.found
+
+    def test_complete_armour_card(self):
+        self.assertEqual(self.evaluate(), "PoB map · new item · Ice Shot DPS +0.0% · EHP +10.0%")
+        self.assertEqual(self.lookups, [("Suede Bracers", "adds (5-6) to (9-11) cold damage to attacks")])
+        raw = self.engine.evaluate_candidate.call_args.args[1]
+        self.assertIn("Adds 6 to 10 Cold damage to Attacks", raw.splitlines())
+
+    def test_fixed_side_is_written_like_pob(self):
+        self.candidate[2] = "Adds 1 to 5 Lightning damage to Attacks"
+        self.proof[10] = "1-1/4-6:t"
+        self.assertIn("new item", self.evaluate())
+        self.assertEqual(self.lookups[-1][1], "adds 1 to (4-6) lightning damage to attacks")
+
+    def test_pob_must_hold_exactly_one_modifier(self):
+        for self.found in (0, 2, -1, None):
+            self.refused(self.found)
+        self.engine.evaluate_candidate.assert_not_called()
+
+    def test_each_number_inside_its_own_range(self):
+        original = self.proof[10]
+        for tag in ("9-11/5-6:t", "5-12/9-11:t", "5-6/9-11:?", "5-6/9-11", "5-5/9-9:t", "6-5/9-11:t", "5-6:t", "5-6/9-11/1-2:t",
+                    "0-6/9-11:t", "5-6/9-19:x"):
+            self.proof[10] = tag
+            self.refused(tag)
+        self.proof[10] = original
+        for line in ("Adds 7 to 10 Cold damage to Attacks", "Adds 6 to 12 Cold damage to Attacks",
+                     "Adds 6 to Cold damage to Attacks", "Adds 6 to 10", "+6 to 10 Cold damage to Attacks"):
+            self.candidate[2] = line
+            self.refused(line)
+        self.engine.load_build.assert_not_called()
+
+    def test_single_value_tag_cannot_prove_a_two_number_row(self):
+        self.proof[10] = "14-17:t"
+        self.refused()
+
+    def test_two_number_row_is_never_the_implicit(self):
+        self.implicits = ["Adds (5-6) to (9-11) Cold damage to Attacks"]
+        self.refused()
+
+    def test_same_row_twice(self):
+        self.candidate.insert(3, "Adds 6 to 10 Cold damage to Attacks")
+        self.proof.insert(11, "5-6/9-11:t")
+        self.refused()
+
+
+class BowTest(CardSetup):
+    """card-v2: a new rare bow in weapon set 1, proven by PoB's own weapon numbers (step 2, PR C)."""
+    def setUp(self):
+        super().setUp()
+        self.worn = ["Old Branch", "Adherent Bow", "100% increased Physical Damage", "10% increased Attack Speed"]
+        self.worn_text = "\n".join(["Rarity: RARE", *self.worn])
+        self.save("")
+        self.equipped[:] = [dict(slot="Weapon 1", raw=self.worn_text, equipped=True)]
+        self.result["slot"] = "Weapon 1"
+        self.engine.parse_item.side_effect = self.parse
+        self.item.update(type="Bow", base_name="Adherent Bow", quality=20, req_dex=0, level_req=65)
+        self.candidate = ["River Branch", "Adherent Bow", "Adds 6 to 10 Cold damage to Attacks",
+                          "+150 to Accuracy Rating"]
+        self.proof = ["card-v2", "bows", "65", "0", "0", "0", "20", "0", "0", "0",
+                      "88", "161", "6-10", "0", "500", "132", "5-6/9-11:t", "141-165:t"]
+        self.seen = dict(quality=20, armour=0, evasion=0, energy_shield=0, ward=0, physical_min=88, physical_max=161,
+                         fire_min=0, fire_max=0, cold_min=6, cold_max=10, lightning_min=0, lightning_max=0,
+                         chaos_min=0, chaos_max=0, crit=5, speed=1.32)
+        lookup = unittest.mock.patch.object(swap, "affixes", lambda engine, base, line: 1)
+        lookup.start()
+        self.addCleanup(lookup.stop)
+
+    def parse(self, raw):
+        return dict(parse_ok=True, item=self.item, compatible_slots=["Weapon 1", "Weapon 1 Swap"])
+
+    def test_complete_bow_card(self):
+        self.assertEqual(self.evaluate(), "PoB map · new item · Ice Shot DPS +0.0% · EHP +10.0%")
+        slot, raw = self.engine.evaluate_candidate.call_args.args
+        self.assertEqual(slot, "Weapon 1")
+        self.assertEqual(raw.splitlines(), ["Rarity: RARE", "River Branch", "Adherent Bow", "Quality: 20",
+                                            "LevelReq: 65", "Implicits: 0", *self.candidate[2:]])
+
+    def test_weapon_numbers_must_equal_pob(self):
+        for field, value in [("physical_min", 87), ("physical_max", 162), ("cold_min", 7), ("fire_max", 3),
+                             ("chaos_max", 4), ("crit", 5.01), ("speed", 1.34), ("quality", 0), ("crit", None)]:
+            old = self.seen[field]
+            self.seen[field] = value
+            self.refused(field)
+            self.seen[field] = old
+        self.seen["speed"] = 1.325
+        self.assertIn("new item", self.evaluate(), "attack rate within 0.01, as observed() allows")
+
+    def test_printed_chaos_damage(self):
+        self.proof[13] = "14-32"
+        self.refused("PoB computes no chaos damage")
+        self.seen.update(chaos_min=14, chaos_max=32)
+        self.assertIn("new item", self.evaluate())
+        self.seen["chaos_max"] = 33
+        self.refused("chaos damage differs")
+
+    def test_elemental_pairs_in_any_element(self):
+        self.seen.update(cold_min=0, cold_max=0, fire_min=6, fire_max=10)
+        self.assertIn("new item", self.evaluate(), "the row text names the element; the property only lists pairs")
+        self.seen.update(lightning_min=1, lightning_max=20)
+        self.refused("an extra pair")
+
+    def test_proof_fields(self):
+        original = self.proof
+        for i, bad in [(0, "card-v1"), (1, "rings"), (6, "41"), (7, "5"), (10, "0"), (10, "162"), (12, "6-10,"),
+                       (12, "10-6"), (13, "-"), (13, "9-3"), (14, "0"), (15, "0"), (15, "500"), (16, "=")]:
+            self.proof = original.copy()
+            self.proof[i] = bad
+            self.refused(bad)
+        self.proof = original[:-1]
+        self.refused("one tag short")
+        self.proof = original
+        self.proof[6] = "21"
+        self.seen["quality"] = 21
+        self.refused("quality above 20 without the maximum quality implicit")
+
+    def test_second_weapon_set_and_other_slots_refuse(self):
+        self.equipped[:] = [dict(slot="Weapon 1 Swap", raw=self.worn_text, equipped=True)]
+        self.result["slot"] = "Weapon 1 Swap"
+        self.refused("bow in the second weapon set")
+        self.engine.evaluate_candidate.assert_not_called()
+
+
+class QuiverTest(BowTest):
+    """card-v2 quiver: no printed property, so the roll table and PoB's modifier data are the proof."""
+    def setUp(self):
+        super().setUp()
+        self.worn = ["Old Sheath", "Broadhead Quiver", "+90 to maximum Life", "+30% to Fire Resistance"]
+        self.worn_text = "\n".join(["Rarity: RARE", *self.worn])
+        self.save("")
+        self.equipped[:] = [dict(slot="Weapon 2", raw=self.worn_text, equipped=True)]
+        self.result["slot"] = "Weapon 2"
+        self.item.update(type="Quiver", base_name="Broadhead Quiver", quality=0)
+        self.candidate = ["Grim Sheath", "Broadhead Quiver", "Adds 6 to 10 Cold damage to Attacks", "+110 to maximum Life"]
+        self.proof = ["card-v2", "quivers", "65", "0", "0", "0", "0", "0", "0", "0",
+                      "0", "0", "0", "0", "0", "0", "5-6/9-11:t", "100-119:t"]
+        # pob_range.lua reports zeros for a base without weapon data.
+        self.seen = dict(quality=0, armour=0, evasion=0, energy_shield=0, ward=0, physical_min=0, physical_max=0,
+                         fire_min=0, fire_max=0, cold_min=0, cold_max=0, lightning_min=0, lightning_max=0,
+                         chaos_min=0, chaos_max=0, crit=0, speed=0)
+
+    def parse(self, raw):
+        return dict(parse_ok=True, item=self.item, compatible_slots=["Weapon 2", "Weapon 2 Swap"])
+
+    def test_complete_bow_card(self):
+        self.assertIn("new item", self.evaluate())
+        slot, raw = self.engine.evaluate_candidate.call_args.args
+        self.assertEqual(slot, "Weapon 2")
+        self.assertIn("Quality: 0", raw.splitlines())
+
+    def test_weapon_numbers_must_equal_pob(self):
+        for field, value in [("physical_max", 5), ("crit", 5), ("speed", 1.2), ("cold_max", 3), ("speed", None)]:
+            old = self.seen[field]
+            self.seen[field] = value
+            self.refused(field)
+            self.seen[field] = old
+
+    def test_elemental_pairs_in_any_element(self):
+        for i, bad in [(10, "1"), (11, "1"), (12, "1-2"), (13, "1-2"), (14, "5"), (15, "100"), (6, "5")]:
+            self.proof[i], old = bad, self.proof[i]
+            if i != 6:
+                self.refused(bad)
+            self.proof[i] = old
+
+    def test_proof_fields(self):
+        self.proof[1] = "bows"
+        self.refused()
+
+    def test_printed_chaos_damage(self):
+        self.proof[13] = "14-32"
+        self.seen.update(chaos_min=14, chaos_max=32)
+        self.refused("a quiver has no damage property")
+
+    def test_second_weapon_set_and_other_slots_refuse(self):
+        self.equipped[:] = [dict(slot="Weapon 2 Swap", raw=self.worn_text, equipped=True)]
+        self.result["slot"] = "Weapon 2 Swap"
+        self.refused("quiver in the second weapon set")
+
+
+class NewGreatbowTest(BowTest):
+    """A new Greatbow card: fixed implicits by equality, the range penalty kept, and the reach check."""
+    def setUp(self):
+        super().setUp()
+        self.item.update(quality=40)
+        self.implicits = ["+20% to Maximum Quality", "50% reduced Projectile Range"]
+        self.candidate = ["Winter Branch", "Greatbow", "+20% to Maximum Quality", "50% reduced Projectile Range",
+                          "Adds 6 to 10 Cold damage to Attacks", "+150 to Accuracy Rating"]
+        self.proof = ["card-v2", "bows", "65", "0", "0", "0", "40", "0", "0", "0",
+                      "177", "350", "6-10", "0", "500", "127", "=", "=", "5-6/9-11:t", "141-165:t"]
+        self.seen.update(quality=40, physical_min=177, physical_max=350, speed=1.27)
+        self.trace = [dict(base="Adherent Bow", name="Old Branch, Adherent Bow", reach=1),
+                      dict(base="Greatbow", name="Winter Branch, Greatbow", reach=0.5, quality=40, low=177, high=350,
+                           speed=1.27, bonded=False),
+                      dict(base="Adherent Bow", name="Old Branch, Adherent Bow", reach=1)]
+        self.engine._session.host.lua.lua_tolstring.side_effect = lambda *a: json.dumps(self.trace)
+
+    def parse(self, raw):
+        bow = "Greatbow" if "Winter Branch" in raw else "Adherent Bow"
+        return dict(parse_ok=True, item=dict(self.item, base_name=bow), compatible_slots=["Weapon 1", "Weapon 1 Swap"])
+
+    def call(self, method, params):
+        if method == "describe_item" and "Winter Branch" not in params["item_raw"]:
+            raise AssertionError("verify_bow is not called for the worn non-Greatbow")
+        return super().call(method, params)
+
+    def test_complete_bow_card(self):
+        self.assertEqual(self.evaluate(), "PoB map · new item · Ice Shot (in range) DPS +0.0% · EHP +10.0%")
+        raw = self.engine.evaluate_candidate.call_args.args[1]
+        self.assertEqual(raw.splitlines()[3:6], ["Quality: 40", "LevelReq: 65", "Implicits: 2"])
+        self.assertIn("50% reduced Projectile Range", raw.splitlines())
+
+    def test_reach_and_fixed_implicits(self):
+        self.trace[1]["reach"] = 1
+        self.refused("the range penalty must apply")
+        self.trace[1]["reach"] = 0.5
+        self.trace[1]["low"] = 176
+        self.refused("trace damage must equal the card")
+        self.trace[1]["low"] = 177
+        for lines in (["+20% to Maximum Quality"], ["+20% to Maximum Quality", "40% reduced Projectile Range"], []):
+            self.implicits = lines
+            self.refused(lines)
+        self.implicits = ["+20% to Maximum Quality", "50% reduced Projectile Range"]
+        self.candidate[3] = "+150 to Accuracy Rating"
+        self.candidate[5] = "50% reduced Projectile Range"
+        self.proof[17], self.proof[19] = "141-165:t", "="
+        self.refused("a fixed row after a tiered row")
+
+    def test_elemental_pairs_in_any_element(self):
+        self.proof[6] = "41"
+        self.refused("quality above 40")
+
+    def test_weapon_numbers_must_equal_pob(self):
+        for field, value in [("physical_min", 176), ("speed", 1.29), ("quality", 20)]:
+            old = self.seen[field]
+            self.seen[field] = value
+            self.refused(field)
+            self.seen[field] = old
+        self.seen["speed"] = 1.275
+        self.assertIn("(in range)", self.evaluate(), "attack rate within 0.01, as observed() allows")
+
+    def test_proof_fields(self):
+        self.candidate.remove("50% reduced Projectile Range")
+        self.proof.remove("=")
+        self.refused("the range penalty row cannot be dropped")
 
 
 if __name__ == "__main__":

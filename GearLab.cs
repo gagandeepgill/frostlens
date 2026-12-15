@@ -55,7 +55,8 @@ static class PobSwap {
         if(item.Quality!=null && item.CardProof==null && item.Slot!="bows")
             head=head.Concat(new[]{"Quality: +"+item.Quality+"%"}).ToArray();
         var rolls=item.Stats.Select(s=>s.Text);
-        if(item.Base=="Greatbow"){
+        // A card proof carries quality and the printed properties itself.
+        if(item.Base=="Greatbow" && item.CardProof==null){
             if(item.GreatbowQuality==null || !item.ExactBase)return head;
             var evidence=item.Properties.Where(p=>p.StartsWith("Physical Damage",StringComparison.OrdinalIgnoreCase) ||
                 p.StartsWith("Attacks per Second",StringComparison.OrdinalIgnoreCase));

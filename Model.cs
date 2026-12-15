@@ -124,11 +124,46 @@ class Model {
     }
     static readonly Regex advanced=new Regex(
         @"^(?<sign>\+?)(?<value>[1-9]\d{0,2})(?<pct>%?)\s*\((?<low>\d{1,3})[-–](?<high>\d{1,3})\)(?<tail>%?) (?<label>[a-zA-Z ]+)$");
+    // "Adds 19(17-25) to 35(28-41) Physical Damage": each number with its own
+    // range. A side whose range is one number may print without one (PoB has
+    // "Adds (1-2) to 3"), but at least one side must show a range.
+    static readonly Regex twoNumber=new Regex(
+        @"^Adds (?<a>[1-9]\d{0,3})(?:\s*\((?<a1>[1-9]\d{0,3})[-–](?<a2>[1-9]\d{0,3})\))? to (?<b>[1-9]\d{0,3})(?:\s*\((?<b1>[1-9]\d{0,3})[-–](?<b2>[1-9]\d{0,3})\))? (?<label>[a-zA-Z ]+)$");
+    static bool CardModifier(string text){return advanced.IsMatch(text)||twoNumber.IsMatch(text);}
+    // The proof tag of a two-number row, or null. rolls.tsv stores, for these
+    // rows, the sum of the two low ends and the sum of the two high ends
+    // (pinned Exile-UI has no inner endpoints; the worker checks those in PoB).
+    string TwoNumberTag(string tag,string text,Match m,int itemLevel){
+        if(!m.Groups["a1"].Success && !m.Groups["b1"].Success)return null;
+        Func<string,int> at=g=>int.Parse(m.Groups[g].Value);
+        int a=at("a"),b=at("b");
+        int a1=m.Groups["a1"].Success?at("a1"):a,a2=m.Groups["a1"].Success?at("a2"):a;
+        int b1=m.Groups["b1"].Success?at("b1"):b,b2=m.Groups["b1"].Success?at("b2"):b;
+        if(a<a1 || a>a2 || b<b1 || b>b2 || a1>a2 || b1>b2 || a1>b1 || a2>b2 || (a1==a2 && b1==b2))return null;
+        List<string[]> pool;
+        if(!rolls.TryGetValue(tag+"/"+Key(text),out pool))return null;
+        // A tier with one fixed side ("Adds 1 to (4-6)") is stored with one range.
+        string ranges=a1==a2 || b1==b2?"1":"2";
+        int tiers=pool.Count(r=>r[8]==ranges && r[4]==(a1+b1).ToString() && r[5]==(a2+b2).ToString() && int.Parse(r[6])<=itemLevel);
+        return tiers==1?a1+"-"+a2+"/"+b1+"-"+b2+":t":null;
+    }
     // Step 1 slots and the class caption the card may show under the base.
     static readonly Dictionary<string,string> cardSlots=new Dictionary<string,string>{
         {"rings","Ring"},{"amulets","Amulet"},{"belts","Belt"},{"helmets","Helmet"},
-        {"body armours","Body Armour"},{"gloves","Gloves"},{"boots","Boots"}};
+        {"body armours","Body Armour"},{"gloves","Gloves"},{"boots","Boots"},
+        {"bows","Bow"},{"quivers","Quiver"}};
     static readonly Regex cardQuality=new Regex(@"^Quality: \+([1-9]|1[0-9]|20)%$");
+    // card-v2 (step 2, PR C): bows and quivers. Printed weapon properties become
+    // proof fields; PoB must compute the same numbers for the item built from the card.
+    static readonly Regex weaponQuality=new Regex(@"^Quality: \+([1-9]|[1-3][0-9]|40)%$");
+    static readonly Regex weaponPhysical=new Regex(@"^Physical Damage: ([1-9][0-9]{0,3})[-–]([1-9][0-9]{0,3})$");
+    static readonly Regex weaponElemental=new Regex(@"^Elemental Damage: ([1-9][0-9]{0,3}[-–][1-9][0-9]{0,3}(?:, [1-9][0-9]{0,3}[-–][1-9][0-9]{0,3}){0,2})$");
+    static readonly Regex weaponChaos=new Regex(@"^Chaos Damage: ([1-9][0-9]{0,3})[-–]([1-9][0-9]{0,3})$");
+    static readonly Regex weaponCrit=new Regex(@"^Critical Hit Chance: ([1-9]?[0-9])\.([0-9]{2})%$");
+    static readonly Regex weaponSpeed=new Regex(@"^Attacks per Second: ([0-4])\.([0-9]{2})$");
+    // A base implicit without a range ("50% reduced Projectile Range"). The worker
+    // proves it by exact equality with PoB's base implicits and nothing else.
+    static readonly Regex fixedRow=new Regex(@"^(?:[+]?[1-9][0-9]{0,2}%? [a-zA-Z ]+|Adds [1-9][0-9]{0,3} to [1-9][0-9]{0,3} [a-zA-Z ]+)$");
     static readonly Regex cardDefence=new Regex(@"^(Armour|Evasion Rating|Energy Shield): ([1-9][0-9]{0,4})$");
     static readonly Regex cardItemLevel=new Regex(@"^Item Level: ([1-9][0-9]?|100)$",RegexOptions.IgnoreCase);
     static readonly Regex cardNeeds=new Regex(@"^Requires:? Level ([1-9][0-9]?|100)((?:, [1-9][0-9]{0,2} (?:Str|Dex|Int))*)$",RegexOptions.IgnoreCase);
@@ -150,17 +185,37 @@ class Model {
         int n=0;
         if(!Same(rows[n++].Text,item.Name) || !Same(rows[n++].Text,item.Base))return;
         if(Same(rows[n].Text,caption))n++;
-        bool armour=item.Slot!="rings" && item.Slot!="amulets" && item.Slot!="belts";
+        bool weapon=item.Slot=="bows" || item.Slot=="quivers";
+        bool armour=!weapon && item.Slot!="rings" && item.Slot!="amulets" && item.Slot!="belts";
         int quality=-1,itemLevel=-1,level=-1;
         var needs=new int[3];
         var defences=new int[3];
-        var head=rows.Skip(n).TakeWhile(r=>!advanced.IsMatch(r.Text)).ToArray();
+        // Bow properties: physical low and high, elemental pairs, crit and attack rate in hundredths.
+        int physLow=0,physHigh=0,crit=0,speed=0;
+        string elemental="0",chaos="0";
+        var head=rows.Skip(n).TakeWhile(r=>!CardModifier(r.Text) && !(weapon && fixedRow.IsMatch(r.Text.Trim()))).ToArray();
         var mods=rows.Skip(n+head.Length).ToArray();
         int bad=0;
         foreach(var row in head){
             var t=row.Text.Trim();
             Match m;
             if((m=cardQuality.Match(t)).Success && armour && quality<0)quality=int.Parse(m.Groups[1].Value);
+            else if((m=weaponQuality.Match(t)).Success && weapon && quality<0)quality=int.Parse(m.Groups[1].Value);
+            else if((m=weaponPhysical.Match(t)).Success && item.Slot=="bows" && physHigh==0){
+                physLow=int.Parse(m.Groups[1].Value);physHigh=int.Parse(m.Groups[2].Value);
+                if(physLow>physHigh)bad++;
+            }
+            else if((m=weaponElemental.Match(t)).Success && item.Slot=="bows" && elemental=="0")
+                elemental=m.Groups[1].Value.Replace("–","-").Replace(" ","");
+            else if((m=weaponChaos.Match(t)).Success && item.Slot=="bows" && chaos=="0")
+            {
+                chaos=m.Groups[1].Value+"-"+m.Groups[2].Value;
+                if(int.Parse(m.Groups[1].Value)>int.Parse(m.Groups[2].Value))bad++;
+            }
+            else if((m=weaponCrit.Match(t)).Success && item.Slot=="bows" && crit==0)
+                crit=int.Parse(m.Groups[1].Value)*100+int.Parse(m.Groups[2].Value);
+            else if((m=weaponSpeed.Match(t)).Success && item.Slot=="bows" && speed==0)
+                speed=int.Parse(m.Groups[1].Value)*100+int.Parse(m.Groups[2].Value);
             else if((m=cardDefence.Match(t)).Success && armour){
                 int i=Array.IndexOf(new[]{"Armour","Evasion Rating","Energy Shield"},m.Groups[1].Value);
                 if(defences[i]!=0)bad++;
@@ -179,18 +234,36 @@ class Model {
             else bad++;
         }
         if(level<0)return;
+        // Every bow prints physical damage, critical hit chance and attack rate.
+        if(item.Slot=="bows" && (physHigh==0 || crit==0 || speed==0))return;
         string summary=string.Join(", ",new[]{"Level "+level}.Concat(
             new[]{"Str","Dex","Int"}.Select((label,i)=>needs[i]==0?null:label+" "+needs[i]).Where(s=>s!=null)));
         if(item.Needs.Summary!=summary)return;
         // No item level row: only tiers that roll at any level can prove a roll.
         if(itemLevel<0)itemLevel=100;
         var tags=new List<string>();
-        int claimed=0,matched=0;
+        int claimed=0,matched=0,fixedRows=0;
         bool proven=false;
         foreach(var row in mods){
             var match=advanced.Match(row.Text);
             var stat=item.Stats.FirstOrDefault(s=>s.Box==row.Box && !row.Box.IsEmpty);
             if(stat!=null)matched++;
+            if(weapon && !row.Text.Contains("(") && fixedRow.IsMatch(row.Text.Trim())){
+                // Fixed base implicits lead the modifiers, before any claimed or tiered row.
+                if(stat==null || !Same(row.Text,stat.Text) || proven || claimed>0){bad++;continue;}
+                fixedRows++;
+                tags.Add("=");
+                continue;
+            }
+            var two=twoNumber.Match(row.Text);
+            if(two.Success){
+                // Never the claimed implicit: a two-number row must be exactly one tier.
+                string pair=stat==null || !Same(StatText(row.Text),stat.Text)?null:TwoNumberTag(data[3],stat.Text,two,itemLevel);
+                if(pair==null){bad++;continue;}
+                proven=true;
+                tags.Add(pair);
+                continue;
+            }
             if(!match.Success || stat==null || !Same(StatText(row.Text),stat.Text) ||
                 match.Groups["pct"].Value+match.Groups["tail"].Value=="%%"){bad++;continue;}
             int lo=int.Parse(match.Groups["low"].Value),hi=int.Parse(match.Groups["high"].Value);
@@ -210,10 +283,11 @@ class Model {
         }
         // One stat per modifier row: a row Read() dropped or merged is unproven.
         if(matched!=item.Stats.Count || item.Stats.Count!=mods.Length || !proven ||
-            mods.Length-claimed>6 || !PobSwap.Covered(frame,crop,rows,n+head.Length+mods.Length))return;
-        item.CardProof=new[]{"card-v1",item.Slot,level.ToString(),needs[0].ToString(),needs[1].ToString(),needs[2].ToString(),
-            Math.Max(0,quality).ToString(),defences[0].ToString(),defences[1].ToString(),defences[2].ToString()}
-            .Concat(tags).ToArray();
+            mods.Length-claimed-fixedRows>6 || !PobSwap.Covered(frame,crop,rows,n+head.Length+mods.Length))return;
+        var fields=new[]{weapon?"card-v2":"card-v1",item.Slot,level.ToString(),needs[0].ToString(),needs[1].ToString(),needs[2].ToString(),
+            Math.Max(0,quality).ToString(),defences[0].ToString(),defences[1].ToString(),defences[2].ToString()};
+        if(weapon)fields=fields.Concat(new[]{physLow.ToString(),physHigh.ToString(),elemental,chaos,crit.ToString(),speed.ToString()}).ToArray();
+        item.CardProof=fields.Concat(tags).ToArray();
         item.CardRefusal=null;
     }
     static string Clean(string s){
@@ -314,7 +388,7 @@ class Model {
                 slot=="quivers" && Has(k,"accuracy|level.*projectile");
             if(!cost && !Regex.IsMatch(s,"[0-9]") && !Has(k,"reducedattributerequirements|additionalarrow|resistance|maximumlife|increasedmovement|increasedattack|increasedarrowspeed|increasedphys|increaseddamage|increasedprojectile|tos[p]irit|toevasionrating|criticalhit|levelofallprojectile|maximumenergyshield|stunthreshold|reducedrequirements"))continue;
             if(Has(k,"^(requires|requirement|level[0-9]|quality|itemlevel|sockets|durability|prefix|suffix)"))continue;
-            if(Has(k,"^(evasionrating|energyshield|armour|physicaldamage|elementaldamage|attackspersecond|criticalhitchance|spirit)$") && !Regex.IsMatch(s,@"^[+\d]")){
+            if(Has(k,"^(evasionrating|energyshield|armour|physicaldamage|elementaldamage|chaosdamage|attackspersecond|criticalhitchance|spirit)$") && !Regex.IsMatch(s,@"^[+\d]")){
                 summary.Add(Title(s));continue;
             }
             if(k.Length<5||s.Length>108)continue;

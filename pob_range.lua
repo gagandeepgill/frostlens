@@ -53,9 +53,46 @@ function frostCard(raw)
     local item = new("Item")
     item:ParseRaw(raw)
     local data = item.base and item.base.armour and item.armourData or {}
+    -- card-v2: the weapon numbers PoB computes for weapon set 1.
+    local weapon = item.base and item.base.weapon and item.weaponData and item.weaponData[1] or {}
     return require("dkjson").encode({
         quality = item.quality or 0,
         armour = data.Armour or 0, evasion = data.Evasion or 0,
         energy_shield = data.EnergyShield or 0, ward = data.Ward or 0,
+        physical_min = weapon.PhysicalMin or 0, physical_max = weapon.PhysicalMax or 0,
+        fire_min = weapon.FireMin or 0, fire_max = weapon.FireMax or 0,
+        cold_min = weapon.ColdMin or 0, cold_max = weapon.ColdMax or 0,
+        lightning_min = weapon.LightningMin or 0, lightning_max = weapon.LightningMax or 0,
+        chaos_min = weapon.ChaosMin or 0, chaos_max = weapon.ChaosMax or 0,
+        crit = weapon.CritChance or 0, speed = weapon.AttackRate or 0,
     })
+end
+
+-- Saved worn items with filled runes: their Bonded lines are left out of the
+-- comparison, so refuse a build that can use Bonded modifiers.
+function frostBonded()
+    local modDB = build.calcsTab.mainEnv.modDB
+    return require("dkjson").encode(
+        (modDB:Flag(nil, "CanUseBonded") or modDB:Flag(nil, "SocketedIdolsUseBondedModifiers")) and true or false)
+end
+
+-- card-v1 two-number rows: count PoB's single-line item modifiers whose text,
+-- lower-cased, equals the line and whose weights let them roll on the base
+-- (the first weight key the base has, or "default", decides). -1: unknown base.
+function frostAffix(baseName, line)
+    -- data.itemBases is keyed by metadata id; look the base up by its display name.
+    local base = data.getItemBase(baseName)
+    if not base then return require("dkjson").encode(-1) end
+    local found = 0
+    for _, mod in pairs(data.itemMods.Item) do
+        if mod[1] and not mod[2] and (mod.type == "Prefix" or mod.type == "Suffix") and mod[1]:lower() == line then
+            for i, weightKey in ipairs(mod.weightKey or { }) do
+                if weightKey == "default" or base.tags[weightKey] then
+                    if (mod.weightVal[i] or 0) > 0 then found = found + 1 end
+                    break
+                end
+            end
+        end
+    end
+    return require("dkjson").encode(found)
 end

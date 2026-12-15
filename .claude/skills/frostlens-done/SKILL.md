@@ -9,7 +9,7 @@ license: repo
 
 # FrostLens: done
 
-A build or fix is not done until its PR body carries the evidence below and the report ends with "Critique (3 passes)". Plans, audits and research threads skip this skill. FrostLens has no GitHub CI, so the PR body is the only record of what ran.
+A build or fix is not done until its PR body carries the evidence below and the report ends with "Critique (3 passes)". Plans, audits and research threads skip this skill. GitHub CI (see AGENTS.md) runs the build and stable checks, but the PR body is still the record: cite the CI job results with the tested SHA, and anything CI cannot run.
 
 ## Evidence the PR body carries
 
@@ -17,7 +17,7 @@ Each point is pasted output, a link, or `not applicable, because <reason>`. Neve
 
 1. **Build.** `bash build.sh` and `bash build.sh test`: exit status, and the commit they ran on.
 2. **Checks.** `./bin/Check.exe gear-store` and `./bin/Check.exe background`: the counts they print. If PoB code changed (`GearLab.cs`, `pob_swap.py`, `pob_range.lua`, `Equipment.cs`), also `./bin/Check.exe gear-lab integration`, `python -B tests/new_candidate.py` and `python -I -B tests/greatbow.py`. Name the check this PR added, by file and message.
-3. **Where it ran.** Cloud threads can't build or run checks (they need Windows `csc.exe` and WinRT OCR). Say which checks ran on the owner's PC through Remote Control, from which clean checkout, and which did not run. Never in the owner's own checkout or beside the running app while they play.
+3. **Where it ran.** Cloud threads can't build or run checks themselves; CI can. Cite the `build` and `pob` job results; the `ocr` and `pob-integration` jobs are red for known runner reasons. Say which checks ran on the owner's PC through Remote Control, from which clean checkout, and which did not run. Never in the owner's own checkout or beside the running app while they play.
 4. **Saved gear.** If the change touches finding, reading or saving gear (`Detect.cs`, `Inventory.cs`, `WornBounds.cs`, `Reader.cs`, `Model.cs`, `Reference.cs`, `GearStore.cs`): the active preset and the complete, partial and pending counts after reopening, from an isolated profile. Highlights alone prove nothing about what was saved.
 5. **Layout.** 1920x1080, English client, windowed or borderless, right-aligned inventory first. Name any other layout checked, and any not checked.
 6. **Private files.** `git diff --name-only origin/main...HEAD` shows no `*.gear`, `profiles.tsv`, `poe_api_response.json`, PoB XML, character JSON, screenshots, frames, crops, logs or external engine copies. `Exile-UI-LICENSE.txt`, `Path-of-Upgrading-LICENSE.txt` and the pinned PoB versions are unchanged.

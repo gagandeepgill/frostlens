@@ -12,6 +12,27 @@ partial class Check {
         if(!success){Console.Error.WriteLine("Failed: "+description);Environment.Exit(1);}
         checks++;
     }
+    // Every way to start Check.exe. Anything else stops with exit 2, so a
+    // mistyped mode can't look like a pass.
+    static readonly string[] Modes={
+        "(no mode)                  focused checks",
+        "background [folder]        focused and background checks",
+        "gear-store                 saved-gear checks",
+        "gear-lab [integration]     PoB helper checks",
+        "shift-preview <frame>      Shift comparison on a saved frame",
+        "shift-checklist <frame>    Shift checklist on a saved frame",
+        "shift-pick <folder>        picks on saved frames",
+        "shift-verdicts <folder>    verdicts on saved frames",
+        "shift-bows <folder>        bow verdicts on saved frames",
+        "bow-preview <out.png>      focused checks, then save the bow preview",
+        "<out.png>                  save the worn-item preview image",
+        "picker, stage, guide-stage [out.png], motion-stage   open windows (PC only)",
+    };
+    static void UnknownMode(string mode){
+        Console.Error.WriteLine("Unknown Check.exe mode \""+mode+"\" (or it is missing its folder or frame). Valid modes:");
+        foreach(var line in Modes)Console.Error.WriteLine("  "+line);
+        Environment.Exit(2);
+    }
     [STAThread] public static void Main(string[] args){
         if(args.Length>0 && args[0]=="gear-store"){
             GearStoreChecks.Run(new Model(),Expect);
@@ -83,7 +104,10 @@ partial class Check {
         if(args.Length>0&&args[0]=="shift-pick"){PickChecks(new Model(),args[1]);return;}
         if(args.Length>0&&args[0]=="shift-preview"){CompareChecks(new Model(),args[1]);return;}
         bool background=args.Length>0 && args[0]=="background";
-        if(!background && args.Length>0&&args[0]!="bow-preview"){Preview.Export(args[0]);return;}
+        if(!background && args.Length>0&&args[0]!="bow-preview"){
+            if(!args[0].EndsWith(".png",StringComparison.OrdinalIgnoreCase))UnknownMode(args[0]);
+            Preview.Export(args[0]);return;
+        }
         Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
         var m=new Model();
         var def=Build.Defaults();

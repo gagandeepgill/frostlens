@@ -1,5 +1,6 @@
 """Evaluate verified item evidence against one linked XML revision."""
 import base64
+from collections import Counter
 import hashlib
 import json
 import math
@@ -91,9 +92,10 @@ def observed(row, visible, proof):
             and abs(row["speed"] - proof["speed"]) <= 0.01001)
 
 
-def bow_swap(engine, slot, raw, worn_raw, worn, candidate):
-    if slot != "Weapon 1" or not all(verify_bow(engine, text, seen) for text, seen in
-                                     ((worn_raw, worn), (raw, candidate))):
+def bow_swap(engine, slot, raw, worn_raw, worn, candidate, card=None):
+    """card: a proven card-v2 bow, already checked against PoB by card_matches."""
+    pairs = ((worn_raw, worn),) if card else ((worn_raw, worn), (raw, candidate))
+    if slot != "Weapon 1" or not all(verify_bow(engine, text, seen) for text, seen in pairs):
         return None
     before = engine.get_equipment()
     host = engine._session.host
@@ -109,16 +111,30 @@ def bow_swap(engine, slot, raw, worn_raw, worn, candidate):
     if not result["restore"]["pass"] or engine.get_equipment() != before or trace[0] != trace[-1]:
         engine.invalidate_build()
         return None
+    if card:
+        proof = (dict(quality=card["quality"], low=card["low"], high=card["high"], speed=card["speed"] / 100)
+                 if key(candidate[1]) == "greatbow" else None)
+    else:
+        proof = greatbow(raw, candidate)
     if (not observed(trace[0], worn, greatbow(worn_raw, worn)) or
-            not any(observed(row, candidate, greatbow(raw, candidate)) for row in trace[1:-1])):
+            not any(observed(row, candidate, proof) for row in trace[1:-1])):
         return None
     return result
 
 
-# Header lines PoB writes in front of the modifiers of a saved item. Rune
-# sockets must be empty: worn items with filled runes still refuse.
+# Header lines PoB writes in front of the modifiers of a saved item. A rune
+# name is only a header: its effect lines are checked against the card, and
+# after loading, against PoB's own rebuild of that rune (saved_runes_kept).
 HEADER = re.compile(r"(item level|levelreq|implicits|charm slots|spirit|armour|evasion|energy shield|ward"
-                    r"|quality): *[0-9]+|sockets: [s ]+|rune: none|unique id: [0-9a-f]+")
+                    r"|quality): *[0-9]+|sockets: [s ]+|rune: [a-z' ]+|unique id: [0-9a-f]+")
+RUNE = "{enchant}{rune}"
+BONDED = "bonded: "
+
+
+def has_runes(raw):
+    """A rune effect line or a named rune in a socket."""
+    return any(key(line).startswith(RUNE) or re.fullmatch(r"rune: (?!none$).+", key(line))
+               for line in raw.splitlines())
 
 
 def matches(raw, visible):
@@ -140,11 +156,48 @@ def matches(raw, visible):
             saved = int(quality[1])
         elif HEADER.fullmatch(line):
             continue
+        elif line.startswith(RUNE) and "{" not in line.removeprefix(RUNE):
+            # A filled rune's effect. Any other tag (crafted, fractured, ...) refuses.
+            mods.append(line.removeprefix(RUNE))
+        elif "{" in line:
+            return False
         else:
             mods.append(line)
-    if saved != (int(printed[1]) if printed else 0) or any("{" in line for line in mods):
+    if saved != (int(printed[1]) if printed else 0):
         return False
-    return sorted(mods) == sorted(rows)
+    # Bonded rune lines do nothing for a build that cannot use them (checked
+    # after loading). The card may show them or not; every other saved line
+    # must be a card row, and the card may have nothing extra.
+    extra = Counter(rows)
+    extra.subtract(line for line in mods if not line.startswith(BONDED))
+    if any(n < 0 for n in extra.values()):
+        return False
+    extra.subtract(line for line in mods if line.startswith(BONDED))
+    return all(n <= 0 for n in extra.values())
+
+
+def saved_runes_kept(engine, raw):
+    """PoB rebuilds rune effects from the rune names. It must give back the saved lines unchanged."""
+    if not has_runes(raw):
+        return True
+    rows = engine._call("describe_item", {"item_raw": raw})
+    if rows.get("corrupted") or any(row.get(flag) for group in ("rune", "implicit", "explicit", "enchant")
+                                    for row in rows.get(group, [])
+                                    for flag in ("fractured", "desecrated", "crafted", "mutated", "custom")):
+        return False
+    actual = [key(row["line"]) for group in ("rune", "implicit", "explicit", "enchant")
+              for row in rows.get(group, []) if not key(row["line"]).startswith(BONDED)]
+    lines = [key(x) for x in raw.splitlines() if x.strip()]
+    start = next((i + 1 for i, line in enumerate(lines) if line.startswith("implicits: ")), None)
+    if start is None:
+        return False
+    saved = [line.removeprefix(RUNE) for line in lines[start:]]
+    return sorted(actual) == sorted(x for x in saved if not x.startswith(BONDED))
+
+
+def bonded_usable(engine):
+    """Whether the loaded build can use Bonded rune modifiers."""
+    return lua(engine, "return frostBonded()", "bonded check") is not False
 
 
 # These bases have one unconditional resistance implicit and no sockets.
@@ -202,20 +255,36 @@ def new_ring(candidate, proof, root):
 # implicits, requirements, quality and defences against the pinned PoB.
 CARD_SLOTS = {"rings": "Ring", "amulets": "Amulet", "belts": "Belt", "helmets": "Helmet",
               "body armours": "Body Armour", "gloves": "Gloves", "boots": "Boots"}
+# card-v2 (step 2, PR C): five more fixed fields after the card-v1 ones.
+WEAPON_SLOTS = {"bows": "Bow", "quivers": "Quiver"}
+# The only engine slot simulated for each. A bow in the second weapon set refuses.
+WEAPON_ENGINE_SLOT = {"Bow": "Weapon 1", "Quiver": "Weapon 2"}
 ARMOUR = {"Helmet", "Body Armour", "Gloves", "Boots"}
+PAIRS = re.compile(r"[1-9]\d{0,3}-[1-9]\d{0,3}(?:,[1-9]\d{0,3}-[1-9]\d{0,3}){0,2}")
 REASONS = {"unsupported item", "card not fully read", *(f"{n} row{'s' if n > 1 else ''} not proven"
                                                         for n in range(1, 10))}
 MODIFIER = re.compile(r"(\+?)([1-9]\d{0,2})(%?) ([a-z ]+)")
+# "Adds 19 to 35 Physical Damage" with tag "17-25/28-41:t" (step 2, PR B).
+TWO = re.compile(r"adds ([1-9]\d{0,3}) to ([1-9]\d{0,3}) ([a-z ]+)")
+TWO_TAG = re.compile(r"([1-9]\d{0,3})-([1-9]\d{0,3})/([1-9]\d{0,3})-([1-9]\d{0,3}):t")
+
+
+def pob_side(low, high):
+    """PoB's text for one side of a two-number modifier."""
+    return str(low) if low == high else f"({low}-{high})"
 
 
 def card_proof(candidate, proof, root):
-    """Check the card-v1 fields that need no engine. Return the parsed proof."""
-    if (not isinstance(proof, list) or not 11 <= len(proof) <= 18 or proof[0] != "card-v1"
-            or not all(isinstance(x, str) for x in proof) or len(candidate) != len(proof) - 8):
+    """Check the card-v1 or card-v2 fields that need no engine. Return the parsed proof."""
+    version = proof[0] if isinstance(proof, list) and proof else None
+    size, tags_max, slots = {"card-v1": (10, 8, CARD_SLOTS), "card-v2": (16, 10, WEAPON_SLOTS)}.get(version, (0, 0, {}))
+    if (not size or not size + 1 <= len(proof) <= size + tags_max
+            or not all(isinstance(x, str) for x in proof) or len(candidate) != len(proof) - size + 2):
         return None
     _, slot, level, *numbers = proof[:10]
-    tags = proof[10:]
-    kind = CARD_SLOTS.get(slot)
+    weapon = proof[10:size]
+    tags = proof[size:]
+    kind = slots.get(slot)
     name, base = map(key, candidate[:2])
     build = root.find("Build")
     if (not kind or not re.fullmatch(r"[1-9]\d?|100", level) or build is None
@@ -224,11 +293,49 @@ def card_proof(candidate, proof, root):
             or not all(re.fullmatch(r"0|[1-9]\d{0,4}", x) for x in numbers)):
         return None
     strength, dexterity, intelligence, quality, armour, evasion, shield = map(int, numbers)
-    if (max(strength, dexterity, intelligence) > 999 or quality > 20
-            or (kind not in ARMOUR and (quality, armour, evasion, shield) != (0, 0, 0, 0))):
+    if (max(strength, dexterity, intelligence) > 999 or quality > (40 if kind == "Bow" else 20)
+            or (kind not in ARMOUR | {"Bow", "Quiver"} and (quality, armour, evasion, shield) != (0, 0, 0, 0))
+            or (kind in WEAPON_SLOTS.values() and (armour, evasion, shield) != (0, 0, 0))):
         return None
+    numbers = dict(low=0, high=0, elemental=[], chaos="0", crit=0, speed=0)
+    if weapon:
+        low, high, elemental, chaos, crit, speed = weapon
+        if (not all(re.fullmatch(r"0|[1-9]\d{0,3}", x) for x in (low, high, crit, speed))
+                or not (elemental == "0" or PAIRS.fullmatch(elemental))
+                or not (chaos == "0" or re.fullmatch(r"[1-9]\d{0,3}-[1-9]\d{0,3}", chaos))):
+            return None
+        numbers = dict(low=int(low), high=int(high), crit=int(crit), speed=int(speed), chaos=chaos,
+                       elemental=[] if elemental == "0" else sorted(elemental.split(",")))
+        if kind == "Bow" and not (0 < numbers["low"] <= numbers["high"] and numbers["crit"] and 0 < numbers["speed"] < 500
+                                  and all(int(a) <= int(b) for a, b in (x.split("-") for x in
+                                                                        numbers["elemental"] + [chaos][:chaos != "0"]))):
+            return None
+        if kind == "Quiver" and (numbers["low"], numbers["high"], numbers["elemental"], numbers["chaos"],
+                                 numbers["crit"], numbers["speed"]) != (0, 0, [], "0", 0, 0):
+            return None
     rows, labels, claimed, proven = [], set(), 0, False
     for line, tag in zip(candidate[2:], tags):
+        if tag == "=":
+            # A fixed base implicit (card-v2 only), before any claimed or tiered row.
+            if not weapon or proven or claimed or "{" in line or not re.fullmatch(r"[a-z0-9 +%]+", key(line)):
+                return None
+            rows.append(dict(line=line, tier=False, fixed=True))
+            continue
+        two, pair = TWO.fullmatch(key(line)), TWO_TAG.fullmatch(tag)
+        if two or pair:
+            if not two or not pair:
+                return None
+            a, b = int(two[1]), int(two[2])
+            a1, a2, b1, b2 = map(int, pair.groups())
+            if not (a1 <= a <= a2 and b1 <= b <= b2 and a1 <= b1 and a2 <= b2) or (a1, b1) == (a2, b2):
+                return None
+            label = "adds to " + two[3]
+            if label in labels:
+                return None
+            labels.add(label)
+            proven = True
+            rows.append(dict(line=line, tier=True, two=f"adds {pob_side(a1, a2)} to {pob_side(b1, b2)} {two[3]}"))
+            continue
         mod = MODIFIER.fullmatch(key(line))
         span = re.fullmatch(r"([1-9]\d{0,2})-([1-9]\d{0,2}):([t?])", tag)
         if not mod or not span or bool(mod[1]) != mod[4].startswith("to "):
@@ -252,7 +359,7 @@ def card_proof(candidate, proof, root):
     if not proven:
         return None
     return dict(kind=kind, level=int(level), str=strength, dex=dexterity, int=intelligence,
-                quality=quality, armour=armour, evasion=evasion, shield=shield, rows=rows)
+                quality=quality, armour=armour, evasion=evasion, shield=shield, rows=rows, **numbers)
 
 
 def card_raw(engine, candidate, card):
@@ -261,28 +368,52 @@ def card_raw(engine, candidate, card):
     lines = [key(line) for line in base["lines"]]
     count = len(lines)
     rows = card["rows"]
-    if count > 1 or len(rows) - count not in range(1, 7) or not all(row["tier"] for row in rows[count:]):
+    # At most one implicit proven by its range. Fixed implicits (card-v2) are
+    # proven by exact equality with the base and nothing else.
+    if (sum(not row.get("fixed") for row in rows[:count]) > 1 or len(rows) - count not in range(1, 7)
+            or not all(row["tier"] for row in rows[count:])):
         return None
     for line, row in zip(lines, rows):
+        if "two" in row:
+            return None
+        if row.get("fixed"):
+            if line != key(row["line"]):
+                return None
+            continue
         shown = re.sub(r"[1-9]\d{0,2}", f"({row['low']}-{row['high']})", key(row["line"]), count=1)
         if line != shown:
             return None
+    if card["kind"] == "Bow" and card["quality"] > 20 and QUALITY not in lines:
+        return None
     card["implicits"] = count
-    quality = ["Quality: " + str(card["quality"])] if card["kind"] in ARMOUR else []
+    # Always write the quality: PoB assumes a default quality for weapons otherwise.
+    quality = ["Quality: " + str(card["quality"])] if card["kind"] in ARMOUR | {"Bow", "Quiver"} else []
     return "\n".join(["Rarity: RARE", *candidate[:2], *quality, "LevelReq: " + str(card["level"]),
                       "Implicits: " + str(count), *candidate[2:]])
+
+
+def lua(engine, code, label):
+    """Run one of the pob_range.lua functions and decode its JSON answer."""
+    host = engine._session.host
+    host._dostring(code, label)
+    try:
+        return json.loads(host.lua.lua_tolstring(host.state, -1, None))
+    finally:
+        host.lua.lua_settop(host.state, 0)
 
 
 def computed(engine, raw):
     """PoB's own quality and local defences for the item built from the card."""
     if not re.fullmatch(r"[A-Za-z0-9 +%:'\n-]+", raw):
         return None
-    host = engine._session.host
-    host._dostring("return frostCard([==[" + raw + "]==])", "card defences")
-    try:
-        return json.loads(host.lua.lua_tolstring(host.state, -1, None))
-    finally:
-        host.lua.lua_settop(host.state, 0)
+    return lua(engine, "return frostCard([==[" + raw + "]==])", "card defences")
+
+
+def affixes(engine, base, line):
+    """How many of PoB's item modifiers have this exact text and can roll on the base."""
+    if not re.fullmatch(r"[a-z]+(?: [a-z]+){0,3}", key(base)) or not re.fullmatch(r"[a-z0-9 ()-]+", line):
+        return None
+    return lua(engine, "return frostAffix([==[" + base + "]==], [==[" + line + "]==])", "modifier lookup")
 
 
 def card_matches(engine, raw, candidate, card, item):
@@ -297,9 +428,26 @@ def card_matches(engine, raw, candidate, card, item):
             or [key(r["line"]) for r in rows.get("implicit", [])] != [key(x) for x in candidate[2:2 + count]]
             or [key(r["line"]) for r in rows.get("explicit", [])] != [key(x) for x in candidate[2 + count:]]):
         return False
+    # A two-number row: PoB's own modifier data must hold exactly one modifier
+    # with these four endpoints that can roll on this base.
+    for row in card["rows"]:
+        if "two" in row and affixes(engine, candidate[1], row["two"]) != 1:
+            return False
     seen = computed(engine, raw)
-    return bool(seen) and seen.get("ward") == 0 and all(seen.get(field) == card[name] for field, name in (
-        ("quality", "quality"), ("armour", "armour"), ("evasion", "evasion"), ("energy_shield", "shield")))
+    if not seen or seen.get("ward") != 0 or not all(seen.get(field) == card[name] for field, name in (
+            ("quality", "quality"), ("armour", "armour"), ("evasion", "evasion"), ("energy_shield", "shield"))):
+        return False
+    if card["kind"] not in WEAPON_ENGINE_SLOT:
+        return True
+    # card-v2: PoB's own weapon numbers for the item built from the card.
+    pairs = sorted(f"{seen.get(e + '_min')}-{seen.get(e + '_max')}" for e in ("fire", "cold", "lightning")
+                   if seen.get(e + "_max"))
+    speed = seen.get("speed")
+    return (seen.get("physical_min") == card["low"] and seen.get("physical_max") == card["high"]
+            and (f"{seen.get('chaos_min')}-{seen.get('chaos_max')}" if seen.get("chaos_max") else "0") == card["chaos"]
+            and pairs == card["elemental"]
+            and isinstance(seen.get("crit"), (int, float)) and round(seen["crit"] * 100) == card["crit"]
+            and isinstance(speed, (int, float)) and abs(speed - card["speed"] / 100) <= 0.01001)
 
 
 def attributes_met(result, card):
@@ -347,6 +495,12 @@ def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
     engine.load_build(path, context="MAP")
     if engine.loaded_source.data != data:
         return UNVERIFIED
+    # Saved items with filled runes (the Greatbow keeps its own check in verify_bow).
+    saved = [text for text, seen in ((next(t for t in items if matches(t, worn)), worn),
+                                     (None if fresh else raw, candidate))
+             if text and key(seen[1]) != "greatbow" and has_runes(text)]
+    if saved and (bonded_usable(engine) or not all(saved_runes_kept(engine, text) for text in saved)):
+        return UNVERIFIED
     if fresh and card:
         raw = card_raw(engine, candidate, card)
         if not raw:
@@ -371,12 +525,12 @@ def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
     slots = [x["slot"] for x in engine.get_equipment()["equipment"]
              if x.get("equipped") and x["slot"] in parsed["compatible_slots"]
              and matches(x.get("raw") or "", worn)]
-    if len(slots) != 1:
+    if len(slots) != 1 or (card and WEAPON_ENGINE_SLOT.get(card["kind"], slots[0]) != slots[0]):
         return UNVERIFIED
     range_check = "greatbow" in (key(worn[1]), key(candidate[1]))
     if range_check:
         worn_raw = next(text for text in items if matches(text, worn))
-        result = bow_swap(engine, slots[0], raw, worn_raw, worn, candidate)
+        result = bow_swap(engine, slots[0], raw, worn_raw, worn, candidate, card if fresh else None)
         if not result:
             return UNVERIFIED
     else:

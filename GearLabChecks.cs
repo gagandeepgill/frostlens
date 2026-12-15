@@ -155,6 +155,19 @@ static class GearLabChecks {
             "Requires: Level 75, 80 Dex","+205 (200-214) to maximum Life","+43 (41-45)% to Lightning Resistance"},
         new[]{"Rift Grip","Suede Bracers","Gloves","Evasion Rating: 150","Requires: Level 60, 50 Dex",
             "15 (14-16)% increased Attack Speed","+500 (451-550) to Accuracy Rating"},
+        // Two-number row (step 2, PR B): Icy is (5-6) to (9-11) in PoB, sum 14-17 in rolls.tsv.
+        new[]{"Frost Grip","Suede Bracers","Gloves","Evasion Rating: 150","Requires: Level 60, 50 Dex",
+            "Adds 6(5-6) to 10(9-11) Cold Damage to Attacks","+500 (451-550) to Accuracy Rating"},
+        // card-v2 (step 2, PR C). Numbers are PoB 0.26.0's for these cards: Adherent Bow 35-59 base,
+        // 120% increased and Q20 gives 92-156; Greatbow 33-68 at Q40 gives 102-209.
+        new[]{"Storm Branch","Adherent Bow","Bow","Quality: +20%","Physical Damage: 92-156","Chaos Damage: 14-32",
+            "Critical Hit Chance: 5.00%","Attacks per Second: 1.20","Requires: Level 59, 104 Dex",
+            "120 (110-134)% increased Physical Damage","+500 (451-550) to Accuracy Rating"},
+        new[]{"Winter Branch","Greatbow","Bow","Quality: +40%","Physical Damage: 102-209","Critical Hit Chance: 6.50%",
+            "Attacks per Second: 1.10","Requires: Level 58, 66 Str, 66 Dex","+20% to Maximum Quality","50% reduced Projectile Range",
+            "120 (110-134)% increased Physical Damage","+500 (451-550) to Accuracy Rating"},
+        new[]{"Grim Sheath","Broadhead Quiver","Quiver","Requires: Level 65","Adds 1 to 3 Physical Damage to Attacks",
+            "Adds 6(5-6) to 10(9-11) Cold Damage to Attacks","+500 (451-550) to Accuracy Rating"},
         new[]{"Gale Stride","Laced Boots","Boots","Quality: +12%","Evasion Rating: 260","Requires: Level 65, 17 Dex",
             "+110 (100-119) to maximum Life","+38 (36-40)% to Cold Resistance","+150 (147-176) to Evasion Rating"},
     };
@@ -209,6 +222,48 @@ static class GearLabChecks {
             rows[5]=change;
             expect(rejected(Detailed(model,rows)),"uncertain explicit "+change);
         }
+        // Two-number rows: each number in its own range, lows before highs, one tier at the item level.
+        var grip=cards.First(c=>c[0]=="Frost Grip");
+        var gripRow=Array.FindIndex(grip,x=>x.StartsWith("Adds "));
+        expect(Detailed(model,grip).CardProof[10]=="5-6/9-11:t","two-number row carries its four endpoints");
+        foreach(var change in new[]{"Adds 7(5-6) to 10(9-11) Cold Damage to Attacks","Adds 6(5-6) to 12(9-11) Cold Damage to Attacks",
+            "Adds 10(9-11) to 6(5-6) Cold Damage to Attacks","Adds 6 to 10(9-11) Cold Damage to Attacks",
+            "Adds 6 to 10 Cold Damage to Attacks","Adds 6(5-6) to 10(9-12) Cold Damage to Attacks",
+            "Adds 6(6-5) to 10(9-11) Cold Damage to Attacks","Adds 6(5-6) to 10(9-11) Cold Damage"}){
+            var rows=(string[])grip.Clone();
+            rows[gripRow]=change;
+            expect(rejected(Detailed(model,rows)),"two-number row "+change);
+        }
+        var early=grip.Take(4).Concat(new[]{"Item Level: 10"}).Concat(grip.Skip(4)).ToArray();
+        expect(rejected(Detailed(model,early)),"two-number tier above the item level");
+        var fixedSide=(string[])grip.Clone();
+        fixedSide[gripRow]="Adds 1 to 5(4-6) Lightning Damage to Attacks";
+        var humming=Detailed(model,fixedSide);
+        expect(!rejected(humming) && humming.CardProof[10]=="1-1/4-6:t","a side with one value prints without a range");
+        // card-v2: bows and quivers carry their printed properties and fixed implicits ("=").
+        Func<string,string[]> card2=name=>cards.First(c=>c[0]==name);
+        expect(string.Join("|",Detailed(model,card2("Storm Branch")).CardProof)==
+            "card-v2|bows|59|0|104|0|20|0|0|0|92|156|0|14-32|500|120|110-134:t|451-550:t","bow proof");
+        expect(string.Join("|",Detailed(model,card2("Winter Branch")).CardProof)==
+            "card-v2|bows|58|66|66|0|40|0|0|0|102|209|0|0|650|110|=|=|110-134:t|451-550:t","Greatbow proof keeps the range penalty");
+        expect(string.Join("|",Detailed(model,card2("Grim Sheath")).CardProof)==
+            "card-v2|quivers|65|0|0|0|0|0|0|0|0|0|0|0|0|0|=|5-6/9-11:t|451-550:t","quiver proof");
+        foreach(var change in new[]{"Critical Hit Chance: 5.0%","Attacks per Second: 1.2","Physical Damage: 92","Chaos Damage: 32-14"}){
+            var rows=card2("Storm Branch").Select(x=>x.StartsWith(change.Split(':')[0])?change:x).ToArray();
+            expect(rejected(Detailed(model,rows)),"bow property "+change);
+        }
+        var noCrit=card2("Storm Branch").Where(x=>!x.StartsWith("Critical")).ToArray();
+        expect(rejected(Detailed(model,noCrit)),"a bow card without its critical hit chance");
+        var elemental=card2("Storm Branch").Select(x=>x.StartsWith("Chaos")?"Elemental Damage: 6-10, 1-20":x).ToArray();
+        var elementalBow=Detailed(model,elemental);
+        expect(!rejected(elementalBow) && elementalBow.CardProof[12]=="6-10,1-20" && elementalBow.CardProof[13]=="0","elemental pairs as printed");
+        var late=card2("Winter Branch").ToList();
+        late.RemoveAt(9);
+        late.Add("50% reduced Projectile Range");
+        expect(rejected(Detailed(model,late.ToArray())),"a fixed implicit after a tiered row");
+        var bowWorn=model.Read(new[]{"Old Branch","Adherent Bow","100% increased Physical Damage","10% increased Attack Speed"},Build.Defaults()[0]);
+        var bowRequest=PobSwap.Request("build.xml",bowWorn,Detailed(model,card2("Winter Branch")));
+        expect(bowRequest.Contains("[\"Winter Branch\",\"Greatbow\",\"+20% to Maximum Quality\""),"a Greatbow card sends rows only; the proof carries quality and damage");
         var seven=advanced.Concat(new[]{"+20 (18-21) to Strength"}).ToArray();
         expect(rejected(Detailed(model,seven)),"seven explicit rows");
         var low=advanced.Take(3).Concat(new[]{"Item Level: 15"}).Concat(advanced.Skip(3)).ToArray();
@@ -294,6 +349,17 @@ static class GearLabChecks {
         Console.WriteLine(result);
         expect(result.Contains("Spark") && result.Contains("EHP -2.1%"),"new ring absent from saved XML");
         expect(PobSwap.Fingerprint(build.PobPath)==hash,"saved file unchanged");
+        // A two-number row checked against PoB's own modifier data.
+        var adds=(string[])advanced.Clone();
+        adds[10]="Adds 6(5-6) to 10(9-11) Cold Damage to Attacks";
+        var addsRing=Detailed(model,adds);
+        expect(addsRing!=null && addsRing.CardProof!=null && addsRing.CardProof.Last()=="5-6/9-11:t","two-number ring row proven by the reader");
+        string two=PobSwap.Run(PobSwap.Request(build.PobPath,old,addsRing),CancellationToken.None);
+        Console.WriteLine(two);
+        expect(two.StartsWith("PoB map · new item · ") && two.Contains("Spark"),"two-number row found once in PoB's modifier data");
+        addsRing.CardProof[addsRing.CardProof.Length-1]="5-6/9-12:t";
+        expect(PobSwap.Run(PobSwap.Request(build.PobPath,old,addsRing),CancellationToken.None)
+            .Contains("unavailable"),"four endpoints PoB does not have");
         var partial=Detailed(model,advanced.Take(advanced.Length-1).ToArray(),drawn:advanced);
         expect(PobSwap.Run(PobSwap.Request(build.PobPath,old,partial),CancellationToken.None)
             .Contains("unavailable"),"no fallback for incomplete new ring");
@@ -334,6 +400,77 @@ static class GearLabChecks {
             expect(PobSwap.Run(PobSwap.Request(path,worn,next),CancellationToken.None)
                 .Contains("unavailable"),"worn quality must equal the printed row");
             expect(PobSwap.Fingerprint(path)==before,"worn-quality copy unchanged");
+        }finally{File.Delete(path);}
+        // Worn helmet saved with a filled Perfect Mind Rune ({enchant}{rune} and Bonded lines),
+        // against a fresh armour card that only frostCard can prove (no saved copy).
+        string helmet=System.Text.RegularExpressions.Regex.Match(xml,@"<Item id=""37""[^>]*>([^<]*)<").Groups[1].Value.Trim();
+        expect(helmet.Contains("Rune: Perfect Mind Rune") && helmet.Contains("{enchant}{rune}+50 to maximum Mana"),
+            "worn helmet carries a filled rune");
+        var wornHelmet=model.Read(new[]{"Mind Crown","Ancestral Tiara","Quality: +20%","Energy Shield: 246",
+            "Requires: Level 80, 115 Int","+50 to maximum Mana","+96 to maximum Energy Shield","+149 to maximum Mana",
+            "+174 to maximum Life","+36 to Intelligence","+45% to Fire Resistance","27% increased Energy Shield Recharge Rate"},build);
+        expect(wornHelmet!=null && wornHelmet.Quality=="20" && wornHelmet.Stats.Any(x=>x.Text=="+50 to Maximum Mana"),
+            "reader keeps a rune row without a roll range");
+        // Beaded Circlet (PoB: 35 energy shield, Level 16, 25 Int): (35+30)*1.2 = 78. The fixture
+        // character has 55 Int without a helmet, short of an Ancestral Tiara's 115.
+        var crown=Detailed(model,new[]{"Frost Circlet","Beaded Circlet","Helmet","Quality: +20%","Energy Shield: 78",
+            "Requires: Level 16, 25 Int","+30 (25-30) to maximum Energy Shield","+35 (30-39) to maximum Life",
+            "+13 (11-15)% to Fire Resistance","+10 (9-12) to Intelligence"});
+        expect(crown!=null && crown.CardProof!=null && crown.CardProof[9]=="78","fresh helmet card proven by the reader");
+        string runed=PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,crown),CancellationToken.None);
+        Console.WriteLine(runed);
+        expect(runed.StartsWith("PoB map · new item · ") && runed.Contains("Spark"),"fresh armour card through frostCard, worn helmet with a rune");
+        crown.CardProof[9]="79";
+        expect(PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,crown),CancellationToken.None)
+            .Contains("unavailable"),"printed energy shield must equal PoB's");
+        crown.CardProof[9]="78";
+        wornHelmet.Stats.RemoveAll(x=>x.Text=="+50 to Maximum Mana");
+        expect(PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,crown),CancellationToken.None)
+            .Contains("unavailable"),"worn card missing its rune row");
+        expect(PobSwap.Fingerprint(build.PobPath)==hash,"saved file unchanged after the rune checks");
+        Weapons(model,fixtures,expect);
+    }
+    // card-v2 through real PoB: the public bow and quiver build with a plain rare bow
+    // in Weapon 1 and a rare quiver in Weapon 2 (the fixture's own have fractured,
+    // desecrated, unique and corrupted lines, which never match).
+    const string plainBow="Rarity: RARE\nRiver Branch\nAdherent Bow\nItem Level: 68\nImplicits: 0\n100% increased Physical Damage\nAdds 10 to 20 Physical Damage\n10% increased Attack Speed";
+    const string plainQuiver="Rarity: RARE\nOld Sheath\nBroadhead Quiver\nItem Level: 70\nImplicits: 1\nAdds 1 to 3 Physical Damage to Attacks\n+90 to maximum Life";
+    static Item Plain(string text,string slot){
+        var lines=text.Split('\n');
+        var item=new Item{Name=lines[1],Base=lines[2],Slot=slot};
+        int start=Array.FindIndex(lines,l=>l.StartsWith("Implicits: "))+1;
+        foreach(var line in lines.Skip(start))item.Stats.Add(new Stat{Text=line});
+        return item;
+    }
+    static void Weapons(Model model,string fixtures,Action<bool,string> expect){
+        string xml=File.ReadAllText(Path.Combine(fixtures,"builds","public_corpus","core04_bow_quiver.xml"));
+        Func<string,string,string> swapItem=(id,text)=>System.Text.RegularExpressions.Regex.Replace(xml,
+            "<Item id=\""+id+"\">.*?</Item>","<Item id=\""+id+"\">"+text+"</Item>",System.Text.RegularExpressions.RegexOptions.Singleline);
+        xml=swapItem("19",plainBow);
+        xml=swapItem("25",plainQuiver);
+        string path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".xml");
+        try{
+            File.WriteAllText(path,xml,new UTF8Encoding(false));
+            string before=PobSwap.Fingerprint(path);
+            var bow=Plain(plainBow,"bows");
+            var quiver=Plain(plainQuiver,"quivers");
+            Func<string[],Item> card=name=>Detailed(model,cards.First(c=>c[0]==name[0]));
+            foreach(var name in new[]{"Storm Branch","Winter Branch","Grim Sheath"}){
+                var next=card(new[]{name});
+                expect(next!=null && next.CardProof!=null,"card-v2 proven by the reader: "+name);
+                if(next==null || next.CardProof==null)continue;
+                var worn=name=="Grim Sheath"?quiver:bow;
+                string answer=PobSwap.Run(PobSwap.Request(path,worn,next),CancellationToken.None);
+                Console.WriteLine(name+": "+answer);
+                expect(answer.StartsWith("PoB map · new item · ") && (name!="Winter Branch" || answer.Contains("(in range)")),
+                    "new "+name+" through PoB's own numbers");
+                // One printed number off: for a bow the physical damage, for a quiver a tier PoB does not have.
+                int field=name=="Grim Sheath"?next.CardProof.Length-2:10;
+                next.CardProof[field]=name=="Grim Sheath"?"5-6/9-12:t":(int.Parse(next.CardProof[10])-1).ToString();
+                expect(PobSwap.Run(PobSwap.Request(path,worn,next),CancellationToken.None).Contains("unavailable"),
+                    "a number PoB does not compute: "+name);
+            }
+            expect(PobSwap.Fingerprint(path)==before,"bow and quiver copy unchanged");
         }finally{File.Delete(path);}
     }
 }
