@@ -222,7 +222,9 @@ partial class Check {
             Expect(pair.Checklist.Pick.Action=="Use candidate if your gear allows" && pair.Checklist.Pick.Reason=="−12% Fire resist  ·  −3 Dex",
                 "show both conditions even when all targets match");
             Expect(pair.Verdict.Title==VerdictBanner.Keep && pair.Verdict.Winner==-1 && pair.Tagged &&
-                whole.Contains(box) && whole.Top<pair.Cards.Top+60,"keep yours, with a tag above each boot card");
+                whole.Contains(box) && pair.LeftTagBox.Bottom<=pair.LeftCard.Top && pair.RightTagBox.Bottom<=pair.RightCard.Top &&
+                whole.Top==Math.Min(pair.LeftTagBox.Top,pair.RightTagBox.Top),
+                "keep yours, with a tag above each boot card "+pair.LeftCard+" "+pair.LeftTagBox+" "+pair.RightTagBox);
             using(var warning=pair.Render(box.Size)){
                 CheckBanner(warning,false);
             }
