@@ -171,8 +171,11 @@ static class ReplayCards {
         public CaseFile I(string frame,Point p){Lines.Add("step I     "+frame+" "+p.X+" "+p.Y);return this;}
         public CaseFile Step(string gesture,string frame,Point p){Lines.Add("step "+gesture.PadRight(5)+" "+frame+" "+p.X+" "+p.Y);return this;}
         public CaseFile Expect(string field,string value){Lines.Add("expect "+field+" "+value);return this;}
-        public CaseFile Seed(){Lines.Add("seed all");return this;}
-        public CaseFile CleanI(){return I("panel.png",PanelPointer).Expect("checked","10").Expect("pending","none").Seed();}
+        // A save of the same item under the pointer would make Alt a re-read of it, so the
+        // hovered slot is left unsaved: a partial re-read must not overwrite a full save.
+        public CaseFile Seed(string except){
+            Lines.Add("seed "+(except==null?"all":string.Join(",",Names.Where(n=>n!=except))));return this;}
+        public CaseFile CleanI(string except=null){return I("panel.png",PanelPointer).Expect("checked","10").Expect("pending","none").Seed(except);}
     }
     // I is pressed with the pointer in the backpack, below every worn slot.
     static readonly Point PanelPointer=P(2300,1000);
@@ -190,7 +193,7 @@ static class ReplayCards {
             var p=Centre(i);
             using(var s=new Scene(false)){WornCard(s,i);KeyHint(s,p,i);Pointer(s,p);Save(s,folder,"alt-"+Names[i]+".png");}
             cases.Add(new CaseFile{Name="alt-"+Names[i]+"-centre",Note="Alt on the worn "+Names[i]+", pointer on the icon, key hint beside it."}
-                .CleanI().Step("Alt","alt-"+Names[i]+".png",p).Expect("read","yes").Expect("saved",Names[i]).Expect("pending","none"));
+                .CleanI(Names[i]).Step("Alt","alt-"+Names[i]+".png",p).Expect("read","yes").Expect("saved",Names[i]).Expect("pending","none"));
         }
         // Rims of the small squares: the game keeps the tooltip anywhere inside its hover square.
         foreach(var name in new[]{"amulet","ring1","ring2"}){
@@ -201,7 +204,7 @@ static class ReplayCards {
                 string frame="alt-"+name+"-"+c.Key+".png";
                 using(var s=new Scene(false)){WornCard(s,i);KeyHint(s,c.Value,i);Pointer(s,c.Value);Save(s,folder,frame);}
                 cases.Add(new CaseFile{Name="alt-"+name+"-rim-"+c.Key,Note="Alt with the pointer 2 px inside the "+c.Key+" corner of the game's "+name+" hover square."}
-                    .CleanI().Step("Alt",frame,c.Value).Expect("read","yes").Expect("saved",name+" any").Expect("pending","none"));
+                    .CleanI(name).Step("Alt",frame,c.Value).Expect("read","yes").Expect("saved",name+" any").Expect("pending","none"));
             }
         }
         // The key hint over a neighbour: body armour's hint lies over the amulet and Ring 2 column.
@@ -209,7 +212,7 @@ static class ReplayCards {
             int body=Slot("body");var p=Centre(body);
             using(var s=new Scene(false)){WornCard(s,body);KeyHint(s,p,body);Pointer(s,p);Save(s,folder,"body-hint.png");}
             cases.Add(new CaseFile{Name="alt-body-hint-over-neighbour",Note="Alt on body armour: the game's key hint lies over Ring 2 / amulet (PR 74 case)."}
-                .CleanI().Step("Alt","body-hint.png",p).Expect("saved","body").Expect("pending","none"));
+                .CleanI("body").Step("Alt","body-hint.png",p).Expect("saved","body").Expect("pending","none"));
             cases.Add(new CaseFile{Name="i-body-hint-over-neighbour",Note="I with the pointer resting on body armour, card and key hint showing (audit 1: I does not skip the hint; WRONG on the 2560 clip, passes on this drawn hint)."}
                 .CleanI().I("body-hint.png",p).Expect("pending","none"));
         }
