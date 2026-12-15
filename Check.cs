@@ -65,7 +65,8 @@ partial class Check {
         if(args.Length>0 && args[0]=="slots"){
             SlotHoverChecks.Run(Expect);
             SavedReadsChecks.Run(Expect);
-            Console.WriteLine(checks+" slot hover and saved read checks passed");
+            CardWidthChecks.Run(new Model(),Expect);
+            Console.WriteLine(checks+" slot hover, saved read and card width checks passed");
             return;
         }
         if(args.Length>0 && args[0]=="trace"){
@@ -426,6 +427,7 @@ partial class Check {
         WornRetryChecks.Run(m,Expect);
         CenteredSlotChecks.Run(Expect);
         InventoryChecks.Run(m,Expect);
+        CardWidthChecks.Run(m,Expect);
         AltSlotChecks.Run(Expect);
         ReplayChecks.SelfCheck(Expect);
         ShiftFrameChecks.Run(m,Expect);

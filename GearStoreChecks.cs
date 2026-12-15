@@ -48,7 +48,7 @@ static class GearStoreChecks {
         var noCaption=Comparison.Match(old,spare,false,false,restored,Rectangle.Empty);
         expect(noCaption.Verdict.Detail.Contains("Press I") && noCaption.Verdict.Kind==GearVerdict.CheckFirst,
             "a restored inspection offers an inventory check before another Alt");
-        var manual=Comparison.Match(spare,old,false,false,restored,Rectangle.Empty,true,false,true);
+        var manual=Comparison.Match(spare,old,false,false,restored,Rectangle.Empty,true,false,-1);
         expect(!manual.TrackEquipped(restored),"manually choosing a side cannot replace stored gear");
         var marked=Comparison.Match(old,spare,false,true,restored,Rectangle.Empty);
         expect(marked.TrackEquipped(restored),"right equipped caption confirms replacement");

@@ -13,7 +13,7 @@ using System.Runtime.InteropServices;
 partial class Lens : ApplicationContext {
     readonly Marks marks=new Marks();
     Item latest;
-    bool inline=true,details,confirmLeft;
+    bool inline=true,details,guessSide=true;
     bool altEnabled=true,shiftEnabled=true,trackEquipped=true,inventoryKey=true,armed;
     Hold current;
     long captureAt;
@@ -361,8 +361,13 @@ partial class Lens : ApplicationContext {
         var p=Game.Mouse;
         if(p!=restAt){restAt=p;restSince=time.ElapsedMilliseconds;return;}
         if(time.ElapsedMilliseconds-restSince<150)return;
-        var cell=Inventory.AltArea(game.Size,new Point(p.X-game.X,p.Y-game.Y));
-        if(cell.IsEmpty || cell.Contains(slidFrom.X-game.X,slidFrom.Y-game.Y))return;
+        var at=new Point(p.X-game.X,p.Y-game.Y);
+        var from=new Point(slidFrom.X-game.X,slidFrom.Y-game.Y);
+        var cell=Inventory.AltArea(game.Size,at);
+        bool moved=!cell.IsEmpty && !cell.Contains(from);
+        // Stash and shop cells need a frame to measure; use the panel region
+        // and a move of at least one stash cell instead.
+        if(!moved && !Inventory.StashGlide(game.Size,at,from))return;
         slidShift=false;
         ShowHint(ShiftHint.Held,Rectangle.Inflate(new Rectangle(p,new Size(1,1)),game.Height/50,game.Height/50));
     }
@@ -502,7 +507,7 @@ partial class Lens : ApplicationContext {
                 }
                 if(shift){
                     var canInspect=altEnabled && trackEquipped;
-                    bool manual=confirmLeft && crop.Right==game.Right;
+                    bool manual=guessSide && crop.Left==game.Left && crop.Right==game.Right;
                     var comparison=await Task.Run(()=>Comparison.Read(b,pos,model,build,canInspect,detailed,manual));
                     if(revision!=version)return;
                     if(comparison!=null)SetHoldArea(b,pos,crop,true,hasPanel,comparison.Slot);
@@ -537,7 +542,7 @@ partial class Lens : ApplicationContext {
                 Item item=null;
                 if(!rc.IsEmpty){
                     if(rows==null)item=await Task.Run(()=>WornReader.Read(b,rc,model,build));
-                    else item=await Task.Run(()=>model.Read(rows,build));
+                    else item=await Task.Run(()=>WornReader.Wide(b,rc,rows,model,build));
                 }
                 if(hovered!=null && item!=null && (hovered=="rings2"?"rings":hovered)==item.Slot)
                     item=await WornReader.WornSlot(b,rc,model,build,item,hovered);

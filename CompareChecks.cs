@@ -51,8 +51,8 @@ partial class Check {
             Expect(view.Keys.Contains("Duration (s)") && view.Keys.Contains("Max charges") && view.Checklist.Pick==null &&
                 view.Verdict==null && view.Checklist.SwapRequest==null && !view.TrackEquipped(b),"same charm values without swapping or tracking");
             Expect(!detailed || view.Checklist.Reasons.Count>0,"detailed utility tradeoffs");
-            var neutral=Comparison.Match(life,smaller,false,false,b,Rectangle.Empty,true,detailed,true);
-            Expect(!neutral.LeftConfirmed && neutral.Delta("Life recovered")=="" && neutral.Verdict==null,"no manual side for utilities");
+            var neutral=Comparison.Match(life,smaller,false,false,b,Rectangle.Empty,true,detailed,-1);
+            Expect(!neutral.SideGuessed && neutral.Delta("Life recovered")=="" && neutral.Verdict==null,"no manual side for utilities");
             using(var frame=new Bitmap(1600,1000)){
                 var box=view.Place(frame,new Point(1500,900));
                 Expect(!box.IsEmpty,"utility comparison fits");
@@ -94,8 +94,8 @@ partial class Check {
             Expect(uncertain.Verdict.Title=="CHECK FIRST" && uncertain.Verdict.Detail.Contains("boots") &&
                 uncertain.Checklist.Pick==null && uncertain.Checklist.Rows.Count==0 && uncertain.Keys.Length==0,
                 "partial equipped boots cannot authorize a replacement, left="+left+" detailed="+detailed);
-            var manual=Comparison.Match(partial,other,false,false,build.Snapshot(),Rectangle.Empty,true,detailed,true);
-            Expect(!manual.LeftConfirmed && manual.Checklist.Pick==null && !manual.TrackEquipped(build),"manual left also rejects incomplete reading");
+            var manual=Comparison.Match(partial,other,false,false,build.Snapshot(),Rectangle.Empty,true,detailed,-1);
+            Expect(!manual.SideGuessed && manual.Checklist.Pick==null && !manual.TrackEquipped(build),"manual left also rejects incomplete reading");
             var disabled=Comparison.Match(partial,other,true,false,build.Snapshot(),Rectangle.Empty,false,detailed);
             Expect(disabled.Checklist.Pick==null && !disabled.Verdict.Detail.Contains("Alt"),"no disabled Alt prompt");
             Expect(build.SeenOnAlt("boots") && build.Saved("boots").Get("Move speed")=="30%","cancel before writeback");
@@ -131,9 +131,9 @@ partial class Check {
         neutral(worn,faster,"a manual reference cannot establish the equipped side");
         using(var scene=Pair(false)){
             var manual=Comparison.Read(scene,new Point(1550,636),model,build,true,false,true).Result;
-            Expect(manual.LeftConfirmed && manual.Delta("Life")=="+42" && !manual.TrackEquipped(build),"opted in backpack layout");
+            Expect(manual.SideGuessed && manual.Delta("Life")=="+42" && !manual.TrackEquipped(build),"opted in backpack layout");
             var unknown=Comparison.Read(scene,new Point(1430,500),model,build,true,false,true).Result;
-            Expect(unknown!=null && !unknown.LeftConfirmed && unknown.Checklist.Pick==null,"outside backpack stays neutral");
+            Expect(unknown!=null && !unknown.SideGuessed && unknown.Checklist.Pick==null,"outside backpack stays neutral");
         }
         Expect(build.Inspect("boots",worn),"confirm the worn boots with Alt");
         var saved=build.Saved("boots");
@@ -144,8 +144,8 @@ partial class Check {
             Expect(!result.TrackEquipped(build) && build.SeenOnAlt("boots") && build.Saved("boots")==saved,
                 "an inferred side never writes back or replaces Alt confirmation");
         }
-        var confirmed=Comparison.Match(faster,worn,false,false,build,Rectangle.Empty,true,false,true);
-        Expect(!confirmed.LeftConfirmed && confirmed.Delta("Life")=="+42","Alt match overrides layout");
+        var confirmed=Comparison.Match(faster,worn,false,false,build,Rectangle.Empty,true,false,-1);
+        Expect(!confirmed.SideGuessed && confirmed.Delta("Life")=="+42","Alt match overrides layout");
         var disabled=Comparison.Match(worn,faster,false,false,build,Rectangle.Empty,false);
         Expect(disabled.Checklist.Pick==null && !disabled.Verdict.Detail.Contains("Alt"),
             "disabled tracking gives no Alt prompt or inferred side");
@@ -201,8 +201,8 @@ partial class Check {
         neutral(ring,read(new[]{"Silver Band","Iron Ring","+79 to maximum Life","+30% to Cold Resistance"}),
             "one known ring does not establish the comparison position");
         var notManual=Comparison.Match(ring,read(new[]{"Silver Band","Iron Ring","+79 to maximum Life","+30% to Cold Resistance"}),
-            false,false,build,Rectangle.Empty,true,false,true);
-        Expect(!notManual.LeftConfirmed && notManual.Checklist.Pick==null,"never infer ring position from manual left");
+            false,false,build,Rectangle.Empty,true,false,-1);
+        Expect(!notManual.SideGuessed && notManual.Checklist.Pick==null,"never infer ring position from manual left");
         build.Inventory.Pending.UnionWith(new[]{"rings","rings2","belts"});
         build.FilterChanges();
         Expect(build.Inventory.Pending.SetEquals(new[]{"rings"}),"ring changes respect each position's own reference");
