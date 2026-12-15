@@ -25,4 +25,4 @@ Hover an identified item and hold **Alt**. Read the short check by the tooltip f
 - [Gear references and build references](docs/guide/gear-references.md), including [loading your equipped gear](docs/guide/gear-references.md#load-your-equipped-gear-together)
 - [Visible fit and saved PoB swaps](docs/guide/pob-swaps.md)
 - [Build and validation](docs/build.md)
-- Dated check notes: [gear and inventory](docs/testing/2026-12-14-gear-inventory-checks.md), [Shift, Alt and bows](docs/testing/2026-12-14-shift-alt-checks.md), [layout and guide](docs/testing/2026-12-14-layout-and-guide-checks.md), [saved reads tick](docs/testing/2026-12-15-saved-reads.md)
+- Dated check notes: [gear and inventory](docs/testing/2026-12-14-gear-inventory-checks.md), [Shift, Alt and bows](docs/testing/2026-12-14-shift-alt-checks.md), [layout and guide](docs/testing/2026-12-14-layout-and-guide-checks.md), [saved reads tick](docs/testing/2026-12-15-saved-reads.md), [clip replay](docs/testing/2026-12-15-clip-replay.md), [deploy gate](docs/testing/2026-12-15-deploy-gate.md)

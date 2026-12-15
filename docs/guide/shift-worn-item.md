@@ -4,7 +4,7 @@ Part of the [FrostLens player guide](../../README.md#guides).
 
 **Hold Shift over the spare item.** The item you wear can appear on either side as the tooltips move. If the banner says **WORN ITEM UNKNOWN**, the two columns still show visible stats. The first line highlights a difference on each side when available. It does not rank the items.
 
-1. Release Shift. In the equipment slots above your backpack, hover the item you wear and hold **Alt**. Look for **Saved** and the slot count. A **Partial** result cannot confirm which side is equipped.
+1. Release Shift. In the equipment slots above your backpack, hover the item you wear and hold **Alt**. Look for **Saved** on the card; the tray shows `Gear saved: n of 10`. A **Partial** result cannot confirm which side is equipped.
 2. Release Alt. Move to the spare in your backpack or stash and hold **Shift**. **Worn · Alt match** identifies the equipped column. Repeat after a swap.
 
 If Shift has already seen an Alt inspection but cannot match the item, it explains the problem. Check the two names and rolls before swapping. An unchanged Equipped caption preserves an earlier Alt match. A changed item needs a new inspection.
