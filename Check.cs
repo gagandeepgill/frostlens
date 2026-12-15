@@ -24,6 +24,7 @@ partial class Check {
         "replay <folder>            whole-app replay of private game frames (.case files)",
         "replay-cards <folder>      draw 1920x1080 test cards and cases into folder, then replay them",
         "trace                      --check-hover trace, key guard, focus and Alt slide checks (no OCR)",
+        "poll-cost                  time the key and window looks each timer pulse makes (real Windows calls)",
         "shift-preview <frame>      Shift comparison on a saved frame",
         "shift-checklist <frame>    Shift checklist on a saved frame",
         "shift-pick <folder>        picks on saved frames",
@@ -37,6 +38,29 @@ partial class Check {
         Console.Error.WriteLine("Unknown Check.exe mode \""+mode+"\" (or it is missing its folder or frame). Valid modes:");
         foreach(var line in Modes)Console.Error.WriteLine("  "+line);
         Environment.Exit(2);
+    }
+    // What the always-on key timer costs, with the real Windows calls (no
+    // mock). A pulse looks at the keys every 15 ms in game; a tick, at most
+    // every 60 ms or on a key change, also checks the front window. With no
+    // game on the machine the window check stops at the title, so a tick in
+    // game costs a little more (client rectangle and pointer).
+    static void PollCost(){
+        Game.Mock=false;
+        const int n=20000;
+        Hold sink=Hold.None;Rectangle rect;bool any=false;
+        for(int i=0;i<500;i++){sink=Game.Inspection;any|=Game.Active(out rect);}
+        var watch=Stopwatch.StartNew();
+        for(int i=0;i<n;i++)sink=Game.Inspection;
+        double keys=watch.Elapsed.TotalMilliseconds*1000/n;
+        watch.Restart();
+        for(int i=0;i<n;i++)any|=Game.Active(out rect);
+        double window=watch.Elapsed.TotalMilliseconds*1000/n;
+        // In game: 1000/15 pulses a second look at the keys; 1000/60 ticks
+        // a second add the window check and look at the keys again.
+        double perSecond=keys*1000/15+(window+keys)*1000/60;
+        Console.WriteLine("Key look "+keys.ToString("0.0")+" us, window check "+window.ToString("0.0")+" us (other window in front"+(any?", game found":"")+")");
+        Console.WriteLine("poll-cost: about "+(perSecond/1000).ToString("0.00")+" ms CPU per second in game ("+(perSecond/10000).ToString("0.000")+"% of one core); last key state "+sink);
+        Expect(perSecond<10000,"the key timer stays under 1% of one core");
     }
     [STAThread] public static void Main(string[] args){
         if(args.Length>0 && args[0]=="gear-store"){
@@ -84,6 +108,7 @@ partial class Check {
             Console.WriteLine(checks+" trace, key guard, focus and Alt slide checks passed");
             return;
         }
+        if(args.Length>0 && args[0]=="poll-cost"){PollCost();return;}
         if(args.Length>0 && args[0]=="gear-lab"){
             GreatbowChecks(new Model());
             GearLabChecks.Run(new Model(),Expect);

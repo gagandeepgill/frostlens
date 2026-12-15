@@ -41,7 +41,43 @@ partial class Lens : ApplicationContext {
     Point slidFrom,restAt;
     long restSince,hintUntil;
     HoverTrace trace;
-    bool Tracing{get{return trace!=null && time.Elapsed.TotalMinutes<10;}}
+    // The trace runs 10 minutes from the first "Game found" (loading in can
+    // take a while), 60 minutes after start at the latest, then writes one
+    // last line with this process's CPU time, tick count and longest gap.
+    bool Tracing{get{return trace!=null && !traceEnded;}}
+    bool traceEnded,fromFocus;
+    long traceFrom=-1,lastPulse=-1,holdGap,longestGap,ticks,clockShift;
+    Hold gapHold;
+    internal const long TraceMs=10*60000,TraceCapMs=60*60000;
+    void TraceWindow(){
+        if(!Tracing)return;
+        long now=time.ElapsedMilliseconds+clockShift;
+        if(now>=TraceCapMs)EndTrace("60 minutes after start");
+        else if(traceFrom>=0 && now-traceFrom>=TraceMs)EndTrace("10 minutes after the game was found");
+    }
+    void EndTrace(string why){
+        if(!Tracing)return;
+        long cpu=-1;
+        try{using(var self=Process.GetCurrentProcess())cpu=(long)self.TotalProcessorTime.TotalMilliseconds;}catch(Exception){}
+        TraceHover("Trace ended ("+why+"): process CPU "+cpu+" ms, ticks "+ticks+", longest gap in a hold "+longestGap+" ms");
+        traceEnded=true;
+    }
+    // Gaps between timer pulses while a key is held. Pulses are 15 ms apart
+    // in game, so a long gap means the UI thread stalled (screen copy, overlay).
+    void TraceGap(long now){
+        if(!Tracing)return;
+        if(current!=Hold.None && lastPulse>=0)holdGap=Math.Max(holdGap,now-lastPulse);
+        lastPulse=now;
+    }
+    void TraceHoldEnd(){
+        if(!Tracing)return;
+        if(gapHold!=Hold.None && current!=gapHold){
+            TraceHover("Hold "+gapHold+" longest gap "+holdGap+" ms");
+            longestGap=Math.Max(longestGap,holdGap);
+            holdGap=0;
+        }
+        gapHold=current;
+    }
     void TraceHover(string state){
         if(Tracing)trace.Write(time.ElapsedMilliseconds,state);
     }
@@ -119,6 +155,8 @@ partial class Lens : ApplicationContext {
     public void TestExpire(){expires=0;TestTick();}
     public void TestPulse(){Pulse(null,EventArgs.Empty);}
     public void TestFocus(){Foreground();}
+    public void TestClock(long ms){clockShift=ms;}
+    public void TestEndTrace(){EndTrace("FrostLens exited");}
     public int TestInterval {get{return timer.Interval;}}
     public void TestTick(){Tick(null,EventArgs.Empty);}
     public void TestTrace(System.IO.TextWriter sink){StartTrace(new HoverTrace(sink),true);}
@@ -273,12 +311,14 @@ partial class Lens : ApplicationContext {
         bool watch=!lastGame.IsEmpty && !paused && !choosing && FastPoll;
         var gesture=watch?Game.Inspection:Hold.None;
         bool due=captureAt!=0 && !busy && time.ElapsedMilliseconds>=captureAt;
+        TraceGap(time.ElapsedMilliseconds);
         // Game in front, pointer outside it: look on every pulse so the
         // neutral sample is taken within one pulse of the pointer coming in.
         bool outside=gameFront && lastGame.IsEmpty && FastPoll;
         if(!due && !outside && time.ElapsedMilliseconds<nextTick && gesture==lastGesture)return;
         lastGesture=gesture;
         Tick(sender,e);
+        TraceHoldEnd();
         nextTick=time.ElapsedMilliseconds+60;
         timer.Interval=(!lastGame.IsEmpty || gameFront) && FastPoll?15:65;
     }
@@ -286,11 +326,14 @@ partial class Lens : ApplicationContext {
     // UI thread, from inside a native callback: nothing may escape it.
     void Foreground(){
         if(closing)return;
-        try{nextTick=0;Pulse(null,EventArgs.Empty);}
+        try{nextTick=0;fromFocus=true;Pulse(null,EventArgs.Empty);}
         catch(Exception ex){Recover(ex);}
+        finally{fromFocus=false;}
     }
     void Tick(object sender,EventArgs e){
         if(closing)return;
+        ticks++;
+        TraceWindow();
         if(Tracing)TraceChange("dialog",choosing?"Dialog open (build picker or a tray dialog), keys ignored":"Dialog closed");
         if(choosing){Status("Dialog open, checks paused");return;}
         if(pob!=null && simulation==null && time.ElapsedMilliseconds>=retirePob)ClosePob();
@@ -316,7 +359,10 @@ partial class Lens : ApplicationContext {
             if(!lastGame.IsEmpty){Reset();lastGame=Rectangle.Empty;}
             Status(paused?"Paused":"Waiting for Path of Exile 2");return;
         }
-        if(Tracing)TraceChange("wait","Game found "+game.Width+"x"+game.Height);
+        if(Tracing){
+            if(traceFrom<0)traceFrom=time.ElapsedMilliseconds+clockShift;
+            TraceChange("wait","Game found "+game.Width+"x"+game.Height+(fromFocus?" (focus event)":" (timer)"));
+        }
         if(game!=lastGame){Reset();lastGame=game;slidKey=Hold.None;}
         if(hintUntil!=0 && time.ElapsedMilliseconds>=hintUntil){hintUntil=0;marks.Hide();}
         var down=Game.Inspection;
@@ -607,6 +653,7 @@ partial class Lens : ApplicationContext {
         }finally{if(!closing)SaveGear();busy=false;HandRead(shot);}
     }
     protected override void ExitThreadCore(){
+        EndTrace("FrostLens exited");
         closing=true;Game.StopFocus();profiles.SaveGear();reads.Flush(2000);version++;if(simulation!=null)simulation.Cancel();ClosePob();timer.Stop();timer.Dispose();marks.Dispose();panel.Dispose();request.Dispose();
         tray.Visible=false;tray.Icon.Dispose();tray.ContextMenuStrip.Dispose();tray.Dispose();
         base.ExitThreadCore();
