@@ -471,7 +471,7 @@ sealed class InventorySummary {
         warning=pending.Length>0 || count<10 || build.DifferentImport || build.PartialCount>0;
         if(pending.Length>0){
             int shown=build.DifferentImport?1:3;
-            Detail=(build.DifferentImport?"Different import  ·  Recheck ":"Recheck  ·  ")+string.Join(", ",pending.Take(shown));
+            Detail=(build.DifferentImport?"Different import  ·  Hold Alt again on ":"Hold Alt again  ·  ")+string.Join(", ",pending.Take(shown));
             if(pending.Length>shown)Detail+=" +"+(pending.Length-shown);
         }else if(count==0)Detail="Equipment area obscured";
         else if(count<10)Detail="Some slots were hidden";
