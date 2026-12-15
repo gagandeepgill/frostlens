@@ -229,7 +229,7 @@ sealed class Comparison {
             basis.Top-box.Bottom<=8*basis.Height &&
             Math.Abs(box.Left+box.Width/2-basis.Left-basis.Width/2)<=4*basis.Height;
     }
-    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true,bool detailed=false,bool guessSide=false){
+    public static async Task<Comparison> Read(Bitmap frame,Point mouse,Model model,Build build,bool altEnabled=true,bool detailed=false,bool guessSide=false,Action<string> why=null){
         int h=frame.Height;
         var a=Detect.Find(frame,mouse,h);
         if(a.IsEmpty)return null;
@@ -284,7 +284,22 @@ sealed class Comparison {
         // backpack and on the right in the stash or a shop. Never apply it
         // elsewhere or when a caption is partially readable.
         int usual=guessSide && noMarker?UsualSide(frame.Size,mouse):0;
-        return Match(l,r,Caption(first,l),Caption(second,r),build,cards,noMarker && altEnabled,detailed,usual);
+        var pair=Match(l,r,Caption(first,l),Caption(second,r),build,cards,noMarker && altEnabled,detailed,usual);
+        // Windows OCR can drop a leading "20%". When that leaves the pair with
+        // no shared stat, re-read the unclear values of each card from this
+        // same capture, as Alt does (WornReader.WornRead), and match again.
+        if((pair==null || pair.Keys.Length==0) && l!=null && r!=null &&
+            (l.State=="Check reading" || r.State=="Check reading")){
+            var l2=await WornReader.WornRead(frame,a,model,build,l).ConfigureAwait(false);
+            var r2=await WornReader.WornRead(frame,b,model,build,r).ConfigureAwait(false);
+            if(!ReferenceEquals(l2,l) || !ReferenceEquals(r2,r)){
+                var again=Match(l2,r2,Caption(first,l2),Caption(second,r2),build,cards,noMarker && altEnabled,detailed,usual);
+                if(again!=null && (pair==null || again.Keys.Length>0))pair=again;
+            }
+        }
+        // Both items read as the same type but share nothing to compare.
+        if(pair==null && why!=null && l!=null && r!=null && l.Slot==r.Slot)why("No shared stats to compare on these two items");
+        return pair;
     }
 #if TEST
     // What OCR returned for each card of the last Shift read, and which stats
