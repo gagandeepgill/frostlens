@@ -222,6 +222,10 @@ class Check {
                 var tint=warning.GetPixel(36,20);
                 Expect(tint.R>=95 && tint.R>tint.G && tint.G>tint.B*2,"visible amber banner when losing resistance and Dexterity");
             }
+            Expect(box.Top>=590 && box.Top<=625 && Math.Abs(box.Left+box.Right-2*960)<=5,
+                "Shift hugs the last modifier, not OCR padding "+box);
+            using(var g=Graphics.FromImage(frame))g.FillRectangle(Brushes.Gold,box.Left,box.Top+10,box.Width,20);
+            Expect(pair.Place(frame,pointer)==box,"textured inventory below stays centered");
             Expect(box.Height>=320,"room for the build pick, its condition and all five readings");
             Expect(box.Height>200 && pair.Checklist.Total==3 && pair.Checklist.Left==3 && pair.Checklist.Right==3,"five shared rows and the Early boots checklist");
             Expect(!box.IsEmpty && !box.IntersectsWith(pair.Cards) && !box.Contains(pointer),"card placement");
@@ -280,6 +284,13 @@ class Check {
             using(var layer=switched.Render(box.Size))Expect(layer.Width==360,"minimum size");
             using(var g=Graphics.FromImage(frame))g.Clear(Color.DarkGoldenrod);
             Expect(switched.Place(frame,Point.Empty)==box,"keep visible rows on a bright background");
+            var low=new Rectangle(40,280,690,240);
+            var compact=Comparison.Match(a,b,true,false,build,low);
+            var under=compact.Place(frame,Point.Empty);
+            Expect(under.Top==525 && under.Right<=800 && under.Bottom<=600 && under.Left+under.Right==low.Left+low.Right,
+                "keep the verdict below a low pair even with room above");
+            var moved=compact.Place(frame,new Point(385,530));
+            Expect(!moved.IsEmpty && moved.Bottom<=low.Top && !moved.IntersectsWith(low),"blocked bottom uses safe fallback");
             Expect(Comparison.Match(a,b,true,false,build,new Rectangle(0,0,800,600)).Place(frame,Point.Empty).IsEmpty,"skip when no space");
         }
     }

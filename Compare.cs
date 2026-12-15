@@ -151,6 +151,7 @@ sealed class Comparison {
             Math.Min(a.Bottom,b.Bottom)-Math.Max(a.Top,b.Top)<h*.055)return null;
         // Separate adjacent cards before OCR. Keep room for the equipped caption.
         int split=(a.Right+b.Left)/2;
+        int detectedBottom=Math.Max(a.Bottom,b.Bottom);
         var bounds=new Rectangle(Point.Empty,frame.Size);
         a=Rectangle.Intersect(bounds,Rectangle.FromLTRB(a.Left,a.Top-h/18,Math.Min(split,a.Right),a.Bottom+h/23));
         b=Rectangle.Intersect(bounds,Rectangle.FromLTRB(Math.Max(split,b.Left),b.Top-h/18,b.Right,b.Bottom+h/23));
@@ -161,7 +162,16 @@ sealed class Comparison {
         if(first.Any(Equipped) && second.Any(Equipped))return null;
         // A partial, misplaced or duplicated marker cannot be repaired with an older reference.
         bool noMarker=!first.Concat(second).Any(line=>line.Text.IndexOf("equip",StringComparison.OrdinalIgnoreCase)>=0);
-        return Match(l,r,Caption(first,l),Caption(second,r),build,Rectangle.Union(a,b),noMarker && altEnabled,detailed);
+        // The OCR crop extends past both items. Only reserve that extra space
+        // when the last modifier actually needs it.
+        var cards=Rectangle.Union(a,b);
+        int bottom=Math.Max(detectedBottom,Math.Max(LastRow(l,a,h),LastRow(r,b,h)));
+        cards.Height=Math.Min(cards.Bottom,bottom)-cards.Top;
+        return Match(l,r,Caption(first,l),Caption(second,r),build,cards,noMarker && altEnabled,detailed);
+    }
+    static int LastRow(Item item,Rectangle crop,int height){
+        if(item==null || item.Stats.Count==0)return 0;
+        return crop.Top+item.Stats.Max(s=>s.Box.Bottom)+height/42;
     }
 
     // Cursor position and icon shape never determine the direction.
@@ -179,21 +189,31 @@ sealed class Comparison {
         int w=Math.Max(360,Math.Min(760,frame.Height*46/100));
         int x=Math.Max(0,Math.Min(frame.Width-w,Cards.Left+(Cards.Width-w)/2));
         int gap=Math.Max(5,frame.Height/180);
-        // Prefer a complete checklist, then as many shared rolls as fit.
-        // If necessary drop the checklist, then the table, before the verdict.
-        if(Checklist.Total>0){
-            var full=Fit(frame,mouse,w,x,gap,true);
-            if(!full.IsEmpty)return full;
+        // Keep the verdict attached to the lower card, even if this means
+        // reducing the table. Only move away when the pointer or edge blocks it.
+        foreach(bool below in new[]{true,false}){
+            if(Checklist.Total>0){
+                var full=Fit(frame,mouse,w,x,gap,true,below);
+                if(!full.IsEmpty)return full;
+            }
+            var simple=Fit(frame,mouse,w,x,gap,false,below);
+            if(!simple.IsEmpty)return simple;
         }
-        return Fit(frame,mouse,w,x,gap,false);
+        return Rectangle.Empty;
     }
-    Rectangle Fit(Bitmap frame,Point mouse,int w,int x,int gap,bool goals){
+    Rectangle Fit(Bitmap frame,Point mouse,int w,int x,int gap,bool goals,bool below){
         int minRows=goals || Verdict!=null?0:1;
+        var limits=new Rectangle(Point.Empty,frame.Size);
         for(int count=Math.Min(6,Keys.Length);count>=minRows;count--){
             Rectangle fallback=Rectangle.Empty;
             int h=Height(w,count,goals);
+            if(below){
+                var centered=new Rectangle(x,Cards.Bottom+gap,w,h);
+                if(limits.Contains(centered) && !Rectangle.Inflate(centered,gap,gap).Contains(mouse))return centered;
+                continue;
+            }
             int y=Math.Max(0,Math.Min(frame.Height-h,Cards.Top+(Cards.Height-h)/2));
-            foreach(var box in new[]{new Rectangle(x,Cards.Bottom+gap,w,h),new Rectangle(x,Cards.Top-h-gap,w,h),
+            foreach(var box in new[]{new Rectangle(x,Cards.Top-h-gap,w,h),
                 new Rectangle(Cards.Left-w-gap,y,w,h),new Rectangle(Cards.Right+gap,y,w,h)}){
                 if(!new Rectangle(Point.Empty,frame.Size).Contains(box) || Rectangle.Inflate(box,gap,gap).Contains(mouse))continue;
                 if(Corners.Clear(frame,box))return box;
