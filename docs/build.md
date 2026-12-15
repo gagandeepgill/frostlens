@@ -34,6 +34,20 @@ Use the background command for generated equipment, OCR and detached picker chec
 
 Compare the id with the top commit on main, or with a PR's newest commit for a PR test build. After a PR merges, main's id is the merge commit, not the PR's last commit. Builds made before the stamp existed show no line. There is deliberately no `--version` flag: it would start a second `FrostLens.exe` beside the game.
 
+## Testing from saved frames
+
+`./bin/Check.exe replay <folder>` replays saved game frames through the whole app with real Windows OCR and a throwaway profile, one fresh press per step, and prints one line per case. It exits 0 only when no case is WRONG or broken. It reads files only, so it is safe beside the game. Cases can also slide a held key to a new frame, run a PoB import, restart the app and check what ended up saved. `./bin/Check.exe replay-cards <folder>` draws generated 1920 x 1080 frames with invented items and replays them. Frames and cases from play are private: keep them in a folder outside the checkout and never commit them. Details: [clip replay](testing/2026-12-15-clip-replay.md).
+
+The tray tick **Keep my last 200 reads for testing** (stays as you leave it across restarts) keeps the newest 200 crops FrostLens read, with a replay case for each, in `%LOCALAPPDATA%\FrostLens\reads`. See [saved reads](testing/2026-12-15-saved-reads.md). Every press also writes one text line to `%LOCALAPPDATA%\FrostLens\log\presses.log` (tray: **Open press log**); see [press log](testing/2026-12-15-press-log.md).
+
+## Checking a build before installing it
+
+`bash tools/deploy_check.sh check <commit>` runs on the PC with the game closed. It checks that the commit is on main and its CI passed, builds it in a clean clone, runs the PC checks and the replay against the installed build, and backs up your saves. It installs nothing and never starts or stops FrostLens. After you swap the files and start FrostLens again, `bash tools/deploy_check.sh verify <commit>` confirms one copy runs from the installed folder with the checked version. Details and the swap steps: [deploy gate](testing/2026-12-15-deploy-gate.md).
+
+## Test recordings
+
+`bash tools/record.sh start [minutes]` records the desktop at 10 fps (1 to 30 minutes, default 10) into `Videos\FrostLensCaptures`; `stop` ends it and `status` reports it. It is for testing from a clip of your own play, starts only when you ask for it, and the clip stays on the PC and out of the repository. You can also use Game Bar or OBS.
+
 ## Trace of I and Alt reads
 
 `--check-hover` writes a short trace to `%LOCALAPPDATA%\FrostLens\check-hover.txt` for 10 minutes from the first `Game found`, so loading in does not use up the window, and stops 60 minutes after start at the latest. Its last line says why it ended and gives FrostLens's own CPU time since start, the tick count and the longest gap in a hold: `Trace ended (10 minutes after the game was found): process CPU <ms> ms, ticks <count>, longest gap in a hold <ms> ms`. Exiting FrostLens from the tray writes the same line. Start it the same way as the normal app, with nothing else running: exit FrostLens from the tray, press Win+R and run
