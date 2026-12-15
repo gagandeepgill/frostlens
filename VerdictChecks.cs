@@ -170,7 +170,8 @@ partial class Check {
                 Expect(pair.Verdict.Headline==(i==0?"Swap to the right card":"Keep yours: the left card"),"untagged headline names the card "+i);
                 var box=pair.Place(frame,Point.Empty);
                 using(var layer=pair.Render(box.Size)){
-                    Expect(pair.Verdict.Height<=100,"short verdict: headline, one reason, one note");
+                    // Plus the one "Judged by" line plain Shift adds (15 Dec 2026): 19 more.
+                    Expect(pair.Verdict.Height<=119 && pair.Verdict.Basis!=null,"short verdict: headline, one reason, one note, one Judged by line");
                     var gains=string.Join("",pair.TagParts(1).Select(p=>p.Key));
                     var flipped=string.Join("",flip.TagParts(-1).Select(p=>p.Key));
                     if(i==2)Expect(gains.Contains("+10% move speed") && gains.Contains("−12% fire resist") && gains==flipped,
