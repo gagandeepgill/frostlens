@@ -139,8 +139,6 @@ sealed partial class Inventory {
         return slot=="bows"?4:slot=="body armours" || slot=="quivers"?3:
             slot=="boots" || slot=="helmets" || slot=="gloves"?2:slot=="belts"?1:0;
     }
-    // Stash tabs have different origins. Only accept an isolated rectangular
-    // highlight in the left panel. Keep its sampled edges inside the tint.
     // Pointer only, no frame: the pointer rests in the stash or shop panel
     // region at least one stash cell from where the press started.
     public static bool StashGlide(Size game,Point p,Point from){
@@ -149,6 +147,8 @@ sealed partial class Inventory {
         if(h<720 || p.X<0 || p.X>=h*.62 || p.Y<h*.11 || p.Y>=h)return false;
         return Math.Max(Math.Abs(p.X-from.X),Math.Abs(p.Y-from.Y))>=cell;
     }
+    // Stash tabs have different origins. Only accept an isolated rectangular
+    // highlight in the left panel. Keep its sampled edges inside the tint.
     public static Rectangle StashArea(Bitmap frame,Point p,string slot=null){
         double cell=47.5*frame.Height/973;
         if(frame.Height<720 || p.X>=frame.Height*.62 || p.Y<frame.Height*.11)return Rectangle.Empty;
