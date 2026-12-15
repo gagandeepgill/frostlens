@@ -33,10 +33,17 @@ class Build {
     }
     public Reference Saved(string slot){return At(Key(slot));}
     Reference At(string key){
+        return Inventory.Pending.Contains(key)?null:Stored(key);
+    }
+    // A pending reference cannot be scored, but still protects against
+    // replacing known stats with an incomplete reread of the same item.
+    Reference Stored(string key){
         Reference value;
-        if(Inventory.Pending.Contains(key))return null;
         if(tracked.TryGetValue(key,out value))return value;
         return references.TryGetValue(key,out value)?value:null;
+    }
+    public void FilterChanges(){
+        Inventory.Pending.RemoveWhere(key=>Stored(key)==null);
     }
     public bool IsTracked(string slot){return !NeedsCheck(slot) && tracked.ContainsKey(Key(slot));}
     public bool NeedsCheck(string slot){return Inventory.Pending.Contains(Key(slot));}
@@ -44,7 +51,7 @@ class Build {
     public void ClearTracked(){tracked.Clear();Inventory=new Inventory();}
     public bool Track(Reference item){
         // The equipped caption doesn't say which ring position it belongs to.
-        if(Custom || item==null || item.Slot=="rings" || !item.CanTrackOver(Saved(item.Slot)))return false;
+        if(Custom || item==null || item.Slot=="rings" || !item.CanTrackOver(Stored(item.Slot)))return false;
         Inventory.Pending.Remove(item.Slot);
         Inventory.Inspected.Remove(item.Slot);
         tracked[item.Slot]=item;
@@ -53,7 +60,7 @@ class Build {
     public bool Inspect(string position,Item item){
         if(Custom || position==null || item==null || (position=="rings2"?"rings":position)!=item.Slot)return false;
         var read=Reference.Read(item,forChecklist:true);
-        if(read==null || !read.CanTrackOver(At(position)))return false;
+        if(read==null || !read.CanTrackOver(Stored(position)))return false;
         tracked[position]=read;
         Inventory.Pending.Remove(position);
         Inventory.Inspected.Add(position);

@@ -339,6 +339,7 @@ class Lens : ApplicationContext {
                     int count=await Task.Run(()=>build.Inventory.ScanPanel(b));
                     if(!Valid(revision,requested) || active!=profiles.Selected)return;
                     if(count<0){TraceHover("Inventory not visible");Status("Inventory not visible");return;}
+                    build.FilterChanges();
                     active.Inventory=build.Inventory;
                     var summary=new InventorySummary(count,active);
                     var bounds=summary.Place(game);
@@ -357,6 +358,7 @@ class Lens : ApplicationContext {
                 if(inventory){
                     hovered=await Task.Run(()=>build.Inventory.Read(b,pos,rc,shift));
                     if(!Valid(revision,requested) || active!=profiles.Selected)return;
+                    build.FilterChanges();
                 }
                 if(shift){
                     var comparison=await Task.Run(()=>Comparison.Read(b,pos,model,build));

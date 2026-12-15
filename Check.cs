@@ -122,6 +122,75 @@ class Check {
         }
         return scene;
     }
+    static void AltMatchChecks(Model model){
+        var build=Build.Defaults()[0];
+        var rows=new[]{"Dusk Stride","Bound Boots","Evasion Rating: 279","20% increased Movement Speed",
+            "+63 to maximum Life","+38% to Fire Resistance","+24 to Dexterity"};
+        Func<string[],Item> read=lines=>model.Read(lines,build);
+        Func<Item,Item,Comparison> pair=(a,b)=>Comparison.Match(a,b,false,false,build,Rectangle.Empty);
+        Action<Item,Item,string> neutral=(a,b,reason)=>{
+            var result=pair(a,b);
+            Expect(result!=null && result.Checklist.Pick==null && result.Delta("Life")=="" &&
+                result.Verdict.Title=="CHECK FIRST",reason);
+        };
+        var worn=read(rows);
+        var faster=read(new[]{"Fleet March","Bound Boots","Evasion Rating: 345","30% increased Movement Speed",
+            "+105 to maximum Life","+38% to Fire Resistance","+24 to Dexterity"});
+        build.Remember(Reference.Read(worn));
+        neutral(worn,faster,"a manual reference cannot establish the equipped side");
+        Expect(build.Inspect("boots",worn),"confirm the worn boots with Alt");
+        var saved=build.Saved("boots");
+        using(var frame=Pair(false)){
+            var result=Comparison.Read(frame,new Point(1550,636),model,build.Snapshot()).Result;
+            Expect(result!=null && result.Delta("Life")=="+42" && result.Delta("Fire resist")=="−12%",
+                "two unmarked OCR cards use the confirmed Alt item");
+            Expect(!result.TrackEquipped(build) && build.SeenOnAlt("boots") && build.Saved("boots")==saved,
+                "an inferred side never writes back or replaces Alt confirmation");
+        }
+        using(var misplaced=Boots(true,20,false,false,441)){
+            var result=Comparison.Read(misplaced,new Point(1550,636),model,build).Result;
+            Expect(result!=null && result.Checklist.Pick==null,"a misplaced caption blocks an Alt match");
+        }
+        var weaker=read(new[]{"Dust March","Bound Boots","Evasion Rating: 211","15% increased Movement Speed",
+            "+45 to maximum Life","+38% to Fire Resistance","+24 to Dexterity"});
+        Expect(pair(worn,weaker).Verdict.Title=="KEEP" && pair(weaker,worn).Verdict.Detail.Contains("right"),
+            "a weaker alternative points back to the Alt match");
+        var left=pair(read(rows),faster);
+        var right=pair(faster,read(rows));
+        Expect(left.Verdict.Title=="REPLACE" && left.Verdict.Detail.Contains("right") &&
+            right.Verdict.Title=="REPLACE" && right.Verdict.Detail.Contains("left") &&
+            left.Delta("Life")=="+42" && right.Delta("Life")=="+42","Alt matching follows the worn item across sides");
+        Expect(Comparison.Match(worn,faster,false,true,build,Rectangle.Empty).Delta("Life")=="−42",
+            "an explicit equipped caption overrides the previous Alt reading");
+        neutral(worn,read(rows),"two matching cards cannot identify a side");
+        neutral(read(new[]{"Other Stride"}.Concat(rows.Skip(1)).ToArray()),faster,"same rolls with a different name");
+        neutral(read(rows.Select(x=>x=="Bound Boots"?"Rawhide Boots":x).ToArray()),faster,"same name and rolls with a different base");
+        neutral(read(rows.Select(x=>x.Replace("+63","+64")).ToArray()),faster,"a changed roll breaks the match");
+        neutral(read(rows.Take(rows.Length-1).ToArray()),faster,"a partial reread cannot identify a side");
+        neutral(worn,read(rows.Select(x=>x.Replace("+63","+64")).ToArray()),"two cards with the same name are uncertain");
+        build.Inventory.Pending.Add("boots");
+        neutral(worn,faster,"a pending slot blocks a previous Alt match");
+        var partial=read(rows.Take(rows.Length-1).ToArray());
+        Expect(!build.Inspect("boots",partial) && !build.Track(Reference.Read(partial)) && build.NeedsCheck("boots"),
+            "a pending change cannot bypass incomplete reread checks");
+        Expect(build.Inspect("boots",worn) && !build.NeedsCheck("boots"),"a full inspection restores the reference");
+        build.ClearTracked();
+        neutral(worn,faster,"turning off tracking clears Alt evidence");
+        var unnamed=read(rows.Skip(1).ToArray());
+        Expect(build.Inspect("boots",unnamed),"stat comparison can use an unnamed item");
+        neutral(unnamed,faster,"the base name alone is not an identity");
+        var sparse=read(new[]{"Swift Stride","Bound Boots","20% increased Movement Speed"});
+        Expect(build.Inspect("boots",sparse),"stat comparison can use one number");
+        neutral(sparse,faster,"one matching number cannot establish direction");
+        var ring=read(Examples.Items[7]);
+        Expect(build.Inspect("rings",ring),"confirm a ring on Alt");
+        neutral(ring,read(new[]{"Silver Band","Iron Ring","+79 to maximum Life","+30% to Cold Resistance"}),
+            "one known ring does not establish the comparison position");
+        build.Inventory.Pending.UnionWith(new[]{"rings","rings2","belts"});
+        build.FilterChanges();
+        Expect(build.Inventory.Pending.SetEquals(new[]{"rings"}),"ring changes respect each position's own reference");
+    }
+
     static void CompareChecks(Model model,string output){
         var build=Build.Defaults()[0];
         var pointer=new Point(1550,636);
@@ -385,7 +454,7 @@ class Check {
         Expect(Comparison.Match(worn,boots(30,45,38,24),true,false,build,area).Verdict.Title=="CHECK FIRST",
             "a life loss and speed gain need a check");
         Expect(unknown.Verdict.Title=="CHECK FIRST" && unknown.Checklist.Pick==null &&
-            unknown.Verdict.Detail.Contains("which item"),"unreadable equipped side gets no winner");
+            unknown.Verdict.Detail.Contains("Hold Alt"),"unreadable equipped side gets no winner");
         Expect(Comparison.Match(worn,worn,true,false,build,area).Verdict.Title=="CHECK FIRST","tie cannot imply a downgrade");
         var custom=new Build("Test"){Custom=true,Want="movement speed"};
         Expect(Comparison.Match(Examples.Regrade(worn,custom),Examples.Regrade(faster,custom),true,false,custom,area).Verdict==null,
@@ -1255,6 +1324,7 @@ class Check {
         EquipmentChecks(m);
         if(background)BackgroundPickerChecks(m);
         else GuidePickerChecks(m);
+        AltMatchChecks(m);
         CompareChecks(m,null);
         ChecklistChecks(m,null);
         PickChecks(m);

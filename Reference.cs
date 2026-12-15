@@ -7,6 +7,7 @@ using System.Globalization;
 // A session keeps only the item name, slot and unambiguous visible numbers.
 sealed class Reference {
     public readonly string Name,Slot;
+    readonly string baseName;
     readonly Dictionary<string,string> numbers=new Dictionary<string,string>();
     readonly HashSet<string> ambiguous=new HashSet<string>();
     public bool Ambiguous {get{return ambiguous.Count!=0;}}
@@ -18,7 +19,7 @@ sealed class Reference {
         {"belts","belt"},{"gloves","gloves"}
     };
     public static string Label(string slot){string label;return labels.TryGetValue(slot,out label)?label:"item";}
-    Reference(Item item){Name=item.Name;Slot=item.Slot;}
+    Reference(Item item){Name=item.Name;Slot=item.Slot;baseName=item.Base;}
     public string Get(string key){string v;return numbers.TryGetValue(key,out v)?v:null;}
     void Set(string key,string value){
         if(ambiguous.Contains(key))return;
@@ -121,6 +122,10 @@ sealed class Reference {
         if(Ambiguous || numbers.Count==0)return false;
         return previous==null || previous.Name!=Name || numbers.Count>=previous.numbers.Count ||
             numbers.Any(p=>previous.Get(p.Key)!=p.Value);
+    }
+    public bool MatchesAlt(Reference other){
+        return other!=null && !Ambiguous && !other.Ambiguous && numbers.Count>=2 &&
+            !string.IsNullOrWhiteSpace(Name) && Name!=baseName && baseName==other.baseName && Same(other);
     }
     public bool Same(Reference other){
         return other!=null && other.Slot==Slot && Name==other.Name && numbers.Count==other.numbers.Count &&

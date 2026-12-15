@@ -119,13 +119,18 @@ sealed class Inventory {
         foreach(var slot in slots){
             var rect=Scale(frame,slot.Value);
             var safe=Rectangle.Inflate(rect,frame.Height/40,frame.Height/20);
-            if(safe.IntersectsWith(card) || safe.IntersectsWith(other))continue;
+            // Alt can place the tooltip just beside the worn item. Keep the
+            // larger guard for passive scans, stacked cards and vertical edges.
+            bool target=inspect && !card.IsEmpty && other.IsEmpty && rect.Contains(mouse);
+            int gap=Math.Max(rect.Left-card.Right,card.Left-rect.Right);
+            bool adjacent=target && gap>=frame.Height/200;
+            if(!adjacent && (safe.IntersectsWith(card) || safe.IntersectsWith(other)))continue;
             var key=slot.Key;
             ulong old,current=Fingerprint(frame,rect);
             if(icons.TryGetValue(key,out old) && Changed(old,current))Pending.Add(key);
             icons[key]=current;
             count++;
-            if(inspect && current!=0 && other.IsEmpty && !card.IsEmpty && rect.Contains(mouse))hovered=key;
+            if(target && current!=0)hovered=key;
         }
         return count;
     }
