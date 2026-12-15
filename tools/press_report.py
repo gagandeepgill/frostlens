@@ -14,7 +14,7 @@ from collections import Counter, OrderedDict
 
 LINE = re.compile(r"^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}\.\d{3}) (.*)$")
 KEYS = ("Shift+Alt", "Shift", "Alt", "I", "Blocked")
-FIELDS = ("slot", "item", "outcome", "detail", "verdict", "worn", "status", "pending")
+FIELDS = ("slot", "item", "outcome", "detail", "verdict", "worn", "cards", "click", "status", "pending")
 SPLIT = re.compile(r", (?=(?:%s) )" % "|".join(FIELDS))
 CROP = re.compile(r" crop (\d{8}-\d{6}-\d{3}-(?:i|alt|shift|detail)(?:-\d+)?)$")
 
@@ -146,7 +146,7 @@ def report(lines, since=None):
                 if p["kind"] == "read":
                     f = p["fields"]
                     if went_wrong(p):
-                        note = f.get("detail") or f.get("status")
+                        note = f.get("detail") or ("cards " + f["cards"] if f.get("cards") else f.get("status"))
                         why[f.get("outcome", "no answer") + (": " + note if note else "")] += 1
                 else:
                     why[("dropped, " if p["kind"] == "dropped" else "") + p["reason"]] += 1
