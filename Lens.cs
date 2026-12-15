@@ -41,6 +41,7 @@ class Lens : ApplicationContext {
 
     readonly Profiles profiles;
     ToolStripMenuItem builds;
+    readonly ToolStripMenuItem lastAlt=new ToolStripMenuItem{Enabled=false,Visible=false};
     readonly ToolStripMenuItem gearStatus=new ToolStripMenuItem{Enabled=false};
     void SaveGear(){
         bool failed=profiles.GearError;
@@ -57,7 +58,7 @@ class Lens : ApplicationContext {
         try{
             if(MessageBox.Show("Remove saved gear and unlink PoB for "+b.Name+"? Other builds and your PoB files will stay unchanged.",
                 "Clear saved gear",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-            b.ClearGear();
+            b.ClearGear();lastAlt.Visible=false;
             latest=null;ClosePob();SaveGear();MenuBuilds();
         }finally{choosing=false;}
     }
@@ -71,7 +72,7 @@ class Lens : ApplicationContext {
     }
     void SelectBuild(Build b){
         Reset();profiles.Selected.ConfirmedStats=null;profiles.Selected=b;
-        RefreshPob();
+        RefreshPob();lastAlt.Visible=false;
         bool failed=profiles.GearError;
         try{profiles.Save();}catch(Exception){MessageBox.Show("The profile is active for this session. Windows could not save it.","FrostLens");}
         if(!failed && profiles.GearError)WarnSave();
@@ -145,6 +146,7 @@ class Lens : ApplicationContext {
         menu.Items.Add("FrostLens   /   Gear highlights").Enabled=false;
         menu.Items.Add(status);
         menu.Items.Add(gearStatus);
+        menu.Items.Add(lastAlt);
         var clear=menu.Items.Add("Clear saved gear for this build…",null,(s,e)=>ClearPreset());
         var import=new ToolStripMenuItem("Import equipped gear from PoB 2…");
         import.DropDownItems.Add("Weapon set 1…",null,(s,e)=>ImportGear(1));
@@ -241,7 +243,7 @@ class Lens : ApplicationContext {
     }
     void SetTracking(bool enabled){
         Reset();
-        trackEquipped=enabled;
+        trackEquipped=enabled;lastAlt.Visible=false;
         if(!enabled)foreach(var build in profiles.All)build.ClearTracked();
         SaveGear();
     }
@@ -342,7 +344,7 @@ class Lens : ApplicationContext {
                 var build=profiles.Selected;
                 if(MessageBox.Show(gear.Preview(build),"FrostLens   /   Check your gear",MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-                gear.Apply(build);
+                gear.Apply(build);lastAlt.Visible=false;
                 SaveGear();
                 ClosePob();
                 latest=null;
@@ -384,7 +386,7 @@ class Lens : ApplicationContext {
         panel.Present(demo,Screen.FromPoint(Game.Mouse).WorkingArea,Rectangle.Empty,Game.Mouse,true,profiles.Selected);
     }
     public static async Task<Item> WornRead(Bitmap screen,Rectangle card,Model model,Build build,Item first){
-        if(first==null || first.State!="Check reading" || first.Slot!="quivers" || first.Name==first.Base)return first;
+        if(first==null || first.State!="Check reading" || !first.ExactBase)return first;
         using(var roi=screen.Clone(card,PixelFormat.Format32bppArgb)){
             var next=model.Read(await Reader.Advanced(roi).ConfigureAwait(false),build);
             return CompleteRetry(first,next)?next:first;
@@ -533,6 +535,35 @@ class Lens : ApplicationContext {
         }
         if(!holdArea.IsEmpty)holdArea.Offset(crop.Location);
     }
+    void CheckWorn(Build build,string slot,string hovered,Item item){
+        if(slot==null || !trackEquipped || build.Custom)return;
+        string label=Inventory.Label(slot);
+        string title="Not saved",detail;
+        if(item==null)detail="Hold Alt until the tooltip appears.";
+        else if(hovered!=slot)detail="Open inventory with I, then retry Alt.";
+        else if((slot=="rings2"?"rings":slot)!=item.Slot || !model.KnownBase(item.Base,item.Slot))
+            detail="Item type unclear. Retry Alt.";
+        else if(!build.Inspect(slot,item))detail="Rolls unclear. Check the worn item.";
+        else{
+            SaveGear();
+            var saved=build.AtPosition(slot);
+            if(profiles.GearError)detail="File unavailable. Temporary only.";
+            else{
+                item.SaveConfirmed=!saved.Partial;
+                title=(saved.Partial?"Partial ":"Saved ")+build.SavedCount+"/10";
+                detail=saved.Partial?"Some rolls unclear. Check before use.":
+                    slot=="rings" || slot=="rings2"?label+" saved for this build.":
+                    item.ReadyToCompare?"Hold Shift over the spare to compare.":"Saved for this build.";
+            }
+        }
+        if(item!=null){
+            item.SaveTitle=title;item.SaveDetail=detail;
+            if(profiles.GearError){item.Focus="Temporary only";item.Why="Windows could not save gear.";}
+        }
+        lastAlt.Text="Last Alt   /   "+label+"   /   "+title+"   /   "+detail;
+        lastAlt.Visible=true;
+        TraceHover("Alt "+slot+" "+title+" "+detail);
+    }
     async void Scan(Hold requested){
         if(closing||choosing||busy||paused||previewUntil!=0)return;
         int revision=version;
@@ -570,7 +601,7 @@ class Lens : ApplicationContext {
                 bool detailed=requested==Hold.Detail;
                 bool shift=requested==Hold.Shift || detailed;
                 var rc=shift?Rectangle.Empty:Detect.Single(b,pos,game.Height);
-                bool hasPanel=crop.Right==game.Right && (Inventory.PanelEdges(b) || (!shift && Inventory.DimTitle(b,rc,pos)));
+                bool hasPanel=crop.Right==game.Right && (Inventory.PanelEdges(b) || (!shift && (Inventory.DimTitle(b,rc,pos) || build.Inventory.KnownPanel(b,rc,pos))));
                 bool inventory=trackEquipped && !active.Custom && crop.Right==game.Right && (shift || hasPanel);
                 // Use the selected cells while OCR runs, then check their dimensions
                 // against the slot from this same frame before publishing any result.
@@ -623,14 +654,14 @@ class Lens : ApplicationContext {
                     if(rows==null)item=await Task.Run(()=>Read(b,rc,model,build));
                     else item=await Task.Run(()=>model.Read(rows,build));
                 }
-                if(hovered!=null && item!=null && hovered==item.Slot)
+                if(hovered!=null && item!=null && (hovered=="rings2"?"rings":hovered)==item.Slot)
                     item=await WornRead(b,rc,model,build,item);
                 if(revision!=version)return;
                 if(hasPanel && item!=null)SetHoldArea(b,pos,crop,false,true,item.Slot);
                 if(!Valid(revision,requested) || active!=profiles.Selected)return;
                 if(inventory)active.Inventory=build.Inventory;
+                if(crop.Right==game.Right)CheckWorn(active,Inventory.AtSlot(b.Size,pos),hovered,item);
                 if(item==null){Status("No readable gear");return;}
-                if(hovered!=null && model.KnownBase(item.Base,item.Slot))active.Inspect(hovered,item);
                 latest=item;
 #if TEST
                 if(Game.Mock){Showing=true;return;}

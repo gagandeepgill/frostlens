@@ -8,9 +8,10 @@ using System.Text;
 // Only accepted comparison values cross the restart boundary. No Item,
 // OCR rows, XML paths, screen pixels or executable object graphs.
 sealed partial class Reference {
-    public static void WriteSaved(BinaryWriter writer,Reference value){
+    public static void WriteSaved(BinaryWriter writer,Reference value,bool v2){
         writer.Write(value!=null);
         if(value==null)return;
+        if(v2)writer.Write(value.Partial);
         writer.Write(value.Name);
         writer.Write(value.baseName);
         writer.Write(value.Needs==null?"":value.Needs.Summary);
@@ -23,12 +24,13 @@ sealed partial class Reference {
         writer.Write(value.ambiguous.Count);
         foreach(var key in value.ambiguous.OrderBy(k=>k,StringComparer.Ordinal))writer.Write(key);
     }
-    public static Reference ReadSaved(BinaryReader reader,string position){
+    public static Reference ReadSaved(BinaryReader reader,string position,bool v2){
         if(!reader.ReadBoolean())return null;
+        bool partial=v2 && reader.ReadBoolean();
         var item=new Item{Name=reader.ReadString(),Base=reader.ReadString(),Slot=position=="rings2"?"rings":position};
         var needs=reader.ReadString();
         if(needs!="")item.Needs=Requirements.Parse(new[]{needs});
-        var value=new Reference(item){accuracyPart=reader.ReadInt32()};
+        var value=new Reference(item){Partial=partial,accuracyPart=reader.ReadInt32()};
         int count=reader.ReadInt32();
         if(count<1 || count>64 || item.Name=="" || item.Base=="")throw new InvalidDataException();
         for(int i=0;i<count;i++)value.numbers.Add(reader.ReadString(),reader.ReadString());
@@ -58,7 +60,8 @@ sealed partial class Inventory {
 }
 
 partial class Build {
-    public void WriteGear(BinaryWriter writer){
+    public bool HasPartial {get{return tracked.Values.Any(v=>v.Partial);}}
+    public void WriteGear(BinaryWriter writer,bool v2){
         writer.Write(Name);
         writer.Write(Ring);
         writer.Write(sourceKey??"");
@@ -68,15 +71,15 @@ partial class Build {
             writer.Write(key);
             Reference value;
             references.TryGetValue(key,out value);
-            Reference.WriteSaved(writer,value);
+            Reference.WriteSaved(writer,value,v2);
             tracked.TryGetValue(key,out value);
-            Reference.WriteSaved(writer,value);
+            Reference.WriteSaved(writer,value,v2);
             writer.Write(stale.Contains(key));
             Inventory.WriteSlot(writer,key);
         }
         writer.Write("");
     }
-    public void ReadGear(BinaryReader reader){
+    public void ReadGear(BinaryReader reader,bool v2=false){
         if(reader.ReadString()!=Name)throw new InvalidDataException();
         Ring=reader.ReadInt32();
         if(Ring!=1 && Ring!=2)throw new InvalidDataException();
@@ -86,14 +89,14 @@ partial class Build {
         if(LastImportKey=="")LastImportKey=null;
         for(string key=reader.ReadString();key!="";key=reader.ReadString()){
             if(!Inventory.Positions.Contains(key) || Stored(key)!=null)throw new InvalidDataException();
-            var manual=Reference.ReadSaved(reader,key);
-            var automatic=Reference.ReadSaved(reader,key);
-            if(manual==null && automatic==null || automatic!=null && automatic.Ambiguous)throw new InvalidDataException();
+            var manual=Reference.ReadSaved(reader,key,v2);
+            var automatic=Reference.ReadSaved(reader,key,v2);
+            if(manual==null && automatic==null || manual!=null && manual.Partial || automatic!=null && automatic.Ambiguous && !automatic.Partial)throw new InvalidDataException();
             if(manual!=null)references.Add(key,manual);
             if(automatic!=null)tracked.Add(key,automatic);
             if(reader.ReadBoolean())stale.Add(key);
             Inventory.ReadSlot(reader,key);
-            if(Inventory.Inspected.Contains(key) && automatic==null)throw new InvalidDataException();
+            if(Inventory.Inspected.Contains(key) && (automatic==null || automatic.Partial))throw new InvalidDataException();
         }
     }
     public void ClearGear(){
@@ -116,8 +119,9 @@ partial class Profiles {
     byte[] Encode(){
         using(var data=new MemoryStream())
         using(var writer=new BinaryWriter(data)){
-            writer.Write("FrostLens gear 1");
-            foreach(var b in All.Where(b=>!b.Custom))b.WriteGear(writer);
+            bool v2=All.Any(b=>!b.Custom && b.HasPartial);
+            writer.Write(v2?"FrostLens gear 2":"FrostLens gear 1");
+            foreach(var b in All.Where(b=>!b.Custom))b.WriteGear(writer,v2);
             return data.ToArray();
         }
     }
@@ -137,8 +141,9 @@ partial class Profiles {
             var restored=Build.Defaults();
             using(var data=new MemoryStream(bytes))
             using(var reader=new BinaryReader(data)){
-                if(reader.ReadString()!="FrostLens gear 1")throw new InvalidDataException();
-                foreach(var build in restored)build.ReadGear(reader);
+                string header=reader.ReadString();
+                if(header!="FrostLens gear 1" && header!="FrostLens gear 2")throw new InvalidDataException();
+                foreach(var build in restored)build.ReadGear(reader,header=="FrostLens gear 2");
                 if(data.Position!=data.Length)throw new InvalidDataException();
             }
             All=restored;

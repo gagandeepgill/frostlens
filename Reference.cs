@@ -13,6 +13,7 @@ sealed partial class Reference {
     readonly HashSet<string> ambiguous=new HashSet<string>();
     public string UnclearBonus {get;private set;}
     public bool MultiplePhysical {get{return Slot=="quivers" && ambiguous.SetEquals(new[]{"Physical to attacks"});}}
+    public bool Partial {get;private set;}
     public bool Ambiguous {get{return ambiguous.Count!=0;}}
     const string Physical="Physical damage/sec", Elemental="Elemental damage/sec";
     const RegexOptions Options=RegexOptions.IgnoreCase|RegexOptions.CultureInvariant;
@@ -151,6 +152,28 @@ sealed partial class Reference {
         if(forChecklist && item.Matched>0 && r.ambiguous.Count==0)return r;
         return r.numbers.Count==0?null:r;
     }
+    // This fallback is exclusive to already verified worn slots. A dropped
+    // number or repeated label must never become a zero, a sum or an identity.
+    public static Reference ReadWorn(Item item){
+        var full=Read(item,true);
+        if(full!=null && !full.Ambiguous)return full;
+        if(item==null || (!item.ExactBase && (!item.RecognizedBase || item.Slot=="bows")) || Utility.Supports(item.Slot))return null;
+        var missing=item.Stats.Where(s=>s.Detail=="value unclear").ToArray();
+        if(item.Slot=="bows" && missing.Length==0)return null;
+        if(item.Slot=="quivers" && missing.Any(s=>QuiverBonus(s)!=null))return null;
+        var clean=new Item{Name=item.Name,Base=item.Base,Slot=item.Slot,ExactBase=item.ExactBase,
+            Needs=item.Needs,Properties=item.Properties};
+        // If a second copy of the same label lost its value, omit both.
+        foreach(var row in item.Stats){
+            if(row.Detail=="value unclear" || missing.Any(s=>row.Text.EndsWith(" "+s.Text,StringComparison.OrdinalIgnoreCase)))continue;
+            clean.Stats.Add(row);
+        }
+        var result=Read(clean,true);
+        if(result==null || result.numbers.Count==0 || result.UnclearBonus!=null ||
+            item.Slot=="bows" && result.Ambiguous)return null;
+        result.Partial=true;
+        return result;
+    }
     IEnumerable<string> Priority(Build build){
         bool hybrid=build!=null && build.Hybrid, crit=build!=null && build.Crit;
         switch(Slot){
@@ -178,8 +201,17 @@ sealed partial class Reference {
     public bool CanTrackOver(Reference previous){
         // A checklist can match without a usable number. Also reject an
         // incomplete reread of an item we already know in more detail.
+        if(Partial){
+            // Never downgrade a richer reference, including one awaiting a recheck.
+            return numbers.Count>0 && (previous==null || previous.Partial &&
+                previous.numbers.Keys.All(numbers.ContainsKey) && (Name!=previous.Name || baseName!=previous.baseName ||
+                previous.ambiguous.All(key=>ambiguous.Contains(key) || numbers.ContainsKey(key))));
+        }
         if(Ambiguous || numbers.Count==0)return false;
         if(previous==null || previous.Name!=Name || previous.baseName!=baseName)return true;
+        // Dropping the duplicated lines entirely is not a clearer reading.
+        if(previous.Partial && (!previous.ambiguous.All(numbers.ContainsKey) ||
+            !previous.numbers.Keys.All(numbers.ContainsKey) || numbers.Count<=previous.numbers.Count))return false;
         if(previous.accuracyPart!=0 && (Get("Accuracy")!=previous.Get("Accuracy") ||
             accuracyPart!=0 && accuracyPart!=previous.accuracyPart))return false;
         if(Name!=baseName)return previous.numbers.Keys.All(numbers.ContainsKey);
@@ -194,13 +226,13 @@ sealed partial class Reference {
         return copy;
     }
     public bool CanIdentify {get{
-        return !Ambiguous && numbers.Count>=2 && !string.IsNullOrWhiteSpace(Name) && Name!=baseName;
+        return !Partial && !Ambiguous && numbers.Count>=2 && !string.IsNullOrWhiteSpace(Name) && Name!=baseName;
     }}
     public bool MatchesAlt(Reference other){
-        return CanIdentify && other!=null && !other.Ambiguous && baseName==other.baseName && Same(other);
+        return CanIdentify && other!=null && !other.Partial && !other.Ambiguous && baseName==other.baseName && Same(other);
     }
     public bool Same(Reference other){
-        return other!=null && other.Slot==Slot && Name==other.Name && numbers.Count==other.numbers.Count &&
+        return other!=null && other.Partial==Partial && other.Slot==Slot && Name==other.Name && numbers.Count==other.numbers.Count &&
             (accuracyPart==0 || other.accuracyPart==0 || accuracyPart==other.accuracyPart) &&
             numbers.All(p=>other.Get(p.Key)==p.Value);
     }
@@ -233,6 +265,6 @@ sealed partial class Reference {
         if(rows.Length>1)item.Focus+="   ·   "+rows[1];
         else if(item.Slot=="boots")item.Focus+="   ·   Check resistances";
         else if(item.Slot=="bows")item.Focus+="   ·   Check other damage";
-        item.Why="Saved "+saved.Name+" → this item. Check other stats too.";
+        item.Why=(saved.Partial?"Partial save for ":"Saved ")+saved.Name+" → this item. Check other stats too.";
     }
 }

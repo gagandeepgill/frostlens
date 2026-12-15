@@ -64,6 +64,7 @@ partial class Build {
         get{return references.Keys.Union(tracked.Keys).Count(key=>At(key)!=null);}
     }
     public Reference Saved(string slot){return At(Key(slot));}
+    public Reference AtPosition(string key){return At(key);}
     Reference At(string key){
         return Inventory.Pending.Contains(key)?null:Stored(key);
     }
@@ -81,16 +82,19 @@ partial class Build {
     public bool IsTracked(string slot){return !NeedsCheck(slot) && tracked.ContainsKey(Key(slot));}
     public bool NeedsCheck(string slot){return Inventory.Pending.Contains(Key(slot));}
     public bool Restored(string slot){return Inventory.AwaitingIcon.Contains(Key(slot));}
-    public Reference ConfirmedPartner(string slot){return Restored(slot)?null:Saved(slot);}
+    public Reference ConfirmedPartner(string slot){
+        var saved=Saved(slot);
+        return Restored(slot) || saved==null || saved.Partial?null:saved;
+    }
     public bool SeenOnAlt(string slot){return !NeedsCheck(slot) && !Restored(slot) && Inventory.Inspected.Contains(Key(slot));}
     // Check the snapshot without invalidating a live reference during OCR.
     public bool IncompleteCaption(Reference next){
         if(Custom)return false;
         var previous=Stored(next.Slot);
-        if(previous!=null && !next.CanTrackOver(previous))return true;
+        if(previous!=null && (previous.Partial || !next.CanTrackOver(previous)))return true;
         // A caption establishes a worn ring, never its position.
         var second=next.Slot=="rings"?Stored("rings2"):null;
-        return second!=null && !next.CanTrackOver(second);
+        return second!=null && (second.Partial || !next.CanTrackOver(second));
     }
     public void ClearTracked(){
         StageConfirmed=false;
@@ -116,7 +120,7 @@ partial class Build {
     }
     public bool Track(Reference item){
         // The equipped caption doesn't say which ring position it belongs to.
-        if(Custom || item==null || item.Slot=="rings" || !AcceptReading(item.Slot,item))return false;
+        if(Custom || item==null || item.Partial || item.Slot=="rings" || !AcceptReading(item.Slot,item))return false;
         var previous=Stored(item.Slot);
         bool replacement=!item.Same(previous);
         if(replacement)ConfirmedStats=null;
@@ -129,7 +133,7 @@ partial class Build {
     }
     public bool Inspect(string position,Item item){
         if(Custom || position==null || item==null || (position=="rings2"?"rings":position)!=item.Slot)return false;
-        var read=Reference.Read(item,forChecklist:true);
+        var read=Reference.ReadWorn(item);
         if(!AcceptReading(position,read)){
             Inventory.FailedAlt.Add(position);
             return false;
@@ -138,11 +142,12 @@ partial class Build {
         CheckFallback(position,read);
         tracked[position]=read.KeepSplit(Stored(position));
         Inventory.Confirm(position);
-        Inventory.Inspected.Add(position);
+        if(read.Partial)Inventory.Inspected.Remove(position);
+        else Inventory.Inspected.Add(position);
         item.ReadyToCompare=position!="rings" && position!="rings2" && read.CanIdentify;
         item.Changes=new string[0];item.Comparison=null;
-        item.Focus="Equipped "+Inventory.Label(position)+"  ·  Tracked";
-        item.Why="This item is the reference for your next comparison.";
+        item.Focus="Equipped "+Inventory.Label(position)+(read.Partial?"  ·  Partial":"  ·  Tracked");
+        item.Why=read.Partial?"Only clear values saved. Recheck before swapping.":"This item is the reference for your next comparison.";
         return true;
     }
     public void Remember(Reference r){
