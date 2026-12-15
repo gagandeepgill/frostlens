@@ -367,8 +367,8 @@ sealed partial class Inventory {
     static Rectangle Hint(Bitmap frame,Point p){
         int h=frame.Height,right=p.X+h/4;
         foreach(var slot in slots){
-            var rect=Scale(frame,slot.Value);
-            if(rect.Contains(p))right=rect.Right+h/50+h*3/20;
+            var hover=Hover(frame.Size,slot.Key);
+            if(hover.Contains(p))right=hover.Right+h/50+h*3/20;
         }
         return Rectangle.FromLTRB(p.X-h/60,p.Y-h/40,right,p.Y+h*7/100);
     }
@@ -464,13 +464,13 @@ sealed partial class Inventory {
             }
             if(!adjacent && (safe.IntersectsWith(card) || safe.IntersectsWith(other)))continue;
             // Never sample or learn a neighbour under the pointer or its key hint.
-            if(!rect.Contains(mouse) && rect.IntersectsWith(hint))continue;
+            if(!Hover(frame.Size,slot.Key).Contains(mouse) && rect.IntersectsWith(hint))continue;
             var key=slot.Key;
             Icon old,current=Fingerprint(frame,rect);
             // The pointer can cover a small icon on its own Alt. Its samples
             // could then flag the slot or become its baseline. Leave both to
             // the read, and to the next I with the pointer elsewhere.
-            if(inspect && rect.Contains(mouse) && Samples(rect,PointerBox(frame,mouse))>=14){
+            if(inspect && Hover(frame.Size,slot.Key).Contains(mouse) && Samples(rect,PointerBox(frame,mouse))>=14){
                 count++;
                 if(target && current.Shape!=0)hovered=key;
                 continue;
