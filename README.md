@@ -18,9 +18,13 @@ Hover an identified item and hold **Shift** still while PoE 2 displays both tool
 
 Read the colored banner above the Shift comparison first. **Left** and **right** follow the tooltips on screen.
 
-- **REPLACE** (green, double chevron) points to the candidate. At least one build priority improves with no detected trade-off. Check **Still need** for missing targets.
+- **REPLACE** (green, double chevron) points to the candidate. At least one build priority improves. For bows, read the range and accuracy costs below the choice. Check **Still need** for missing targets.
 - **KEEP** (red, shield) points to the equipped item. It wins on the readable build priorities.
 - **CHECK FIRST** (amber, warning triangle) calls out losses, ties, an uncertain reading or a build transition. For example, two pairs of boots can both match 3/3 targets, but the faster pair might cost you 12 points of fire resistance and 3 Dexterity. Check your totals and requirements before swapping.
+
+For bows, read the side first. **Equip the right bow** means the right tooltip is the recommendation. The gain and costs describe that bow compared with the other one. **Keep the left bow for now** in amber means stay with your current bow until the trade or missing information is clear. If FrostLens cannot identify the equipped side, it gives no direction.
+
+For Ice Shot, a bow can win despite up to 50% reduced projectile range and a loss of up to 50 points of accuracy rating. Shorter range means you may need to stand closer. The recommendation requires at least 10% more displayed bow DPS or a projectile skill level gain without lower DPS. Bow DPS here adds the displayed physical and elemental rates. A loss in either damage type, an extra arrow, a projectile level or another build priority still blocks the swap. These are FrostLens rules of thumb. Your hit chance and total character damage aren't available from the two cards.
 
 When the two items favor different stages, Shift can show which to wear before switching and which to save. Select the intended Hybrid or Critical preset. FrostLens compares its priorities with Early on Hybrid helmets and boots or Critical quivers and amulets. When the choices reverse, it checks this preset’s saved gear for an evasion chest and energy shield helmet, or a crit roll on another bow, quiver or amulet. The visible helmet takes precedence over an old helmet reference. Without a confirmed pairing, the advice describes the choice *before* the switch. A saved piece can be stale. Verify Ghost Dance or crit investment yourself. Refresh the references after swapping.
 
@@ -119,6 +123,7 @@ From Git Bash on x64 Windows with .NET Framework 4.8 and the Windows 10 SDK inst
     ./bin/Check.exe shift-checklist bin/shift-hybrid.png
     ./bin/Check.exe shift-pick bin/helmet
     ./bin/Check.exe shift-verdicts bin/verdict
+    ./bin/Check.exe shift-bows bin/bow
     ./bin/Check.exe stage
     ./bin/Check.exe picker
     ./bin/Check.exe guide-stage
@@ -144,6 +149,10 @@ The default tooltip OCR contrast missed the heading in the [equipment layout ref
 ## Automatic tracking checks, December 14, 2026
 
 Check.MotionChecks originally found no boots after a successful comparison. It now reads 63 life on the left and 105 after the equipped caption moves to the right. Canceled reads and focus loss leave the slot alone. Disabling tracking during recognition discards the pending update. Check.TrackingChecks verifies that a tracked evasion chest changes the next Hybrid helmet pick and replacing it reverses the advice. Check.BackgroundPickerChecks verifies the source label without opening a window. The OCR frames are generated. Actual game caption placement and timing still need the live check in #8.
+
+## Bow recommendations, December 14, 2026
+
+The [live bow reversal in #8](https://github.com/gagandeepgill/frostlens/issues/8#issuecomment-7718768373) reached a penalty warning. The exact modifier wasn't logged. Check.BowVerdicts reproduces the previous warning with sample bows at 200 and 335 physical DPS, 165 and 131 accuracy, and 50% reduced range on the stronger bow. The same bow now wins in either order. The tests also cover an equal-DPS projectile skill gain, a 9.9% versus 10% gain, 50 versus 51 accuracy lost, missing data and the 360-pixel layout.
 
 ## Shift verdicts, December 14, 2026
 

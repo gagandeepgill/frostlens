@@ -489,6 +489,80 @@ class Check {
             }
         }
     }
+    static void BowVerdicts(Model model,string output=null){
+        var early=Build.Defaults()[0];
+        const string range="50% reduced Projectile Range";
+        Func<int,int,string[],Item> bow=(dps,accuracy,extras)=>model.Read(new[]{"Greatbow","Bow",
+            "Physical Damage: "+(dps-10)+"-"+(dps+10),"Attacks per Second: 1.00","30% increased Physical Damage"}
+            .Concat(accuracy>0?new[]{"+"+accuracy+" to Accuracy Rating"}:new string[0]).Concat(extras),early);
+        var weak=bow(200,165,new string[0]);
+        var strong=bow(335,131,new[]{range});
+        var levels=bow(200,131,new[]{"+3 to Level of all Projectile Skills",range});
+        var area=new Rectangle(120,100,1440,490);
+        Func<Item,Item,Comparison> pair=(x,y)=>Comparison.Match(x,y,true,false,early,area);
+        var upgrade=pair(weak,strong);
+        var keep=pair(strong,weak);
+        var skill=pair(weak,levels);
+        Expect(upgrade.Verdict.Title=="REPLACE" && upgrade.Verdict.Detail.Contains("right bow"),
+            "equip the higher damage bow even with a known range cost");
+        Expect(keep.Verdict.Title=="KEEP" && keep.Verdict.Detail.Contains("left bow"),
+            "reversing the same bows recommends the same weapon");
+        Expect(skill.Verdict.Kind==GearVerdict.Replace && skill.Verdict.Detail.Contains("+3 projectile") &&
+            pair(levels,weak).Verdict.Kind==GearVerdict.Keep,"projectile levels can win at equal damage");
+        foreach(var item in new[]{strong,levels}){
+            var right=Comparison.Match(item,weak,false,true,early,area);
+            var left=Comparison.Match(weak,item,false,true,early,area);
+            Expect(right.Verdict.Kind==GearVerdict.Replace && right.Verdict.Detail.Contains("left bow") &&
+                left.Verdict.Kind==GearVerdict.Keep && left.Verdict.Detail.Contains("right bow"),"bow choice follows the equipped marker");
+            var unknown=Comparison.Match(weak,item,false,false,early,area);
+            Expect(unknown.Verdict.Kind==GearVerdict.CheckFirst && unknown.Checklist.Pick==null &&
+                unknown.Verdict.Condition==null,"unmarked bows without Alt evidence have no direction");
+        }
+        var baseBow=bow(1000,165,new string[0]);
+        Func<Item,VerdictBanner> verdict=x=>pair(baseBow,x).Verdict;
+        var modest=verdict(bow(1100,115,new[]{range}));
+        Expect(modest.Kind==GearVerdict.Replace && modest.Condition.Contains("−50 Accuracy"),"10% weapon DPS and 50 Accuracy");
+        var close=pair(baseBow,bow(1099,115,new[]{range}));
+        Expect(close.Verdict.Kind==GearVerdict.CheckFirst && close.Verdict.Detail.Contains("Keep") &&
+            close.Verdict.Condition.Contains("50%"),"9.9% is too close to trade range");
+        foreach(var risky in new[]{
+            bow(1200,114,new[]{range}),bow(1200,0,new[]{range}),bow(1200,130,new[]{"51% reduced Projectile Range"}),
+            bow(1200,130,new[]{"500 reduced Projectile Range"}),bow(1200,130,new[]{range,range}),
+            bow(1200,130,new[]{"20% reduced Attack Speed"}),bow(1200,130,new[]{range,"10% reduced Attack Speed"}),
+            bow(1200,130,new[]{range,"20% reduced Accuracy Rating"}),bow(1200,130,new[]{range,"+25 to Accuracy Rating"}),
+            bow(1200,130,new[]{range,"Elemental Damage: 20-30"}),bow(900,130,new[]{range,"+3 to Level of all Projectile Skills"})
+        }){
+            var result=verdict(risky);
+            Expect(result.Kind==GearVerdict.CheckFirst && result.Detail.Contains("Keep") && result.Condition!=null,
+                "an unsafe bow swap offers conservative guidance");
+        }
+        foreach(var extra in new[]{"Bow Attacks fire an additional Arrow","+2 to Level of all Projectile Skills",
+            "+20 to Dexterity","+20% to Fire Resistance"}){
+            var risk=pair(bow(200,165,new[]{extra}),strong);
+            Expect(risk.Verdict.Kind==GearVerdict.CheckFirst && risk.Verdict.Condition!=null,"range exception respects "+extra);
+        }
+        using(var frame=new Bitmap(1920,1080)){
+            foreach(var sample in new[]{upgrade,keep,skill,close}){
+                var v=sample.Verdict;
+                Expect(v.Condition!=null && v.Condition.Contains("50%") &&
+                    (sample==close || v.Condition.Contains("−34 Accuracy")),"show the range and accuracy cost together");
+                var box=sample.Place(frame,Point.Empty);
+                Expect(!box.IsEmpty && !box.IntersectsWith(area),"bow advice fits beside the items");
+                using(var layer=sample.Render(box.Size)){
+                    string name=sample==upgrade?"replace":sample==keep?"keep":sample==skill?"levels":"caution";
+                    if(output!=null)layer.Save(output+"-"+name+".png",ImageFormat.Png);
+                }
+            }
+        }
+        using(var small=new Bitmap(800,600)){
+            var sample=Comparison.Match(weak,strong,true,false,early,new Rectangle(0,0,800,515));
+            var box=sample.Place(small,Point.Empty);
+            Expect(box.Width==360 && box.Height>=70 && box.Height<=80,"compact bow verdict retains both lines");
+            using(var layer=sample.Render(box.Size)){
+                if(output!=null)layer.Save(output+"-compact.png",ImageFormat.Png);
+            }
+        }
+    }
     static void PickChecks(Model model,string output=null){
         var presets=Build.Defaults();
         var early=presets[0];var hybrid=presets[2];var crit=presets[3];
@@ -555,13 +629,13 @@ class Check {
         Expect(pick(custom.ForRing(2),slow,fast)==null && custom.ForRing(2).Want==custom.Want,"custom rules snapshot and no guessed weights");
         var bow=new[]{"Greatbow","Physical Damage: 170-250","Attacks Per Second: 1.40","50% increased Physical Damage"};
         var weak=new[]{"Greatbow","Physical Damage: 70-110","Attacks Per Second: 1.55","40% increased Physical Damage","15% increased Attack Speed"};
-        Expect(pick(early,weak,bow.Concat(new[]{"50% reduced Projectile Range"}).ToArray()).Reason.Contains("50%"),"spell out the projectile penalty");
+        Expect(pick(early,weak,bow.Concat(new[]{"50% reduced Projectile Range"}).ToArray()).Drawback.Contains("50%"),"spell out the projectile penalty");
         Expect(pick(crit,new[]{"Broadhead Quiver","+15% to Critical Damage Bonus"},new[]{"Broadhead Quiver","+21% to Critical Damage Bonus"}).Upgrade,"compare crit damage");
         Expect(pick(early,new[]{"Broadhead Quiver","15% increased Bow Damage"},new[]{"Broadhead Quiver","25% increased Projectile Damage"}).Action=="No clear pick","distinct damage stats");
         Expect(pick(hybrid,new[]{"Bound Boots","+20 to maximum Energy Shield"},new[]{"Bound Boots","Energy Shield: 75","+20 to maximum Energy Shield"}).Action=="No clear pick","missing defense total");
         var ranged=pick(crit,weak.Concat(new[]{"+165 to Accuracy Rating"}).ToArray(),
             bow.Concat(new[]{"+131 to Accuracy Rating","50% reduced Projectile Range"}).ToArray());
-        Expect(!ranged.Upgrade && ranged.Reason.Contains("−34 Accuracy") && ranged.Reason.Contains("50%"),"surface both costs of higher bow damage");
+        Expect(ranged.Upgrade && ranged.Drawback.Contains("−34 Accuracy") && ranged.Drawback.Contains("50%"),"surface both costs of higher bow damage");
         Expect(!pick(early,weak.Concat(new[]{"Bow Attacks fire an additional Arrow"}).ToArray(),bow).Upgrade,"no automatic recommendation when losing an arrow");
         Expect(!pick(early,weak.Concat(new[]{"Elemental Damage: 2-"}).ToArray(),bow).Upgrade,"malformed secondary damage cannot support a pick");
         Expect(pick(early,bow,weak).Action=="Keep equipped","more affixes cannot outvote physical damage per second");
@@ -1164,6 +1238,7 @@ class Check {
             return;
         }
         if(args.Length>0&&args[0]=="shift-checklist"){ChecklistChecks(new Model(),args[1]);return;}
+        if(args.Length==2&&args[0]=="shift-bows"){BowVerdicts(new Model(),args[1]);return;}
         if(args.Length==2&&args[0]=="shift-verdicts"){VerdictChecks(new Model(),args[1]);return;}
         if(args.Length>0&&args[0]=="shift-pick"){PickChecks(new Model(),args[1]);return;}
         if(args.Length>0&&args[0]=="shift-preview"){CompareChecks(new Model(),args[1]);return;}
@@ -1426,6 +1501,7 @@ class Check {
         CompareChecks(m,null);
         ChecklistChecks(m,null);
         PickChecks(m);
+        BowVerdicts(m);
         VerdictChecks(m);
         TrackingChecks(m);
         InventoryChecks.Run(m,Expect);

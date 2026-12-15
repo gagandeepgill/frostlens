@@ -9,11 +9,11 @@ enum GearVerdict { CheckFirst, Keep, Replace }
 // Compare the equipped card to its replacement. A target count alone can't
 // tell whether another point of speed is worth giving up 100 life.
 sealed class GearPick {
-    public readonly string Action,Reason,Before;
+    public readonly string Action,Reason,Before,Drawback;
     public readonly GearVerdict Verdict;
     public bool Upgrade {get{return Verdict==GearVerdict.Replace;}}
-    GearPick(string action,string reason,GearVerdict verdict=GearVerdict.CheckFirst,string before=null){
-        Action=action;Reason=reason;Verdict=verdict;Before=before;
+    GearPick(string action,string reason,GearVerdict verdict=GearVerdict.CheckFirst,string before=null,string drawback=null){
+        Action=action;Reason=reason;Verdict=verdict;Before=before;Drawback=drawback;
     }
 
     static readonly string[] crit={"Crit increase","Attack crit increase","Added crit chance"};
@@ -148,6 +148,56 @@ sealed class GearPick {
         return "More "+key.ToLowerInvariant();
     }
 
+    static decimal Roll(Reference item,string key){
+        var value=item.Get(key);
+        return value==null?0:Number(value);
+    }
+    static decimal BowDps(Reference item){
+        return Roll(item,"Physical damage/sec")+Roll(item,"Elemental damage/sec");
+    }
+    static bool BowPenalty(Stat stat){
+        return Targets.Penalty(stat.Text) ||
+            Regex.IsMatch(stat.Text,@"\b(reduced|less|fewer)\b",RegexOptions.IgnoreCase) &&
+            !Regex.IsMatch(stat.Text,@"reduced attribute requirements$",RegexOptions.IgnoreCase);
+    }
+    static bool UnclearBow(Item item,Reference read){
+        return item.Stats.Any(s=>
+            Regex.IsMatch(s.Text,@"\baccuracy\b",RegexOptions.IgnoreCase) && read.Get("Accuracy")==null ||
+            Regex.IsMatch(s.Text,@"level.*projectile",RegexOptions.IgnoreCase) && read.Get("Projectile levels")==null);
+    }
+
+    // Both directions evaluate the stronger bow against the same alternative.
+    // A range cost is a playstyle trade. These cutoffs estimate neither hit
+    // chance nor character DPS. No other penalty gets this exception.
+    static GearPick BowCost(Item winner,Reference best,Reference other,bool swap){
+        const int maxAccuracyLoss=50,maxRangeLoss=50;
+        var penalties=winner.Stats.Where(BowPenalty).ToArray();
+        var accuracy=other.Get("Accuracy");
+        if(accuracy!=null && best.Get("Accuracy")==null)
+            return new GearPick("Keep equipped for now","Cannot compare Accuracy on both bows");
+        decimal loss=Roll(other,"Accuracy")-Roll(best,"Accuracy");
+        if(penalties.Length==0 && loss<=0)return null;
+        string warning="";
+        if(penalties.Length>0){
+            var range=Regex.Match(penalties[0].Text,@"^([1-9]\d?)% reduced projectile range$",RegexOptions.IgnoreCase);
+            if(penalties.Length!=1 || !range.Success)
+                return new GearPick("Keep equipped for now",penalties.Length==1 && penalties[0].Text.Length<=46?
+                    penalties[0].Text:"Several penalties could offset the gain");
+            warning="−"+range.Groups[1].Value+"% projectile range";
+            if(Number(range.Groups[1].Value)>maxRangeLoss)
+                return new GearPick("Keep equipped for now",warning);
+        }
+        if(loss>0)warning+=(warning==""?"":"  ·  ")+"−"+loss+" Accuracy";
+        decimal dps=BowDps(best),baseline=BowDps(other);
+        decimal levels=Roll(best,"Projectile levels")-Roll(other,"Projectile levels");
+        bool damage=dps>=baseline*1.10m;
+        bool skill=levels>0 && dps>=baseline;
+        if(loss>maxAccuracyLoss || !damage && !skill)
+            return new GearPick("Keep equipped for now",loss>maxAccuracyLoss?"Too much accuracy lost":"Too little gain",drawback:warning);
+        string why=damage?"+"+(dps-baseline)+" bow DPS":"+"+levels+" projectile skill level"+(levels==1?"":"s");
+        return new GearPick(swap?"Use candidate":"Keep equipped",why,swap?GearVerdict.Replace:GearVerdict.Keep,drawback:warning);
+    }
+
     public static GearPick Choose(Item worn,Item next,Reference a,Reference b,Build build){
         if(build.Custom)return null;
         if(a.Ambiguous || b.Ambiguous || worn.Stats.Concat(next.Stats).Any(s=>
@@ -159,6 +209,15 @@ sealed class GearPick {
         string cost=Cost(a,b,out missing);
         var penalties=next.Stats.Where(s=>Targets.Penalty(s.Text)).ToArray();
         bool penalty=penalties.Length>0;
+        if(a.Slot=="bows"){
+            if(UnclearBow(worn,a) || UnclearBow(next,b))
+                return new GearPick("Keep equipped for now","Cannot read accuracy or projectile levels");
+            if(active.Wins && cost!="")return new GearPick("Keep equipped for now",cost.Length>48?"Check lost stats and requirements":cost);
+            if(active.Wins || active.Loses){
+                var choice=active.Wins?BowCost(next,b,a,true):BowCost(worn,a,b,false);
+                if(choice!=null)return choice;
+            }
+        }
         bool staged=build.Hybrid && (a.Slot=="helmets" || a.Slot=="boots") ||
                     build.Crit && (a.Slot=="quivers" || a.Slot=="amulets");
         if(staged && (active.Wins || active.Loses)){
@@ -190,13 +249,6 @@ sealed class GearPick {
         }
         if(penalty){
             string detail=penalties.Length==1 && penalties[0].Text.Length<=46?penalties[0].Text:"Review penalties on the candidate";
-            if(a.Slot=="bows" && active.Better.EndsWith("damage/sec") &&
-                Regex.IsMatch(detail,@"^\d+% reduced projectile range$",RegexOptions.IgnoreCase)){
-                var x=a.Get("Accuracy");var y=b.Get("Accuracy");
-                if(x!=null && y==null)return new GearPick("Check range and accuracy","Check accuracy  ·  "+detail);
-                if(x!=null && Number(y)<Number(x))detail="−"+(Number(x)-Number(y))+" Accuracy  ·  "+detail;
-                return new GearPick("Candidate leads on bow damage",detail);
-            }
             return new GearPick("Check before swapping",detail);
         }
         bool temporary=next.Matched<next.Targets.Length;
