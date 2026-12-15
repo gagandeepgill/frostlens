@@ -18,8 +18,10 @@ partial class Check {
         "(no mode)                  focused checks",
         "background [folder]        focused and background checks",
         "gear-store                 saved-gear checks",
+        "import                     PoB import and save checks (no OCR)",
         "gear-lab [integration]     PoB helper checks",
         "slots                      which worn slot the pointer is on (no OCR)",
+        "replay <folder>            whole-app replay of private game frames (.case files)",
         "trace                      --check-hover trace checks",
         "shift-preview <frame>      Shift comparison on a saved frame",
         "shift-checklist <frame>    Shift checklist on a saved frame",
@@ -38,11 +40,27 @@ partial class Check {
     [STAThread] public static void Main(string[] args){
         if(args.Length>0 && args[0]=="gear-store"){
             GearStoreChecks.Run(new Model(),Expect);
+            ImportChecks.Run(new Model(),Expect);
             PartialGearChecks.Run(new Model(),Expect);
             SplitRollChecks.Run(new Model(),Expect);
             WornRetryChecks.Run(new Model(),Expect);
             Console.WriteLine(checks+" gear storage checks passed");
             return;
+        }
+        if(args.Length>0 && args[0]=="import"){
+            var model=new Model();
+            ImportChecks.Run(model,Expect);
+            IdentityChecks.Run(model,Expect);
+            EquipmentChecks(model);
+            RequirementChecks.Run(model,Expect);
+            GearStoreChecks.Run(model,Expect);
+            Console.WriteLine(checks+" import checks passed");
+            return;
+        }
+        if(args.Length>0 && args[0]=="replay"){
+            if(args.Length!=2)UnknownMode("replay");
+            Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
+            Environment.Exit(ReplayChecks.Run(args[1]));
         }
         if(args.Length>0 && args[0]=="slots"){
             SlotHoverChecks.Run(Expect);
@@ -113,11 +131,11 @@ partial class Check {
             }
             return;
         }
-        if(args.Length>0&&args[0]=="shift-checklist"){ChecklistChecks(new Model(),args[1]);return;}
+        if(args.Length==2&&args[0]=="shift-checklist"){ChecklistChecks(new Model(),args[1]);return;}
         if(args.Length==2&&args[0]=="shift-bows"){BowVerdicts(new Model(),args[1]);return;}
         if(args.Length==2&&args[0]=="shift-verdicts"){VerdictChecks(new Model(),args[1]);FlippedQuivers(new Model());return;}
-        if(args.Length>0&&args[0]=="shift-pick"){PickChecks(new Model(),args[1]);return;}
-        if(args.Length>0&&args[0]=="shift-preview"){CompareChecks(new Model(),args[1]);return;}
+        if(args.Length==2&&args[0]=="shift-pick"){PickChecks(new Model(),args[1]);return;}
+        if(args.Length==2&&args[0]=="shift-preview"){CompareChecks(new Model(),args[1]);return;}
         bool background=args.Length>0 && args[0]=="background";
         if(!background && args.Length>0&&args[0]!="bow-preview"){
             if(!args[0].EndsWith(".png",StringComparison.OrdinalIgnoreCase))UnknownMode(args[0]);
@@ -134,6 +152,7 @@ partial class Check {
         PartialEquippedChecks(m);
         LossChecks.Run(m,Expect);
         IdentityChecks.Run(m,Expect);
+        ImportChecks.Run(m,Expect);
         RequirementChecks.Run(m,Expect);
         GreatbowChecks(m);
         GearLabChecks.Run(m,Expect);
@@ -410,6 +429,7 @@ partial class Check {
         InventoryChecks.Run(m,Expect);
         CardWidthChecks.Run(m,Expect);
         AltSlotChecks.Run(Expect);
+        ReplayChecks.SelfCheck(Expect);
         ShiftFrameChecks.Run(m,Expect);
         AdvancedChecks(m);
         MotionChecks();

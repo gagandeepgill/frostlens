@@ -86,6 +86,15 @@ jobs:
           [[ "$version" == "$head ("* ]] || { echo "Product version does not name $head"; exit 1; }
           [[ "$version" != *"local changes"* ]] || { echo "clean checkout stamped as edited"; git status --porcelain --untracked-files=no; exit 1; }
 
+      - name: Check.exe frame and folder modes need their argument
+        run: |
+          for mode in shift-preview shift-checklist shift-pick shift-verdicts shift-bows; do
+            code=0; ./bin/Check.exe $mode 2> missing-arg.err || code=$?
+            [[ $code == 2 ]] || { echo "$mode with no argument exited $code, not 2"; cat missing-arg.err; exit 1; }
+            grep -q "Valid modes" missing-arg.err || { echo "$mode printed no usage"; exit 1; }
+            echo "$mode with no argument: exit 2 and usage"
+          done
+
       - name: Check.exe rejects an unknown mode
         run: |
           if ./bin/Check.exe gear-stor 2> unknown-mode.err; then echo "a mistyped mode exited 0"; exit 1; fi
@@ -94,6 +103,9 @@ jobs:
           ./bin/Check.exe bin/preview.png
           test -s bin/preview.png
           echo "preview export still works"
+          # Replay frames are private and never on the runner: only the wiring is checked here.
+          mkdir -p empty-replay; code=0; ./bin/Check.exe replay empty-replay || code=$?
+          [[ $code == 2 ]] || { echo "replay on an empty folder exited $code, not 2"; exit 1; }
 
       - name: Check.exe gear-lab
         run: ./bin/Check.exe gear-lab 2>&1 | tee gear-lab.out
@@ -106,6 +118,10 @@ jobs:
         if: ${{ !cancelled() && steps.checks.outcome == 'success' }}
         run: ./bin/Check.exe trace 2>&1 | tee trace.out
 
+      - name: Check.exe import
+        if: ${{ !cancelled() && steps.checks.outcome == 'success' }}
+        run: ./bin/Check.exe import 2>&1 | tee import.out
+
       - name: tests/new_candidate.py
         if: ${{ !cancelled() && steps.checks.outcome == 'success' }}
         run: python -B tests/new_candidate.py 2>&1 | tee new-candidate.out
@@ -115,11 +131,12 @@ jobs:
         run: python -B tests/session_input.py 2>&1 | tee session-input.out
 
       # Stand-in ffmpeg: nothing is captured on the runner.
-      - name: PC guard and recorder tests
+      - name: PC guard, recorder and deploy gate tests
         if: ${{ !cancelled() }}
         run: |
           python -I -B tests/test_pc_guard.py 2>&1 | tee pc-guard.out
           python -I -B tests/test_record.py 2>&1 | tee record.out
+          python -I -B tests/test_deploy_check.py 2>&1 | tee deploy-check.out
 
       - name: Summary
         if: always()
@@ -129,7 +146,7 @@ jobs:
             echo
             echo "| Step | Last line |"
             echo "| --- | --- |"
-            for name in gear-lab slots trace new-candidate session-input pc-guard record; do
+            for name in gear-lab slots trace import new-candidate session-input pc-guard record deploy-check; do
               if [[ -s "$name.out" ]]; then line=$(tail -n 1 "$name.out" | tr -d '\r|' | cut -c1-160); else line="DID NOT RUN"; fi
               echo "| $name | $line |"
             done

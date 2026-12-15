@@ -13,7 +13,7 @@ static class AltSlotChecks{
         new Rectangle(2241,280,56,56),new Rectangle(2074,295,127,194),new Rectangle(1811,163,125,256),
         new Rectangle(1909,447,124,122),new Rectangle(1976,363,56,56),new Rectangle(2075,516,124,52),new Rectangle(2241,363,56,56)
     };
-    static Bitmap Frame(int n,int width,bool bag=false,bool above=false){
+    internal static Bitmap Frame(int n,int width,bool bag=false,bool above=false){
         var scene=new Bitmap(2560,1369);
         using(var g=Graphics.FromImage(scene))
         using(var h=new Font("Georgia",24,GraphicsUnit.Pixel))
