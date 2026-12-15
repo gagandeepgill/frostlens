@@ -16,25 +16,44 @@ partial class Lens {
         if(b.Custom)return;
         choosing=true;Reset();
         try{
-            if(MessageBox.Show("Remove saved gear and unlink PoB for "+b.Name+"? Other builds and your PoB files will stay unchanged.",
+            using(var owner=Front())
+            if(MessageBox.Show(owner,"Remove saved gear and unlink PoB for "+b.Name+"? Other builds and your PoB files will stay unchanged.",
                 "Clear saved gear",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             b.ClearGear();lastAlt.Visible=false;
             latest=null;ClosePob();SaveGear();MenuBuilds();
         }finally{choosing=false;}
     }
+    // A hidden owner that keeps FrostLens's own dialogs above a borderless
+    // game, so an open dialog (which pauses checks) is never out of sight.
+    // Its window is made topmost when a dialog asks for it and is never shown,
+    // so it takes no focus from the game.
+    internal static Form Front(){
+        return new Form{TopMost=true,ShowInTaskbar=false};
+    }
+    static bool YesNo(string text,string title){
+        using(var owner=Front())
+            return MessageBox.Show(owner,text,title,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+    }
     void Choose(){
         if(choosing)return;
         choosing=true;Reset();
-        using(var picker=new Picker(profiles,model,latest)){
-            if(picker.ShowDialog()==DialogResult.OK) SelectBuild(picker.Choice);
-            choosing=false;
-        }
+        try{
+            var choice=Pick();
+            if(choice!=null)SelectBuild(choice);
+        }finally{choosing=false;}
+    }
+    Build Pick(){
+#if TEST
+        if(TestPick!=null)return TestPick();
+#endif
+        using(var picker=new Picker(profiles,model,latest){TopMost=true})
+            return picker.ShowDialog()==DialogResult.OK?picker.Choice:null;
     }
     void SelectBuild(Build b){
         Reset();profiles.Selected.ConfirmedStats=null;profiles.Selected=b;
         RefreshPob();lastAlt.Visible=false;
         bool failed=profiles.GearError;
-        try{profiles.Save();}catch(Exception){MessageBox.Show("The profile is active for this session. Windows could not save it.","FrostLens");}
+        try{profiles.Save();}catch(Exception){using(var owner=Front())MessageBox.Show(owner,"The profile is active for this session. Windows could not save it.","FrostLens");}
         if(!failed && profiles.GearError)WarnSave();
         MenuBuilds();
     }
@@ -104,9 +123,9 @@ partial class Lens {
         menu.Items.Add(scan);
         var track=new ToolStripMenuItem("Track equipped gear"){Checked=trackEquipped,CheckOnClick=true};
         track.Click+=(s,e)=>{
-            if(!track.Checked && profiles.All.Any(b=>b.HasTracked) &&
-                MessageBox.Show("Turning off tracking clears automatic readings for every build. Use Pause all item checks to keep them. Turn tracking off?",
-                    "Track equipped gear",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){
+            if(!track.Checked && profiles.All.Any(b=>b.HasTracked) && !YesNo(
+                "Turning off tracking clears automatic readings for every build. Use Pause all item checks to keep them. Turn tracking off?",
+                    "Track equipped gear")){
                 track.Checked=true;return;
             }
             scan.Enabled=track.Checked;SetTracking(track.Checked);
@@ -182,7 +201,8 @@ partial class Lens {
         try{
             using(var dialog=new OpenFileDialog{Title="Link this preset to a saved PoB 2 build",
                 Filter="PoB 2 build (*.xml)|*.xml",RestoreDirectory=true}){
-                if(dialog.ShowDialog()!=DialogResult.OK)return;
+                using(var owner=Front())
+                if(dialog.ShowDialog(owner)!=DialogResult.OK)return;
                 string hash=PobSwap.Fingerprint(dialog.FileName);
                 profiles.Selected.PobPath=dialog.FileName;
                 profiles.Selected.PobRevision=hash;
@@ -195,7 +215,7 @@ partial class Lens {
     void ImportGear(int weaponSet){
         if(choosing||closing)return;
         if(profiles.Selected.Custom){
-            MessageBox.Show("Select an Ice Shot build to compare equipped items.","FrostLens");
+            using(var owner=Front())MessageBox.Show(owner,"Select an Ice Shot build to compare equipped items.","FrostLens");
             return;
         }
         choosing=true;Reset();
@@ -203,11 +223,13 @@ partial class Lens {
             using(var dialog=new OpenFileDialog{
                 Title="Choose poe_api_response.json after importing your character in Path of Building 2",
                 Filter="Character response (*.json)|*.json",FileName="poe_api_response.json",RestoreDirectory=true}){
-                if(dialog.ShowDialog()!=DialogResult.OK)return;
+                using(var owner=Front())
+                if(dialog.ShowDialog(owner)!=DialogResult.OK)return;
                 Equipment gear;
                 using(var file=File.OpenRead(dialog.FileName))gear=Equipment.Read(file,model,weaponSet);
                 var build=profiles.Selected;
-                if(MessageBox.Show(gear.Preview(build),"FrostLens   /   Check your gear",MessageBoxButtons.YesNo,
+                using(var owner=Front())
+                if(MessageBox.Show(owner,gear.Preview(build),"FrostLens   /   Check your gear",MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
                 gear.Apply(build);lastAlt.Visible=false;
                 SaveGear();
@@ -217,15 +239,15 @@ partial class Lens {
                 Status(gear.Count+" positions loaded");
             }
         }catch(Exception){
-            MessageBox.Show("No gear changed. In Path of Building 2, import your character’s items, then choose the new poe_api_response.json. A character list or build XML won’t work.","FrostLens");
+            using(var owner=Front())MessageBox.Show(owner,"No gear changed. In Path of Building 2, import your character’s items, then choose the new poe_api_response.json. A character list or build XML won’t work.","FrostLens");
         }finally{choosing=false;}
     }
     void OpenLink(string url){
         try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
-        catch(Exception){MessageBox.Show("The default browser could not open the link.","FrostLens");}
+        catch(Exception){using(var owner=Front())MessageBox.Show(owner,"The default browser could not open the link.","FrostLens");}
     }
     void Guide(){
-        using(var f=new Form{Text="FrostLens   /   Gear highlights",StartPosition=FormStartPosition.CenterScreen,Width=630,Height=580})
+        using(var f=new Form{Text="FrostLens   /   Gear highlights",TopMost=true,StartPosition=FormStartPosition.CenterScreen,Width=630,Height=580})
         using(var stream=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("license"))){
             f.Controls.Add(new TextBox{Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
                 Font=new Font("Segoe UI",11),BackColor=Color.FromArgb(18,29,42),ForeColor=Color.AliceBlue,
@@ -265,7 +287,7 @@ partial class Lens {
         try{
             Directory.CreateDirectory(reads.Root);
             Process.Start(new ProcessStartInfo(reads.Root){UseShellExecute=true});
-        }catch(Exception){MessageBox.Show("Windows could not open "+reads.Root+".","FrostLens");}
+        }catch(Exception){using(var owner=Front())MessageBox.Show(owner,"Windows could not open "+reads.Root+".","FrostLens");}
     }
     void DeleteReads(){
         if(choosing || closing)return;
@@ -273,12 +295,16 @@ partial class Lens {
         if(count==0)return;
         choosing=true;Reset();
         try{
-            if(MessageBox.Show("Delete the "+count+" saved read"+(count==1?"":"s")+" on this PC?","Delete saved reads",
+            using(var owner=Front())
+            if(MessageBox.Show(owner,"Delete the "+count+" saved read"+(count==1?"":"s")+" on this PC?","Delete saved reads",
                 MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-            if(reads.DeleteAll()>0)MessageBox.Show("Some saved reads are in use and were kept. Close the folder and try again.","FrostLens");
+            if(reads.DeleteAll()>0)using(var owner=Front())MessageBox.Show(owner,"Some saved reads are in use and were kept. Close the folder and try again.","FrostLens");
         }finally{choosing=false;}
     }
+    // A failed check keeps its line for a few seconds so it can be seen.
+    long failedUntil;
     void Status(string message){
+        if(time.ElapsedMilliseconds<failedUntil)return;
         if(status.Text==message)return;
         status.Text=message;tray.Text=TrayText(message);
     }

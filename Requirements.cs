@@ -86,7 +86,7 @@ sealed class Requirements {
 
     // Confirm all four current totals for one comparison, never persist them.
     public static void Confirm(Build build){
-        using(var f=new Form{Text="FrostLens  /  "+build.Name,ClientSize=new Size(420,256),
+        using(var f=new Form{Text="FrostLens  /  "+build.Name,ClientSize=new Size(420,256),TopMost=true,
             StartPosition=FormStartPosition.CenterScreen,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}){
             f.Controls.Add(new Label{Text="Enter your current totals with the old item equipped. These apply only to the next Shift or Shift + Alt comparison. Flat bonuses on the old item will be subtracted.",Bounds=new Rectangle(16,12,388,58)});
             var fields=new TextBox[names.Length];
