@@ -287,6 +287,20 @@ sealed class Comparison {
         var second=cardsText[1];
         var l=model.Read(first.Where(line=>!Equipped(line)),build);
         var r=model.Read(second.Where(line=>!Equipped(line)),build);
+        // A card that gave no item gets one more look at the wider scale, from
+        // this same capture, unless it is unidentified (nothing to compare).
+        string lostL=l==null?Model.Unread(first):null,lostR=r==null?Model.Unread(second):null;
+        if(lostL==Model.NoType){
+            using(var again=frame.Clone(a,PixelFormat.Format32bppArgb))first=await Reader.Again(again).ConfigureAwait(false);
+            l=model.Read(first.Where(line=>!Equipped(line)),build);
+            lostL=l==null?Model.Unread(first):null;
+        }
+        if(lostR==Model.NoType){
+            using(var again=frame.Clone(b,PixelFormat.Format32bppArgb))second=await Reader.Again(again).ConfigureAwait(false);
+            r=model.Read(second.Where(line=>!Equipped(line)),build);
+            lostR=r==null?Model.Unread(second):null;
+        }
+        miss=(n,reason,x,y)=>{if(why!=null)why(new ShiftMiss(n,reason,x,y,lostL,lostR));};
 #if TEST
         TestRows=new[]{Describe(first,l),Describe(second,r)};
 #endif
@@ -1038,31 +1052,38 @@ sealed class ShiftMiss {
         BothWorn="both cards say equipped",Unread="a card unread",Types="different item types",NoShared="no shared stats";
     public readonly int Cards;
     public readonly string Reason,Left,Right;
-    public ShiftMiss(int cards,string reason,Item left,Item right){
+    // lostLeft/lostRight: Model.Unread's reason for a card that gave no item.
+    public ShiftMiss(int cards,string reason,Item left,Item right,string lostLeft=null,string lostRight=null){
         Cards=cards;Reason=reason;
         bool read=cards==2 && reason!=NotPair;
-        Left=!read?null:left==null?"unread":left.Slot??"unknown";
-        Right=!read?null:right==null?"unread":right.Slot??"unknown";
+        Left=!read?null:left==null?lostLeft??"unread":left.Slot??"unknown";
+        Right=!read?null:right==null?lostRight??"unread":right.Slot??"unknown";
     }
     // The tray line, as before for the common case.
     public string Status {get{
         return Reason==NoShared?"No shared stats to compare on these two items":
-            Reason==ThreeCards?"Three cards showed, FrostLens compares two":"Need two readable items of the same type";
+            Reason==ThreeCards?"Three cards showed, FrostLens compares two":
+            Reason==Unread && (Left==Model.Unidentified || Right==Model.Unidentified)?ShiftHint.Unidentified:
+            "Need two readable items of the same type";
     }}
     // The note by the pointer, or null to stay quiet: no card at all is Shift
     // used in play, and two cards apart from each other may be unrelated.
+    // It gives the real reason; a card that failed has already had its second
+    // look, so it never asks for the same press again.
     public string Note(bool detailed){
-        string again=detailed?"Press Shift + Alt again.":"Press Shift again.";
         if(Reason==OneCard)return detailed?ShiftHint.OneCardDetail:ShiftHint.OneCard;
         if(Reason==ThreeCards)return ShiftHint.Three;
-        if(Reason==Unread)return "Couldn't read one card. "+again;
-        if(Reason==Types)return "Cards read as different items. "+again;
+        if(Reason==Unread){
+            if(Left==Model.Unidentified || Right==Model.Unidentified)return ShiftHint.Unidentified;
+            return "Couldn't read the "+(Left==Model.NoType || Left=="unread"?"left":"right")+" card's item type.";
+        }
+        if(Reason==Types)return "The two cards read as different items.";
         if(Reason==NoShared)return ShiftHint.NoShared;
-        if(Reason==BothWorn)return "Both cards say equipped. "+again;
+        if(Reason==BothWorn)return "Both cards say equipped.";
         return null;
     }
     public string Log {get{
-        return Cards+(Left==null?"":", types "+Left+" "+Right)+", "+Reason;
+        return Cards+(Left==null?"":", types "+Left+" / "+Right)+", "+Reason;
     }}
 }
 // A short click-through note for a Shift press that ends without a panel.
@@ -1071,6 +1092,7 @@ static class ShiftHint {
     public const string Three="Three cards showed. FrostLens compares two.";
     public const string NoShared="These two share no stats to compare.";
     public const string NoRoom="No room for the comparison here.";
+    public const string Unidentified="Unidentified item: nothing to compare until it's identified.";
     public const string OneCard="Only one card showed. Press Shift again.";
     public const string OneCardDetail="Only one card showed. Press Shift + Alt again.";
     public const string Held="Release Shift, then press it over the item.";

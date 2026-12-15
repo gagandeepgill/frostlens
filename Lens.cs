@@ -178,7 +178,8 @@ partial class Lens : ApplicationContext {
     public Lens(bool preview){
         profiles=new Profiles(config);
         foreach(var linked in profiles.All.Where(b=>b.PobPath!=null))CheckPob(linked);
-        try{reads.On=SavedReads.Remembered(reads.Root);}catch(Exception){}
+        // Always on, whatever an older keep-reads.txt says (owner, 15 Dec 2026).
+        reads.On=true;
         var menu=TrayMenu();
         tray.Icon=MakeIcon();tray.Text="FrostLens  •  Alt to check  /  Shift to compare";
         tray.ContextMenuStrip=menu;tray.Visible=true;

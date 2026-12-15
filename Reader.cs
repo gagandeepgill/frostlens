@@ -275,6 +275,11 @@ static class Reader {
             return Read(input,Math.Min(1.55,1500.0/input.Width),main,135,4);
         return Scan(input);
     }
+    // A second look at a Shift card that gave no item: the wider scale the
+    // worn re-read uses. Same pixels, no new capture.
+    public static Task<Fragment[]> Again(Bitmap input){
+        return Read(input,Math.Min(1.55,1500.0/input.Width),main,135,4);
+    }
     public static Task<Fragment[]> Heading(Bitmap b){return Read(b,1,heading,175,5);}
     static async Task<Fragment[]> Read(Bitmap input,double scale,Lane lane,int threshold,int factor){
 #if TEST

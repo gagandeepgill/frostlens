@@ -38,7 +38,7 @@ Compare the id with the top commit on main, or with a PR's newest commit for a P
 
 `./bin/Check.exe replay <folder>` replays saved game frames through the whole app with real Windows OCR and a throwaway profile, one fresh press per step, and prints one line per case. It exits 0 only when no case is WRONG or broken. It reads files only, so it is safe beside the game. Cases can also slide a held key to a new frame, run a PoB import, restart the app and check what ended up saved. `./bin/Check.exe replay-cards <folder>` draws generated 1920 x 1080 frames with invented items and replays them. Frames and cases from play are private: keep them in a folder outside the checkout and never commit them. Details: [clip replay](testing/2026-12-15-clip-replay.md).
 
-The tray tick **Keep my last 200 reads for testing** (stays as you leave it across restarts) keeps the newest 200 crops FrostLens read, with a replay case for each, in `%LOCALAPPDATA%\FrostLens\reads`. See [saved reads](testing/2026-12-15-saved-reads.md). Every press also writes one text line to `%LOCALAPPDATA%\FrostLens\log\presses.log` (tray: **Open press log**); see [press log](testing/2026-12-15-press-log.md).
+FrostLens always keeps the newest 200 crops FrostLens read, with a replay case for each, in `%LOCALAPPDATA%\FrostLens\reads`. See [saved reads](testing/2026-12-15-saved-reads.md). Every press also writes one text line to `%LOCALAPPDATA%\FrostLens\log\presses.log` (tray: **Open press log**); see [press log](testing/2026-12-15-press-log.md).
 
 ## Checking a build before installing it
 

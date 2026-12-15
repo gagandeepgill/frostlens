@@ -315,12 +315,26 @@ static class ShiftFrameChecks {
         var gloves=new Item{Slot="gloves"};
         var bow=new Item{Slot="bows"};
         var m=new ShiftMiss(2,ShiftMiss.Types,gloves,bow);
-        expect(m.Log=="2, types gloves bows, different item types","log names both types: "+m.Log);
+        expect(m.Log=="2, types gloves / bows, different item types","log names both types: "+m.Log);
         expect(m.Status=="Need two readable items of the same type","tray wording kept for a type mismatch");
-        var u=new ShiftMiss(2,ShiftMiss.Unread,gloves,null);
-        expect(u.Log=="2, types gloves unread, a card unread" && u.Note(false)=="Couldn't read one card. Press Shift again.","an unread card");
+        // 15 Dec: an amulet pair left the right card unread 6 times out of 6 and
+        // the note said "press again". A failed card has had its second look, so
+        // the note names it and never asks for the same press.
+        var u=new ShiftMiss(2,ShiftMiss.Unread,new Item{Slot="amulets"},null,null,Model.NoType);
+        expect(u.Log=="2, types amulets / no item type, a card unread","an unread card's reason in the log: "+u.Log);
+        expect(u.Note(false)=="Couldn't read the right card's item type.","names the right card: "+u.Note(false));
+        expect(new ShiftMiss(2,ShiftMiss.Unread,null,gloves,Model.NoType,null).Note(false)=="Couldn't read the left card's item type.","names the left card");
+        var unid=new ShiftMiss(2,ShiftMiss.Unread,gloves,null,null,Model.Unidentified);
+        expect(unid.Note(false)==ShiftHint.Unidentified && unid.Status==ShiftHint.Unidentified,"an unidentified spare says so");
+        foreach(var r in new[]{ShiftMiss.Unread,ShiftMiss.Types,ShiftMiss.BothWorn,ShiftMiss.NoShared,ShiftMiss.ThreeCards}){
+            var note=new ShiftMiss(r==ShiftMiss.ThreeCards?3:2,r,gloves,null,null,Model.NoType).Note(true);
+            expect(note!=null && !note.Contains("again"),"no 'press again' for "+r+": "+note);
+        }
+        expect(Model.Unread(new[]{new Fragment{Text="Amulet"},new Fragment{Text="Unidentified"}})==Model.Unidentified &&
+            Model.Unread(new[]{new Fragment{Text="Unldentified"}})==Model.Unidentified &&
+            Model.Unread(new[]{new Fragment{Text="Requires Level 40"}})==Model.NoType,"Model.Unread tells unidentified from no type");
         expect(new ShiftMiss(2,ShiftMiss.NoShared,gloves,gloves).Note(false)==ShiftHint.NoShared,"no shared stats");
-        foreach(var text in new[]{ShiftHint.Three,ShiftHint.NoShared,ShiftHint.NoRoom,"Cards read as different items. Press Shift + Alt again."})
+        foreach(var text in new[]{ShiftHint.Three,ShiftHint.NoShared,ShiftHint.NoRoom,ShiftHint.Unidentified,"Couldn't read the right card's item type.","The two cards read as different items."})
             expect(ShiftHint.Measure(text,1080).Width<1080*0.62,"note fits beside a card at 1080: "+text);
     }
     // Rows Windows OCR returned on the runner for the drawn 1080 quiver pair

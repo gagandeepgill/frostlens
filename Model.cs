@@ -309,6 +309,12 @@ class Model {
         s=Regex.Replace(s,@"(?i)^(\d+)[,–-](\d+) (life regeneration|mana regeneration|attacks per second)", "$1.$2 $3");
         return Regex.Replace(s,@"\s+"," ");
     }
+    // Why rows gave no item (Read returned null): an unidentified item has
+    // nothing to compare; otherwise no item type line was found.
+    public const string Unidentified="unidentified",NoType="no item type";
+    public static string Unread(IEnumerable<Fragment> lines){
+        return lines.Any(l=>l.Text!=null && Regex.IsMatch(Key(Clean(l.Text)),"unidentified|unldentified"))?Unidentified:NoType;
+    }
     public Item Read(IEnumerable<string> lines,bool crit){return Read(lines,new Build("Ice Shot"){Crit=crit});}
     public Item Read(IEnumerable<string> lines,Build build){
         return Read(lines.Select(s=>new Fragment{Text=s}),build);
