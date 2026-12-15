@@ -13,8 +13,10 @@ static class Reader {
 static class BuildInfo{public const string Sha="cloud",Date="replay";public const bool Dirty=true;}
 static class CloudReplay{
     [System.STAThread] static int Main(string[] args){
-        if(args.Length!=1){System.Console.Error.WriteLine("usage: replay_cloud.sh <folder>");return 2;}
+        bool cards=args.Length==2 && args[0]=="--cards";
+        if(args.Length!=1 && !cards){System.Console.Error.WriteLine("usage: replay_cloud.sh [--cards] <folder>");return 2;}
         ReplayChecks.StubbedOcr=true;
-        return ReplayChecks.Run(args[0]);
+        if(cards)System.Console.WriteLine(ReplayCards.Write(args[1])+" generated 1920x1080 cases written to "+args[1]);
+        return ReplayChecks.Run(args[args.Length-1]);
     }
 }

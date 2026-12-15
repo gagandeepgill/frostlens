@@ -202,6 +202,14 @@ jobs:
         if: ${{ !cancelled() && steps.checks.outcome == 'success' && steps.probe.outputs.ocr == 'true' }}
         run: ./bin/Check.exe background 2>&1 | tee background.out
 
+      # Drawn 1920x1080 cards (no play), replayed with real OCR. Report only:
+      # the wide bow cases are WRONG until the card width fix merges. Make it
+      # gate (drop continue-on-error) once that and the I and Alt fix are in.
+      - name: Check.exe replay-cards (1920x1080, report only)
+        if: ${{ !cancelled() && steps.checks.outcome == 'success' && steps.probe.outputs.ocr == 'true' }}
+        continue-on-error: true
+        run: ./bin/Check.exe replay-cards replay-cards 2>&1 | tee replay-cards.out
+
       - name: Summary
         if: always()
         env:
@@ -212,7 +220,7 @@ jobs:
             echo
             echo "| Step | Last line |"
             echo "| --- | --- |"
-            for name in gear-store focused background; do
+            for name in gear-store focused background replay-cards; do
               if [[ -s "$name.out" ]]; then line=$(tail -n 1 "$name.out" | tr -d '\r|' | cut -c1-160); else line="DID NOT RUN"; fi
               echo "| $name | $line |"
             done
