@@ -53,10 +53,18 @@ function frostCard(raw)
     local item = new("Item")
     item:ParseRaw(raw)
     local data = item.base and item.base.armour and item.armourData or {}
+    -- card-v2: the weapon numbers PoB computes for weapon set 1.
+    local weapon = item.base and item.base.weapon and item.weaponData and item.weaponData[1] or {}
     return require("dkjson").encode({
         quality = item.quality or 0,
         armour = data.Armour or 0, evasion = data.Evasion or 0,
         energy_shield = data.EnergyShield or 0, ward = data.Ward or 0,
+        physical_min = weapon.PhysicalMin or 0, physical_max = weapon.PhysicalMax or 0,
+        fire_min = weapon.FireMin or 0, fire_max = weapon.FireMax or 0,
+        cold_min = weapon.ColdMin or 0, cold_max = weapon.ColdMax or 0,
+        lightning_min = weapon.LightningMin or 0, lightning_max = weapon.LightningMax or 0,
+        chaos_min = weapon.ChaosMin or 0, chaos_max = weapon.ChaosMax or 0,
+        crit = weapon.CritChance or 0, speed = weapon.AttackRate or 0,
     })
 end
 
