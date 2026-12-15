@@ -75,6 +75,15 @@ jobs:
           bash build.sh
           bash build.sh test
 
+      # A PR run builds the merge commit, so compare with HEAD, not the PR's head.
+      - name: The exe is stamped with the commit it was built from
+        run: |
+          head=$(git rev-parse --short=7 HEAD)
+          version=$(powershell -NoProfile -Command '(Get-Item bin/FrostLens.exe).VersionInfo.ProductVersion' | tr -d '\r')
+          echo "HEAD $head, Product version: $version"
+          [[ "$version" == "$head ("* ]] || { echo "Product version does not name $head"; exit 1; }
+          [[ "$version" != *"local changes"* ]] || { echo "clean checkout stamped as edited"; git status --porcelain --untracked-files=no; exit 1; }
+
       - name: Check.exe rejects an unknown mode
         run: |
           if ./bin/Check.exe gear-stor 2> unknown-mode.err; then echo "a mistyped mode exited 0"; exit 1; fi

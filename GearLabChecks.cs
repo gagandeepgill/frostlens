@@ -9,6 +9,10 @@ using System.Drawing;
 static class GearLabChecks {
     public static void Run(Model model,Action<bool,string> expect){
         NewCandidate(model,expect);
+        expect(Lens.BuildLine("326a600","15 Dec 2026",false)=="Build 326a600   /   15 Dec 2026","tray build line names a clean commit and its date");
+        expect(Lens.BuildLine("326a600","15 Dec 13:40",true)=="Build 326a600 + local changes   /   built 15 Dec 13:40","tray build line flags edited files and the build time");
+        expect(Lens.BuildLine("unknown","15 Dec 13:40",false)=="Build unknown   /   built 15 Dec 13:40","tray build line says unknown without git");
+        expect(BuildInfo.Sha.Length>0 && BuildInfo.Date.Length>0,"build stamp is compiled in");
         int pending=0;
         var hit=Lens.FirstFrame(Task.FromResult("result"),()=>pending++,CancellationToken.None);
         expect(hit.Result=="result" && pending==0,"instant result skips the pending label");

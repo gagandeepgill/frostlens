@@ -64,6 +64,7 @@ partial class Lens {
     ContextMenuStrip TrayMenu(){
         var menu=new ContextMenuStrip();
         menu.Items.Add("FrostLens   /   Gear highlights").Enabled=false;
+        menu.Items.Add(BuildLine(BuildInfo.Sha,BuildInfo.Date,BuildInfo.Dirty)).Enabled=false;
         menu.Items.Add(status);
         menu.Items.Add(gearStatus);
         menu.Items.Add(lastAlt);
@@ -214,6 +215,12 @@ partial class Lens {
     void Status(string message){
         if(status.Text==message)return;
         status.Text=message;tray.Text=TrayText(message);
+    }
+    // Which commit this exe was built from, stamped by build.sh. A clean build shows the commit date,
+    // an edited or unknown one shows when it was built.
+    internal static string BuildLine(string sha,string date,bool dirty){
+        if(sha=="unknown")return "Build unknown   /   built "+date;
+        return dirty?"Build "+sha+" + local changes   /   built "+date:"Build "+sha+"   /   "+date;
     }
     // A long tooltip must never tear down the overlay after a successful read.
     internal static string TrayText(string message){
