@@ -84,6 +84,33 @@ static class Game {
         rect=new Rectangle(point,client.Size);
         return rect.Height>=600 && rect.Contains(Cursor.Position) && w==GetForegroundWindow();
     }
+    // For the --check-hover trace only: the first check of Active that fails.
+    // Names a reason, never the other window's title or process.
+    public static string WaitReason(){
+#if TEST
+        if(Mock)return Fixture==null?"no game window":"pointer outside game";
+#endif
+        var w=GetForegroundWindow();
+        if(w==IntPtr.Zero)return "no foreground window (another desktop, or focus changing)";
+        var name=new StringBuilder(96);
+        GetWindowText(w,name,name.Capacity);
+        if(name.ToString()!="Path of Exile 2")return "other window in front";
+        int pid;
+        GetWindowThreadProcessId(w,out pid);
+        try{
+            using(var process=Process.GetProcessById(pid))
+                if(!process.ProcessName.StartsWith("PathOfExile",StringComparison.OrdinalIgnoreCase))return "window titled Path of Exile 2 from another program";
+        }catch(ArgumentException){return "game process ended";}
+        catch(InvalidOperationException){return "game process ended";}
+        catch(System.ComponentModel.Win32Exception){return "game process unreadable";}
+        Point point=Point.Empty;
+        Rectangle client;
+        if(!GetClientRect(w,out client)||!ClientToScreen(w,ref point))return "game window size unreadable";
+        var rect=new Rectangle(point,client.Size);
+        if(rect.Height<600)return "game window under 600 px tall ("+client.Width+"x"+client.Height+")";
+        if(!rect.Contains(Cursor.Position))return "pointer outside game";
+        return "focus changed during the check";
+    }
     public static Bitmap Take(Rectangle r){
 #if TEST
         if(Mock){Shots++;return Fixture.Clone(r,PixelFormat.Format32bppArgb);}

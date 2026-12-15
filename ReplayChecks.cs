@@ -26,11 +26,12 @@ static class ReplayChecks {
     static readonly int[] StubItem={0,1,4,6,2,8,3,7,7,5};
     // Fields that need text recognition. A build with stubbed OCR (cloud) skips them.
     static readonly string[] NeedsOcr={"saved","read","panel","verdict","worn","hint"};
-    public static bool StubbedOcr;
+    public static bool StubbedOcr=false;
 
     class Step {
         public string Gesture,Frame;public int X,Y;public bool Auto;
         public Size Game;public Point At;public bool Crop;
+        public string[] Seed; // a "seed" line: no press, saves sample items for these slots
         public readonly List<KeyValuePair<string,string>> Expect=new List<KeyValuePair<string,string>>();
         public int Line;
     }
@@ -73,8 +74,12 @@ static class ReplayChecks {
                 }
                 if(!File.Exists(s.Frame)){c.Problem=where+"missing frame "+f[2];return c;}
                 c.Steps.Add(s);break;}
+            case "seed":{
+                if(f.Length!=2 || f[1]!="all" && Slots(f[1])!=null){c.Problem=where+"seed <slot>[,<slot>...] or seed all";return c;}
+                c.Steps.Add(new Step{Line=n+1,Gesture="seed",Seed=f[1]=="all"?SlotKeys:f[1].Split(',').Select(Key).ToArray()});
+                break;}
             case "expect":{
-                if(c.Steps.Count==0){c.Problem=where+"expect before any step";return c;}
+                if(c.Steps.Count==0 || c.Steps.Last().Seed!=null){c.Problem=where+"expect must follow a step line";return c;}
                 if(f.Length<3){c.Problem=where+"expect <field> <value>";return c;}
                 string value=string.Join(" ",f.Skip(2)),problem=CheckValue(f[1],value);
                 if(problem!=null){c.Problem=where+problem;return c;}
@@ -82,7 +87,7 @@ static class ReplayChecks {
             default:c.Problem=where+"unknown line \""+f[0]+"\"";return c;
             }
         }
-        if(c.Steps.Count==0)c.Problem="no step";
+        if(!c.Steps.Any(st=>st.Seed==null))c.Problem="no step";
         return c;
     }
     static string Slots(string value){
@@ -250,6 +255,12 @@ static class ReplayChecks {
                 var store=new Profiles(path);store.Selected=store.All[c.Build-1];store.Save();
                 using(var lens=new Lens(false,true,path)){
                     foreach(var s in c.Steps){
+                        if(s.Seed!=null){
+                            foreach(var key in s.Seed)
+                                if(!Seed(lens,model,key)){worst=Result.Broken;notes.Add("line "+s.Line+": seed refused for "+Name(key));}
+                            answers.Add("line "+s.Line+" seed "+Names(s.Seed)+": pending "+Names(lens.TestBuild.Inventory.Pending));
+                            continue;
+                        }
                         using(var frame=Load(s)){
                             var pointer=s.Auto?Tip(frame):new Point(s.X,s.Y);
                             if(pointer.IsEmpty){worst=Result.Broken;notes.Add("line "+s.Line+": no pointer found");break;}
@@ -258,10 +269,8 @@ static class ReplayChecks {
                             // sample item of that slot, so later steps see a saved slot and its baseline.
                             var expected=s.Expect.Where(e=>e.Key=="saved" && e.Value!="none").Select(e=>Key(e.Value.Split(' ')[0])).FirstOrDefault();
                             if(StubbedOcr && s.Gesture=="Alt" && expected!=null && a.Saved.Count==0){
-                                var build=lens.TestBuild;
-                                var item=model.Read(Examples.Items[StubItem[Array.IndexOf(SlotKeys,expected)]],build);
-                                bool stood=build.Inspect(expected,item);
-                                a.Pending=new HashSet<string>(build.Inventory.Pending);
+                                bool stood=Seed(lens,model,expected);
+                                a.Pending=new HashSet<string>(lens.TestBuild.Inventory.Pending);
                                 a.Status+="   (stub: "+(stood?"stand-in "+Name(expected)+" saved":"stand-in save refused")+")";
                             }
                             answers.Add("line "+s.Line+" "+s.Gesture+" at "+pointer.X+","+pointer.Y+": checked "+a.Checked+", saved "+a.Get("saved")+
@@ -325,6 +334,12 @@ static class ReplayChecks {
             Console.SetOut(output);
             try{Directory.Delete(dir,true);}catch(IOException){}
         }
+    }
+    // Save a sample item of this slot as if Alt had saved it (Build.Inspect), taking
+    // the slot's icon from the last I or Alt as its baseline. No press, no OCR.
+    static bool Seed(Lens lens,Model model,string key){
+        var build=lens.TestBuild;
+        return build.Inspect(key,model.Read(Examples.Items[StubItem[Array.IndexOf(SlotKeys,key)]],build));
     }
     static int Severity(Result r){return r==Result.Pass||r==Result.Skipped?0:r==Result.Retry?1:2;}
 }

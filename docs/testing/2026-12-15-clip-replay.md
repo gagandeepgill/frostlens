@@ -44,6 +44,7 @@ expect pending none
   - The optional tail is for crops (the "Keep my last 20 reads" tick saves only the press's own crop): the frame is a crop whose top-left sits at `left top` inside a game client of `w x h`. The runner pastes it onto a black client of that size. `x y` are then client coordinates.
   - Each step is one fresh press: a neutral sample, the key down, the usual delay, one capture, wait for the read (5 s cap), check the expect lines, then release.
   - Steps share one FrostLens and one profile, in order. Each case starts from an empty throwaway profile, so give an earlier `step I` (and `step Alt` saves) when the answer depends on them.
+- `seed <slot>[,<slot>...]` or `seed all`: no key press. Saves a sample item in each slot as if Alt had saved it (`Build.Inspect`), and takes the slot's icon from the last I or Alt as its baseline. Use it after a clean I, so that later steps can flag those slots. Works the same in the cloud and on the PC. The sample items are not the real gear, so don't use `seed` in a Shift case whose verdict depends on the saved item.
 - `expect <field> <value>`: checked after the step above it. A step with no expect lines only sets up state.
 - `observed <field> <value...>`: what FrostLens said when the read was made live (the saved reads tick writes these: `slot`, `item`, `outcome`, `pending`, `status`, `verdict`, `worn`). The runner never checks them and never treats them as truth; it prints them beside the replay's own answer so a person can label the case.
 - A case with no `expect` line at all is **unlabelled**: it runs, its answers are printed, and it is counted as `unlabelled`, never as a pass. To label a saved read, copy its folder and add `expect` lines.
@@ -71,7 +72,7 @@ Slot names: `quiver helmet body gloves boots belt amulet ring1 ring2 bow` (`ring
 |---|---|---|
 | `checked` | `0`-`10` or `none` | I summary "N/10 slots checked"; `none` = "Inventory not visible" |
 | `saved` | `<slot>`, `<slot> partial`, `<slot> any`, `none` | which worn slot's saved entry this step changed: a full save, a partial save, either, or nothing |
-| `pending` | `none` or slots joined by commas, no spaces (`amulet,ring2`) | the exact recheck set after the step. Only a saved slot can be pending, so a false-recheck case must save that slot in an earlier step |
+| `pending` | `none` or slots joined by commas, no spaces (`amulet,ring2`) | the exact recheck set after the step. Only a saved slot can be pending, so a false-recheck case must save that slot in an earlier step (`seed` or `step Alt`) |
 | `read` | `yes`, `no` | Alt or Shift read a card at all |
 | `panel` | `shown`, `none` | Shift / Detail comparison panel shown |
 | `verdict` | `replace`, `keep`, `check`, `none` | the panel's banner (`check` = "check first") |
