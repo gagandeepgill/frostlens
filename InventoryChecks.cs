@@ -610,7 +610,9 @@ static class InventoryChecks {
             Game.Pointer=new Point(2082,310);lens.TestTick();
             expect(lens.Showing,"movement works without tracking equipped gear");
             Game.ClickDown=true;lens.TestTick();Game.ClickDown=false;lens.TestTick();
-            expect(!lens.Showing && Game.Shots==6,"an Alt click cancels and cannot rearm the same hold");
+            // Owner's choice 15 Dec 2026 (PR 96): a click after the capture keeps
+            // the result up while Alt is held. It still never takes a second capture.
+            expect(lens.Showing && Game.Shots==6 && lens.TestClicked,"an Alt click keeps the shown result and cannot rearm the same hold");
             Game.AltDown=false;lens.TestTick();
             Game.Fixture=null;Game.Mock=false;
             File.Delete(Path.ChangeExtension(path,"gear"));
