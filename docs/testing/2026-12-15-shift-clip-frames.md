@@ -24,3 +24,12 @@ The clip records no key presses, so it can't show which press failed. From the c
   - with mocked keys, the one-card and held-Shift hints, each with no extra capture.
 
 These are generated frames. A live hold at the PC still has to confirm the hint wording and timing.
+
+## Floor glow taken as a second card (16 Dec 2026)
+
+A saved read of Shift on a worn ring (15 Dec, 2560 × 1369, pointer 1991,377) found two cards: the worn ring at the window top (score 1460) and a box at 1011,87 (score 37) seeded on the blue waypoint circle on the floor under the character. The game showed only one card, so the press ended with "a card unread".
+
+- `Detect.Locate`, when looking for a second or third card, now needs the coloured title rule the game draws above every card. A candidate without one is skipped and the next best place is tried, up to four. The first card and `Detect.Single` (Alt, I) are unchanged.
+- A score floor would not do: drawn glows score 26 to 419, the weakest real card seen 220 (a drawn third ring card).
+- `ShiftFrameChecks.WornRingGlow` (`Check.exe trace`) draws the ring card with its rule and six glows at 2560 and 1080. The old `Detect` finds a second card on five of them; the new one finds none and `Comparison.Lone` returns the ring card.
+- 64 Shift presses on real and drawn frames (the 15 Dec clips, the audit cases and 8 saved reads) give the same cards before and after. On the saved ring read the ring card's rule shows at y 15; the glow box has none.
