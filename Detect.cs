@@ -52,19 +52,29 @@ static class Detect {
                 }
             }
             if(bands.Count<2||bands.Count>1100)return Rectangle.Empty;
-            int best=0;
+            int best=0,strongest=0;
             Band seed=null;
             double reach=exclude.Length==0 ? .83 : 1.1;
             foreach(var b in bands){
-                if(exclude.Any(r=>Math.Abs(b.X-(r.Left+r.Width/2))<h*.26))continue;
                 if(Math.Abs(b.X-mouse.X)>h*reach||Math.Abs(b.Y-mouse.Y)>h*.74)continue;
                 int score=0;
                 foreach(var c in bands)
                     if(Math.Abs(b.X-c.X)<h/30&&Math.Abs(b.Y-c.Y)<h*.18)score+=c.Score;
                 score-=Math.Abs(b.X-mouse.X)/8+Math.Abs(b.Y-mouse.Y)/15;
+                // The strongest place anywhere in reach is the first card.
+                strongest=Math.Max(strongest,score);
+                if(exclude.Any(r=>Math.Abs(b.X-(r.Left+r.Width/2))<h*.26))continue;
                 if(score>best){best=score;seed=b;}
             }
             if(seed==null||best<h/55)return Rectangle.Empty;
+            // A second or third card is an item of the same kind, so its blue
+            // rows score in the same range as the first card's (lowest seen:
+            // 0.31 of it, a short quiver beside a long one). Blue light on the
+            // ground, such as the waypoint circle under the character, scores
+            // far less: 37 against a worn ring's 1460 (16 Dec 2026, Shift on a
+            // worn ring took it as a second card). Magic cards have no bright
+            // title rule, so the score is what tells them apart.
+            if(exclude.Length>0 && best*8<strongest)return Rectangle.Empty;
             var group=bands.Where(b=>Math.Abs(b.X-seed.X)<h/27&&Math.Abs(b.Y-seed.Y)<h*.34).ToList();
             int center=group.OrderBy(p=>p.X).ElementAt(group.Count/2).X;
             int top=seed.Y,bottom=seed.Y;
