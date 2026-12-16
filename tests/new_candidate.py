@@ -397,6 +397,25 @@ class WornTest(CardTest):
             self.assertNotEqual(text, self.worn_text)
             self.assertFalse(swap.matches(text, self.worn), new)
         self.assertTrue(swap.matches(self.worn_text, self.worn))
+        # The row itself is on the card: only the tag can refuse it.
+        for tag in ("{mutated}", "{custom}", "{range:0.5}", "{tags:life}", "{crafted}{crafted}",
+                    "{fractured}{mutated}", "{enchant}", "{variant:1}"):
+            text = self.worn_text.replace("\n+90 to maximum Life", "\n" + tag + "+90 to maximum Life")
+            self.assertFalse(swap.matches(text, self.worn), tag)
+
+    def test_import_source_tags_match_the_card_row(self):
+        """PoB 2's character import tags fractured, desecrated and crafted modifiers (issue 106)."""
+        for life, fire in (("{fractured}", "{desecrated}"), ("{crafted}", ""), ("{crafted}{fractured}", "")):
+            text = (self.worn_text.replace("\n+90 to", "\n" + life + "+90 to")
+                    .replace("\n+30% to Fire", "\n" + fire + "+30% to Fire"))
+            self.assertTrue(swap.matches(text, self.worn), (life, fire))
+            self.assertFalse(swap.matches(text, [*self.worn[:3], "+91 to maximum Life", self.worn[4]]), life)
+            self.assertFalse(swap.matches(text, self.worn[:4]), "a tagged row still has to be on the card")
+            self.assertFalse(swap.matches(text, [*self.worn, "+10 to Dexterity"]), "and nothing extra")
+        self.worn_text = self.worn_text.replace("\n+90 to", "\n{fractured}+90 to")
+        self.save("")
+        self.equipped[:] = [dict(slot="Boots", raw=self.worn_text, equipped=True)]
+        self.assertIn("new item", self.evaluate())
 
     def test_saved_pair_with_quality(self):
         saved = self.worn_text.replace("Old Stride", "Gale Stride").replace("+90 to", "+110 to")
@@ -495,6 +514,19 @@ class RuneTest(CardTest):
         self.bonded = True
         self.assertIn("new item", self.evaluate())
         self.assertEqual(self.worn_calls, 0)
+
+    def test_tagged_modifiers_beside_runes(self):
+        """A runed item from PoB 2's import: tagged saved modifiers pass, a tagged rebuilt rune never does."""
+        self.worn_text = self.worn_text.replace("\n+90 to", "\n{desecrated}+90 to")
+        self.save("")
+        self.equipped[:] = [dict(slot="Boots", raw=self.worn_text, equipped=True)]
+        self.rebuilt["explicit"][0]["desecrated"] = True
+        self.assertIn("new item", self.evaluate())
+        self.rebuilt["explicit"][0]["mutated"] = True
+        self.refused("mutated still refuses")
+        del self.rebuilt["explicit"][0]["mutated"]
+        self.rebuilt["rune"][1]["fractured"] = True
+        self.refused("a rune effect PoB rebuilds as fractured is not the saved rune")
 
     def test_saved_pair_with_runes(self):
         saved = self.worn_text.replace("Old Stride", "Gale Stride").replace("+90 to", "+110 to")

@@ -27,6 +27,12 @@ Adds 19 to 35 Physical Damage
 +3 to Level of all Projectile Skills
 15% increased Attack Speed
 15% increased Light Radius"""
+# The same bow as PoB 2's character import saves it (issue 106): a Unique ID
+# line and source tags on some modifiers. Made-up ID, public fixture values.
+SAVED = (GREAT.replace("Greatbow\n", "Greatbow\nUnique ID: " + "0f1e2d3c4b5a6978" * 4 + "\n")
+         .replace("\n+131 to Accuracy", "\n{crafted}+131 to Accuracy")
+         .replace("\n+3 to Level", "\n{fractured}+3 to Level")
+         .replace("\n15% increased Attack Speed", "\n{desecrated}15% increased Attack Speed"))
 OTHER = """Rarity: RARE
 River Branch
 Adherent Bow
@@ -40,11 +46,11 @@ G = ["Winter Branch", "Greatbow", "Quality: 40", "Physical Damage: 177-350", "At
 O = ["River Branch", "Adherent Bow", *OTHER.splitlines()[5:]]
 
 
-def fixture(path, reverse=False):
+def fixture(path, reverse=False, great=GREAT):
     tree = ET.parse(swap.EXILE / "fixtures/builds/public_corpus/core04_bow_quiver.xml")
     items = tree.find("Items")
     items.remove(items.find("Item[@id='19']"))
-    for ident, raw in zip(("19", "101"), (GREAT, OTHER) if reverse else (OTHER, GREAT)):
+    for ident, raw in zip(("19", "101"), (great, OTHER) if reverse else (OTHER, great)):
         ET.SubElement(items, "Item", id=ident).text = raw
     tree.write(path, encoding="utf-8")
 
@@ -60,6 +66,20 @@ class Greatbow(unittest.TestCase):
         self.assertFalse(swap.matches(GREAT, G+G[-1:]))
         self.assertFalse(swap.matches(GREAT, [G[0], "Bows", *G[2:]]))
         self.assertFalse(swap.matches(GREAT.replace("Quality: 40", "Quality: 41"), [*G[:2], "Quality: 41", *G[3:]]))
+
+    def test_pob_import_lines(self):
+        self.assertNotEqual(SAVED.count("{"), GREAT.count("{"))
+        self.assertTrue(swap.matches(SAVED, G))
+        for i in range(5, len(G)):
+            self.assertFalse(swap.matches(SAVED, G[:i]+G[i+1:]), G[i])
+        self.assertFalse(swap.matches(SAVED, [x.replace("+131", "+132") for x in G]))
+        for old, new in [("{crafted}", "{mutated}"), ("{crafted}", "{custom}"), ("{crafted}", "{range:0.5}"),
+                         ("{crafted}", "{crafted}{crafted}"), ("{fractured}", "{enchant}"),
+                         ("Unique ID: 0f1e", "Unique ID: zz1e"), ("Unique ID: ", "Unique Key: "),
+                         ("Unique ID: ", "Corrupted\nUnique ID: ")]:
+            changed = SAVED.replace(old, new, 1)
+            self.assertNotEqual(changed, SAVED)
+            self.assertFalse(swap.matches(changed, G), new)
 
     def test_real_swap_and_restore(self):
         with swap.create_engine() as engine, tempfile.TemporaryDirectory() as tmp:
@@ -86,6 +106,23 @@ class Greatbow(unittest.TestCase):
                 self.assertEqual(swap.evaluate(engine, path, a, b), swap.UNVERIFIED)
                 self.assertEqual(engine.get_equipment(), before)
                 self.assertEqual(path.read_bytes(), data)
+
+
+    def test_real_pob_import_save(self):
+        """Issue 106: the worn Greatbow as PoB 2's import saves it gets PoB numbers."""
+        with swap.create_engine() as engine, tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"bow.xml"
+            fixture(path, True, SAVED)
+            data = path.read_bytes()
+            engine.load_build(path, context="MAP")
+            before = engine.get_equipment()
+            self.assertTrue(swap.verify_bow(engine, SAVED, G))
+            answer = swap.evaluate(engine, path, G, O)
+            print("worn saved Greatbow", answer)
+            self.assertIn("PoB map · Ice Shot (in range) DPS -", answer)
+            self.assertEqual(swap.evaluate(engine, path, [x.replace("+131", "+132") for x in G], O), swap.UNVERIFIED)
+            self.assertEqual(engine.get_equipment(), before)
+            self.assertEqual(path.read_bytes(), data)
 
 
 if __name__ == "__main__":

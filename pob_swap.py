@@ -26,6 +26,20 @@ def key(line):
 
 QUALITY = "+20% to maximum quality"
 RANGE = "50% reduced projectile range"
+RUNE = "{enchant}{rune}"
+# Source tags PoB 2's character import writes in front of a modifier. They say
+# where the modifier came from; the text after them is the row the card prints,
+# and it is still compared exactly. Any other tag refuses.
+SOURCE_TAGS = ("{fractured}", "{desecrated}", "{crafted}")
+
+
+def untagged(line):
+    """The modifier text after its source tags (each at most once), or None when another tag stays."""
+    used = set()
+    while (tag := next((t for t in SOURCE_TAGS if line.startswith(t)), None)) and tag not in used:
+        used.add(tag)
+        line = line.removeprefix(tag)
+    return None if "{" in line else line
 
 
 def greatbow(raw, visible):
@@ -45,7 +59,8 @@ def greatbow(raw, visible):
         count = re.fullmatch(r"implicits: ([2-9])", line)
         if count:
             break
-        if not re.fullmatch(r"(item level|levelreq): [0-9]+|quality: [0-9]+|sockets: [s ]+|rune: [a-z' ]+", line):
+        if not re.fullmatch(r"(item level|levelreq): [0-9]+|quality: [0-9]+|sockets: [s ]+|rune: [a-z' ]+"
+                            r"|unique id: [0-9a-f]+", line):
             return None
         header.append(line)
     else:
@@ -57,8 +72,8 @@ def greatbow(raw, visible):
     if ([x for x in implicit if not x.startswith("{enchant}{rune}")] != [QUALITY, RANGE]
             or len(mods) <= len(implicit) or mods.count(QUALITY) != 1 or mods.count(RANGE) != 1):
         return None
-    rolls = [x.removeprefix("{enchant}{rune}") for x in mods]
-    if sorted(rolls) != sorted(seen[5:]):
+    rolls = [x.removeprefix(RUNE) if x.startswith(RUNE) else untagged(x) for x in mods]
+    if None in rolls or sorted(rolls) != sorted(seen[5:]):
         return None
     return dict(quality=int(quality[1]), low=int(damage[1]), high=int(damage[2]), speed=float(speed[1]))
 
@@ -131,7 +146,6 @@ def bow_swap(engine, slot, raw, worn_raw, worn, candidate, card=None):
 # after loading, against PoB's own rebuild of that rune (saved_runes_kept).
 HEADER = re.compile(r"(item level|levelreq|implicits|charm slots|spirit|armour|evasion|energy shield|ward"
                     r"|quality): *[0-9]+|sockets: [s ]+|rune: [a-z' ]+|unique id: [0-9a-f]+")
-RUNE = "{enchant}{rune}"
 BONDED = "bonded: "
 
 
@@ -161,12 +175,13 @@ def matches(raw, visible):
         elif HEADER.fullmatch(line):
             continue
         elif line.startswith(RUNE) and "{" not in line.removeprefix(RUNE):
-            # A filled rune's effect. Any other tag (crafted, fractured, ...) refuses.
+            # A filled rune's effect.
             mods.append(line.removeprefix(RUNE))
-        elif "{" in line:
+        elif untagged(line) is None:
+            # Any tag but a source tag (mutated, custom, range, enchant, ...) refuses.
             return False
         else:
-            mods.append(line)
+            mods.append(untagged(line))
     if saved != (int(printed[1]) if printed else 0):
         return False
     # Bonded rune lines do nothing for a build that cannot use them (checked
@@ -185,9 +200,11 @@ def saved_runes_kept(engine, raw):
     if not has_runes(raw):
         return True
     rows = engine._call("describe_item", {"item_raw": raw})
+    # A source tag is fine on a saved modifier (PoB 2's import writes them), never on a rebuilt rune effect.
     if rows.get("corrupted") or any(row.get(flag) for group in ("rune", "implicit", "explicit", "enchant")
                                     for row in rows.get(group, [])
-                                    for flag in ("fractured", "desecrated", "crafted", "mutated", "custom")):
+                                    for flag in ("mutated", "custom") + (("fractured", "desecrated", "crafted")
+                                                                        if group in ("rune", "enchant") else ())):
         return False
     actual = [key(row["line"]) for group in ("rune", "implicit", "explicit", "enchant")
               for row in rows.get(group, []) if not key(row["line"]).startswith(BONDED)]
@@ -195,7 +212,9 @@ def saved_runes_kept(engine, raw):
     start = next((i + 1 for i, line in enumerate(lines) if line.startswith("implicits: ")), None)
     if start is None:
         return False
-    saved = [line.removeprefix(RUNE) for line in lines[start:]]
+    saved = [line.removeprefix(RUNE) if line.startswith(RUNE) else untagged(line) for line in lines[start:]]
+    if None in saved:
+        return False
     return sorted(actual) == sorted(x for x in saved if not x.startswith(BONDED))
 
 
