@@ -638,6 +638,9 @@ def evaluate(engine, path, worn, candidate, proof=None, worn_proof=None, *, expe
         slots = [x["slot"] for x in engine.get_equipment()["equipment"]
                  if x.get("equipped") and x["slot"] in parsed["compatible_slots"]
                  and matches(x.get("raw") or "", worn)]
+    if not worn_card and plain and len(slots) != 1:
+        # Saved somewhere in the file, but not what the character wears.
+        return PLAIN_WORN
     if len(slots) != 1 or (card and WEAPON_ENGINE_SLOT.get(card["kind"], slots[0]) != slots[0]):
         return UNVERIFIED
     range_check = "greatbow" in (key(worn[1]), key(candidate[1]))

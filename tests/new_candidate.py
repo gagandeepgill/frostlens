@@ -820,6 +820,10 @@ class PlainTest(CardSetup):
         self.worn[2] = "+91 to maximum Life"
         self.assertEqual(self.evaluate(), swap.PLAIN_WORN)
 
+    def test_saved_but_not_worn_names_the_worn_item(self):
+        self.equipped[0]["equipped"] = False
+        self.assertEqual(self.evaluate(), swap.PLAIN_WORN)
+
     def test_no_proof_names_the_spare(self):
         self.proof = ["card-plain-none", "card not fully read"]
         self.assertEqual(self.evaluate(), swap.PLAIN_SPARE)
