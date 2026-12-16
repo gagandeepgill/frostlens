@@ -193,13 +193,14 @@ jobs:
         run: python -B tests/session_input.py 2>&1 | tee session-input.out
 
       # Stand-in ffmpeg: nothing is captured on the runner.
-      - name: PC guard, recorder, deploy gate and press report tests
+      - name: PC guard, recorder, deploy gate, press report and miss sweep tests
         if: ${{ !cancelled() }}
         run: |
           python -I -B tests/test_pc_guard.py 2>&1 | tee pc-guard.out
           python -I -B tests/test_record.py 2>&1 | tee record.out
           python -I -B tests/test_deploy_check.py 2>&1 | tee deploy-check.out
           python -I -B tests/test_press_report.py 2>&1 | tee press-report.out
+          python -I -B tests/test_miss_sweep.py 2>&1 | tee miss-sweep.out
 
       - name: Summary
         if: always()
@@ -211,7 +212,7 @@ jobs:
             echo
             echo "| Step | Last line |"
             echo "| --- | --- |"
-            for name in gear-lab gear-store focused background close replay-cards slots trace poll-cost import new-candidate session-input pc-guard record deploy-check press-report; do
+            for name in gear-lab gear-store focused background close replay-cards slots trace poll-cost import new-candidate session-input pc-guard record deploy-check press-report miss-sweep; do
               if [[ -s "$name.out" ]]; then line=$(tail -n 1 "$name.out" | tr -d '\r|' | cut -c1-160); else line="DID NOT RUN"; fi
               echo "| $name | $line |"
             done

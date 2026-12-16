@@ -6,7 +6,7 @@ Usage: python -I -B tools/press_report.py presses.1.log presses.log [--since 202
 Groups presses by build stamp, then by key and slot, counts reads, saves and
 the reasons a press was not read, sums the exit lines (presses, reads, misses
 per run), and lists the saved crop folders of the presses that went wrong. A
-missed read's folder is kept in reads\misses\<folder>, others in reads\<folder>. Line format: docs/testing/2026-12-15-press-log.md.
+missed read's folder is kept in reads\\misses\\<folder>, others in reads\\<folder>. Line format: docs/testing/2026-12-15-press-log.md.
 Logs stay on the PC or in private project files, never in the repo.
 """
 import re
