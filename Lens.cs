@@ -250,6 +250,23 @@ partial class Lens : ApplicationContext {
     void RefreshPob(){
         ClosePob();warmed=null;
     }
+    // A newer save of the linked build is picked up without opening the tray:
+    // each time the game comes back to the front (the owner saves in PoB, then
+    // returns), one file-time call; the save is read again only when PoB wrote
+    // it since. CheckPob closes the old helper and KeepPob warms the new one.
+    readonly PobLink.Watch pobSave=new PobLink.Watch();
+    bool pobFront;
+    void SeeNewSave(bool front){
+        if(choosing || closing)return;
+        bool back=front && !pobFront;
+        pobFront=front;
+        var b=profiles.Selected;
+        if(!back || b.Custom || b.PobPath==null || !pobSave.Changed(b.PobPath))return;
+        string before=b.PobRevision;
+        CheckPob(b);
+        if(b.PobRevision==null)pobSave.Forget();
+        if(before!=b.PobRevision)Log(DateTime.Now,"PoB save "+(b.PobRevision==null?"not usable":"picked up")+": "+Path.GetFileName(b.PobPath));
+    }
     void KeepPob(bool front){
 #if TEST
         if(Game.Mock)return;
@@ -453,6 +470,7 @@ partial class Lens : ApplicationContext {
         catch(InvalidOperationException){}
         catch(System.ComponentModel.Win32Exception){}
         gameFront=front;
+        SeeNewSave(front);
         KeepPob(front);
         if(!active){
             if(Tracing)TraceChange("wait",paused?"Waiting: paused":"Waiting: "+Game.WaitReason());

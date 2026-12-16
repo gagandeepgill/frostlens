@@ -33,6 +33,12 @@ SAVED = (GREAT.replace("Greatbow\n", "Greatbow\nUnique ID: " + "0f1e2d3c4b5a6978
          .replace("\n+131 to Accuracy", "\n{crafted}+131 to Accuracy")
          .replace("\n+3 to Level", "\n{fractured}+3 to Level")
          .replace("\n15% increased Attack Speed", "\n{desecrated}15% increased Attack Speed"))
+# The owner's worn Greatbow shape (issue 111): PoB 2's import also saves each
+# rune's Bonded line. These are the pinned PoB's Bonded lines of the two runes
+# above (Countess Seske's Rune of Archery, Greater Iron Rune).
+BOND = ["Bonded: 20% increased Projectile Speed", "Bonded: 20% increased effect of Fully Broken Armour"]
+BONDED = (SAVED.replace("Implicits: 4", "Implicits: 6")
+          .replace("\n+20% to Maximum Quality", "".join("\n{enchant}{rune}" + x for x in BOND) + "\n+20% to Maximum Quality"))
 OTHER = """Rarity: RARE
 River Branch
 Adherent Bow
@@ -81,6 +87,17 @@ class Greatbow(unittest.TestCase):
             self.assertNotEqual(changed, SAVED)
             self.assertFalse(swap.matches(changed, G), new)
 
+    def test_bonded_lines_optional(self):
+        """Issue 111: the card may show a saved Bonded rune line or not, never twice or with another number."""
+        self.assertEqual(BONDED.count("{enchant}{rune}Bonded: "), 2)
+        for rows in (G, [*G, BOND[0]], [*G, BOND[1]], [*G, *BOND], [*G[:6], BOND[1], *G[6:], BOND[0]]):
+            self.assertTrue(swap.matches(BONDED, rows), rows[-1])
+        for rows in ([*G, *BOND, BOND[0]], [*G, BOND[0].replace("20%", "21%")],
+                     [*G, "Bonded: 20% increased Attack Speed"], [*G[:-1], *BOND]):
+            self.assertFalse(swap.matches(BONDED, rows), rows[-1])
+        # A Bonded row the save does not have is never optional.
+        self.assertFalse(swap.matches(SAVED, [*G, BOND[0]]))
+
     def test_real_swap_and_restore(self):
         with swap.create_engine() as engine, tempfile.TemporaryDirectory() as tmp:
             for reverse in (False, True):
@@ -121,6 +138,24 @@ class Greatbow(unittest.TestCase):
             print("worn saved Greatbow", answer)
             self.assertIn("PoB map · Ice Shot (in range) DPS -", answer)
             self.assertEqual(swap.evaluate(engine, path, [x.replace("+131", "+132") for x in G], O), swap.UNVERIFIED)
+            self.assertEqual(engine.get_equipment(), before)
+            self.assertEqual(path.read_bytes(), data)
+
+    def test_real_bonded_save(self):
+        """Issue 111: the worn Greatbow with Bonded rune lines gets PoB numbers, card with or without them."""
+        with swap.create_engine() as engine, tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"bow.xml"
+            fixture(path, True, BONDED)
+            data = path.read_bytes()
+            engine.load_build(path, context="MAP")
+            before = engine.get_equipment()
+            for rows in (G, [*G, *BOND], [*G, BOND[1]]):
+                self.assertTrue(swap.verify_bow(engine, BONDED, rows), len(rows))
+                answer = swap.evaluate(engine, path, rows, O)
+                print("worn Bonded Greatbow", len(rows) - len(G), "Bonded rows", answer)
+                self.assertIn("PoB map · Ice Shot (in range) DPS -", answer)
+            self.assertFalse(swap.verify_bow(engine, BONDED, [*G, BOND[0].replace("20%", "21%")]))
+            self.assertEqual(swap.evaluate(engine, path, [*G, *BOND, BOND[0]], O), swap.UNVERIFIED)
             self.assertEqual(engine.get_equipment(), before)
             self.assertEqual(path.read_bytes(), data)
 
