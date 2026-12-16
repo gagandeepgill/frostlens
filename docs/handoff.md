@@ -7,7 +7,7 @@ Last checked December 16, 2026. The rules are in [AGENTS.md](../AGENTS.md). Star
 - Main is at `5d3518c` (PRs 87 to 105 merged 15 to 16 Dec 2026); `b22fb16` was the installed build before the next install, so read the tray menu's second line ([how](build.md#which-build-is-installed)). Since #50: Shift names the worn side for wide 1080 bows, saved Broadhead quivers and window-edge columns (87); Alt saves amulet, rings, boots and gloves without an I first, using the saved panel outlines in `panel.tsv` (95); Shift says on screen why it cannot compare, and an Alt read outlasts a click without saving from it (96); the Shift banner answers **Keep yours** or **Swap to this** with a tag on each card (97); the PoB link survives restarts and the tray shows the character and save age (98); the belt OCR retry keeps a number when one label letter is misread (99); all OCR checks run in the one trusted CI job (100); a Shift card that gives no item is re-read and the note names the real reason, with saved reads always on (101). Plain Shift is judged by PoB with the linked character, in place on the banner (103); the PoB helper cleans up after each answer, peak about 430 MB (104); `FrostLens.exe --exit`, a normal close and sign-out take the tray Exit path, so installs stop force-closing (105; `b22fb16` still needs one force close).
 - The active preset is linked to a character saved from PoB 2 desktop (imported once on the PC; the file stays local). Character refresh is on ask: re-import in PoB 2 and save, since GGG is not accepting new API apps and PoB ignores background clicks. FrostLens does not nag about age.
 - Saves, saved reads and the press log stay on the owner's PC; check the preset's counts there before assuming a miss.
-- The owner wants reliable advice for a beginner, with no manual stat entry. The recurring question is “Which item should I wear, what gets better, and what do I lose?” Favor a short action, a reason and the most important downside. Keep more detail available on demand.
+- The owner wants reliable advice for a beginner, with no manual stat entry. The recurring question is “Which item should I wear, what gets better, and what do I lose?” Favor a short action, a reason and the main downside; keep detail on demand.
 
 ## Player experience and constraints
 
@@ -76,7 +76,7 @@ bash build.sh test
 
 CI on the PR run is the source for check counts; they differ from the PC's and overlap. The native guide was also checked with synthetic data for partial display, Clear, Apply and reopen. There was no GitHub CI on #50; CI now runs on PRs (see AGENTS.md, CI). The [validation section](build.md) lists generated previews and native checks. For optional PoB integration use 64-bit Python 3.13 and the pinned dependencies from `bash setup-pob.sh`, then run `./bin/Check.exe gear-lab integration`, `python -B tests/new_candidate.py` and `python -I -B tests/greatbow.py`.
 
-The app is a singleton. Starting another copy can open the existing picker. To verify an authorized upgrade, check the running executable path, build hash and save state before and after restarting only that instance. Never infer a successful upgrade from the tray icon alone.
+The app is a singleton. Starting another copy can open the existing picker. To verify an authorized upgrade, check the running executable path, build hash and save state before and after restarting only that instance. The tray icon alone proves nothing.
 
 ## Open work at handoff
 
