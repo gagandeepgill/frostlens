@@ -568,7 +568,18 @@ def create_engine():
     engine = Engine()
     engine.start()
     engine._session.host._dostring((ROOT / "pob_range.lua").read_text(encoding="utf-8"), "Greatbow range")
+    tidy(engine)
     return engine
+
+
+def tidy(engine):
+    """Free the Lua garbage now. PoB's Launch.lua sets collectgarbage("setpause", 400),
+    so on its own the engine only cleans up at 4x its last live size: each compare
+    leaves about 70 MB, and the worker climbs from about 400 MB to about 1 GB.
+    One full collect is about 0.2-0.4 s; serve runs it after the reply is sent."""
+    host = engine._session.host
+    host._dostring('collectgarbage("collect")', "tidy")
+    host.lua.lua_settop(host.state, 0)
 
 
 CHANGED = "PoB build changed · Relink XML"
@@ -638,6 +649,9 @@ def serve():
             print("\nFROST_REPLY", tag, json.dumps(answer), flush=True)
             if answer == CHANGED:
                 return
+            # After the reply, so the card never waits for it. A press that
+            # arrives during the collect waits for it to finish.
+            tidy(engine)
 
 
 def main():
