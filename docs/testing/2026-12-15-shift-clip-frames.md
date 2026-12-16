@@ -33,3 +33,11 @@ A saved read of Shift on a worn ring (15 Dec, 2560 × 1369, pointer 1991,377) fo
 - A title-rule gate was tried first and dropped: real magic cards (blue name) show no bright rule, so it rejected the saved magic quiver's second card.
 - `ShiftFrameChecks.WornRingGlow` (`Check.exe trace`) draws the ring card and two pixel-exact dashed glows (pen-drawn glows rendered differently on the Windows runner), at 2560 and 1080. The old `Detect` finds a second card on all four (box 1011,86 at 2560, as on the saved read); the new one finds none and `Comparison.Lone` returns the ring card.
 - 64 Shift presses on real and drawn frames (the 15 Dec clips, the audit cases and 8 saved reads) give the same cards before and after.
+
+## One-modifier magic card under the 1/8 bar (16 Dec 2026, issue 119)
+
+A saved read of Shift on spare magic boots (Healthy Pious Leggings, one blue modifier) beside worn rare Nemesis Track boots (2560 × 1369, pointer 1943,1017) found only one card on febc869: the magic card scored 177 against the rare card's 1996 (0.089), under the 1/8 bar above. The magic name (151,185,255) is too green to count as a blue row, so the card's whole score is its one modifier line.
+
+- `Detect.Locate` still drops a second or third card under 1/8, unless it holds a row of text (`Detect.TextRow`): bands on three sampled rows one after another within h/30. The boots line covers four sampled rows; the drawn glow strips never more than two.
+- `ShiftFrameChecks.OneRowMagic` (`Check.exe trace`) draws an eight-row rare card beside a one-row magic card at 2560 and 1080 (drawn share about 0.07). febc869's `Detect` finds one card at both sizes; the fix finds both. `WornRingGlow` still finds no second card.
+- Cloud (mono): the 28 saved Shift reads of 16 Dec morning give the same cards as f9fc721, the boots read included; 81 Shift steps in the clip and audit cases are unchanged; `replay_cloud --cards` 48 of 48. The real ring glow frame no longer exists, so the glow side rests on the drawn check.

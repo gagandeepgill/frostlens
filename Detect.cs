@@ -74,7 +74,11 @@ static class Detect {
             // far less: 37 against a worn ring's 1460 (16 Dec 2026, Shift on a
             // worn ring took it as a second card). Magic cards have no bright
             // title rule, so the score is what tells them apart.
-            if(exclude.Length>0 && best*8<strongest)return Rectangle.Empty;
+            // A magic card with one short modifier scores lower still (16 Dec
+            // 2026: Pious Leggings, one blue row, 177 against a six-row rare's
+            // 1996, 0.089), but its row is text: blue on several sampled rows in
+            // a row. The glow's dotted strips are never that tall.
+            if(exclude.Length>0 && best*8<strongest && !TextRow(bands,seed,h,step))return Rectangle.Empty;
             var group=bands.Where(b=>Math.Abs(b.X-seed.X)<h/27&&Math.Abs(b.Y-seed.Y)<h*.34).ToList();
             int center=group.OrderBy(p=>p.X).ElementAt(group.Count/2).X;
             int top=seed.Y,bottom=seed.Y;
@@ -148,6 +152,13 @@ static class Detect {
             }
             return Rectangle.Intersect(new Rectangle(0,0,w,height),Rectangle.FromLTRB(center-half,yStart,center+half,end));
         }finally{bmp.UnlockBits(bits);}
+    }
+    // A row of text near the seed: blue bands on three sampled rows one after
+    // another, centred within h/30 of each other. Glyphs are at least h/90
+    // tall, so a row of text spans three or more sampled rows at any size.
+    static bool TextRow(List<Band> bands,Band seed,int h,int step){
+        var near=bands.Where(c=>Math.Abs(seed.X-c.X)<h/30&&Math.Abs(seed.Y-c.Y)<h*.18).ToList();
+        return near.Any(c=>Enumerable.Range(1,2).All(i=>near.Any(d=>d.Y==c.Y+i*step&&Math.Abs(d.X-c.X)<h/30)));
     }
     // The card's top: the coloured title rule Locate found, h/18 below the
     // box it returns, or anywhere in that room when the box was clamped at
