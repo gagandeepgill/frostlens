@@ -14,7 +14,7 @@ head -n $((end-1)) "$here/Reader.cs" | grep -v -e '^using Windows\.' -e 'Windows
 cd "$here"
 files=(GearScore.cs GearLab.cs GearStore.cs Build.cs Requirements.cs Inventory.cs InventoryHover.cs WornBounds.cs GearPick.cs
     Compare.cs Equipment.cs Reference.cs Guide.cs Targets.cs Market.cs Corners.cs Legend.cs StatGuide.cs Marks.cs Examples.cs
-    Detect.cs Lens.cs LensTray.cs SavedReads.cs PressLog.cs WornReader.cs Model.cs Panel.cs Picker.cs Trace.cs PobLink.cs ReplayChecks.cs AltSlotChecks.cs ShiftFrameChecks.cs ReplayCards.cs)
+    Detect.cs Lens.cs LensTray.cs SavedReads.cs PressLog.cs WornReader.cs Model.cs Panel.cs Picker.cs Trace.cs PobLink.cs Health.cs ReplayChecks.cs AltSlotChecks.cs ShiftFrameChecks.cs ReplayCards.cs)
 mcs -nologo -unsafe -define:TEST -codepage:utf8 -resource:rolls.tsv,rolls -resource:Exile-UI-LICENSE.txt,license \
     -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.Security.dll -r:System.Runtime.Serialization.dll \
     -nowarn:0169,0414,0649 -main:CloudReplay -out:"$out/replay.exe" "${files[@]}" "$out/Game.cs" tools/replay_cloud/stub.cs

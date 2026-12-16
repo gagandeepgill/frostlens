@@ -87,11 +87,19 @@ partial class Build {
     public int CompleteCount {get{return SavedCount-PartialCount;}}
     public string SaveProgress {get{return CompleteCount+" of 10 saved"+PartialNote;}}
     string PartialNote {get{return PartialCount==0?"":"   ·   "+PartialCount+" partial";}}
-    // Tray line: what is saved, then which slots need Alt again by name.
+    // Tray line: what is saved, then which slots need Alt by name.
     public string TrayProgress {get{
-        var pending=Inventory.Pending.OrderBy(k=>k).Select(Inventory.Label).ToArray();
-        return "Gear saved: "+CompleteCount+" of 10"+PartialNote+(pending.Length==0?"":"   /   Hold Alt again: "+
-            string.Join(", ",pending.Take(3))+(pending.Length>3?" +"+(pending.Length-3):""));}}
+        string ask=AltAsk;
+        return "Gear saved: "+CompleteCount+" of 10"+PartialNote+(ask==null?"":"   /   "+ask);}}
+    public static readonly string[] Positions={"bows","quivers","helmets","body armours","gloves","boots","belts","amulets","rings","rings2"};
+    // Slots waiting for Alt again first, then slots never saved; null when all
+    // ten hold an item (a partial one counts: it is partial by design).
+    public string AltAsk {get{
+        var pending=Inventory.Pending.OrderBy(k=>k,StringComparer.Ordinal).ToArray();
+        var names=pending.Concat(Positions.Where(k=>!Inventory.Pending.Contains(k) && At(k)==null).OrderBy(k=>k,StringComparer.Ordinal))
+            .Select(Inventory.Label).ToArray();
+        if(names.Length==0)return null;
+        return (pending.Length>0?"Hold Alt again: ":"Hold Alt on: ")+string.Join(", ",names.Take(3))+(names.Length>3?" +"+(names.Length-3):"");}}
     public Reference Saved(string slot){return At(Key(slot));}
     public Reference AtPosition(string key){return At(key);}
     Reference At(string key){
