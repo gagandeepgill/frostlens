@@ -313,7 +313,10 @@ sealed partial class Inventory {
             if(card.IntersectsWith(rect) && VisibleMatch(frame,rect,card,entry.Value))shapes.Add(entry.Value.Shape);
             if(shapes.Count>=3)return true;
         }
-        return shapes.Count==2 && PanelEdges(frame) && (key=="boots" || key=="gloves") &&
+        // Two neighbours (gloves can be partly covered) and the hovered item's
+        // own unchanged icon, as the last I saw it, are three matches. A tall boots card hides the
+        // heading and close button, so the panel edges cannot be required.
+        return shapes.Count==2 && (key=="boots" || key=="gloves") &&
             AboveArmour(frame,card,key,Scale(frame,slots[key]));
     }
     // Work only on a draft. Lens validates the gesture and the active build
@@ -417,9 +420,21 @@ sealed partial class Inventory {
         int h=frame.Height;
         int center=card.Left+(int)(h*.253);
         bool clipped=key=="boots" && card.Right==frame.Width;
-        if(card.Top>rect.Top-h/8 || Math.Abs(card.Bottom-rect.Top)>h/17 ||
-            Math.Abs(center-rect.Left-rect.Width/2)>(clipped?rect.Width/2:h/38))return false;
+        if(card.Top>rect.Top-h/8 || Math.Abs(card.Bottom-rect.Top)>h/17)return false;
+        if(Math.Abs(center-rect.Left-rect.Width/2)>(clipped?rect.Width/2:h/38) &&
+            !PushedLeft(frame,card,key,rect,center))return false;
         return StableIcon(frame,key,rect) || proven && Worn(frame,rect,mouse);
+    }
+    // Owner, 16 Dec 2026 (Nemesis Track Cinched Boots): with advanced mods
+    // (Prefix/Suffix labels and tiers) a boots card is wider than Detect's
+    // box and the game pushes it left so it ends at the window edge. Its
+    // measured left edge, mirrored about the title centre, must reach that
+    // edge, and the boots must lie under the card.
+    static bool PushedLeft(Bitmap frame,Rectangle card,string key,Rectangle rect,int center){
+        if(key!="boots")return false;
+        var body=Detect.Body(frame,card);
+        return body.Left<card.Left && Math.Abs(2*center-body.Left-frame.Width)<=frame.Height/60 &&
+            rect.Left>=body.Left && rect.Right<=frame.Width;
     }
     bool StableIcon(Bitmap frame,string key,Rectangle rect){
         Icon prior;

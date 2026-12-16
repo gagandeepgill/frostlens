@@ -120,6 +120,53 @@ static class CenteredSlotChecks {
             try{File.Delete(file);File.Delete(file+".tmp");}catch(Exception){}
         }
     }
+    // Owner, 16 Dec 2026: new Nemesis Track Cinched Boots never saved. With
+    // advanced mods the boots card is about 920 px wide at 2560 x 1369; the
+    // game pushes it left to end at the window edge, and it hides the
+    // heading, the close button, the rings and the amulet. Detect's 692 px
+    // box sits on the title centre, far left of the boots.
+    static void PushedLeft(Action<bool,string> expect,Rectangle[] boxes){
+        var box=boxes[1];
+        var p=new Point(box.Left+box.Width/2,box.Top+box.Height/2);
+        Func<int,int,Bitmap> covered=(left,right)=>{
+            var frame=Panel();
+            using(var g=Graphics.FromImage(frame)){
+                for(int n=0;n<3;n++)Paint(g,boxes[n],n*4,24);
+                Paint(g,box,30,24);
+                // Lit inventory art beside the card: its edge is measurable.
+                using(var art=new SolidBrush(Color.FromArgb(90,90,90))){
+                    g.FillRectangle(art,left-240,65,240,380);
+                    if(right<frame.Width)g.FillRectangle(art,right,65,frame.Width-right,380);
+                }
+                g.FillRectangle(Brushes.Black,left,65,right-left,380);
+            }
+            return frame;
+        };
+        Func<int,int,Rectangle> card=(left,right)=>new Rectangle((left+right)/2-346,65,692,380);
+        var inv=new Inventory();
+        using(var old=Panel()){
+            using(var g=Graphics.FromImage(old)){for(int n=0;n<3;n++)Paint(g,boxes[n],n*4,24);Paint(g,box,0,22);}
+            expect(inv.ScanPanel(old).Result==10,"pushed card: old boots seen");
+            using(var frame=covered(1640,2560))
+                expect(inv.Snapshot().Read(frame,p,card(1640,2560),false).Result==null,
+                    "pushed card: new boots before an I stay unclear");
+        }
+        using(var swapped=Panel()){
+            using(var g=Graphics.FromImage(swapped)){for(int n=0;n<3;n++)Paint(g,boxes[n],n*4,24);Paint(g,box,30,24);}
+            expect(inv.ScanPanel(swapped).Result==10 && inv.Pending.Contains("boots"),"pushed card: I sees the new boots");
+        }
+        using(var frame=covered(1640,2560))
+            expect(inv.Snapshot().Read(frame,p,card(1640,2560),false).Result=="boots",
+                "pushed card: wide boots card at the window edge names the boots");
+        using(var frame=covered(1640,2400))
+            expect(inv.Snapshot().Read(frame,p,card(1640,2400),false).Result==null,
+                "pushed card: a card that stops short of the edge is not over the boots");
+        using(var frame=covered(1640,2560)){
+            using(var g=Graphics.FromImage(frame))g.FillRectangle(Brushes.Black,boxes[2]);
+            expect(inv.Snapshot().Read(frame,p,card(1640,2560),false).Result==null,
+                "pushed card: one neighbour and the boots are not enough");
+        }
+    }
     public static void Run(Action<bool,string> expect){
         // Independent rectangles from the 2560 x 1369 layout. The bottom
         // padding crosses the icon even when the visible text ends above it.
@@ -128,6 +175,7 @@ static class CenteredSlotChecks {
             new Rectangle(2241,279,56,56)};
         Cropped(expect,boxes);
         Remembered(expect,boxes);
+        PushedLeft(expect,boxes);
         var cards=new[]{new Rectangle(1627,120,692,378),new Rectangle(1902,120,658,375),
             new Rectangle(1793,120,692,553),new Rectangle(1660,0,692,426),new Rectangle(1834,0,692,428),
             new Rectangle(1922,0,638,286)};
