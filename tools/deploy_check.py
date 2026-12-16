@@ -393,7 +393,8 @@ def check(args):
             old_checkout = None
             compare = ''
 
-    sweep_row(report, installed, old_checkout, checkout, cases, args)
+    same = old_sha == sha[:7]
+    sweep_row(report, installed, checkout if same else old_checkout, checkout, cases, args)
 
     new_results = old_results = None
     if not cases.is_dir():
@@ -421,7 +422,7 @@ def check(args):
                                if res in RANK and old_results.get(c) in RANK and RANK[res] > RANK[old_results[c]])
                 report.add('vs installed', not worse, f'no case worse than {old_sha}' if not worse else
                            f'worse than {old_sha}: ' + ', '.join(f'{c} {old_results[c]}->{new_results[c]}' for c in worse))
-        miss_row(report, new_results, old_results, old_sha)
+        miss_row(report, new_results, new_results if same else old_results, old_sha)
 
     real_reads_row(report, checkout, old_checkout if not compare else None, old_sha, sha)
     character_row(report, checkout, installed)
