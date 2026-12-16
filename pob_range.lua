@@ -96,3 +96,53 @@ function frostAffix(baseName, line)
     end
     return require("dkjson").encode(found)
 end
+
+-- card-plain: a plain Shift card prints a roll without its range. Count the
+-- prefix and suffix tiers that can roll on this base, have this exact text
+-- and hold every printed number inside the tier's own range. Zero means the
+-- row is a misread or a modifier PoB does not have.
+local function escape(text)
+    return (text:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"))
+end
+function frostRollable(baseName, line)
+    local base = data.getItemBase(baseName)
+    if not base then return require("dkjson").encode(-1) end
+    local found = 0
+    for _, mod in pairs(data.itemMods.Item) do
+        if mod[1] and not mod[2] and (mod.type == "Prefix" or mod.type == "Suffix") then
+            local rollable = false
+            for i, weightKey in ipairs(mod.weightKey or { }) do
+                if weightKey == "default" or base.tags[weightKey] then
+                    rollable = (mod.weightVal[i] or 0) > 0
+                    break
+                end
+            end
+            if rollable then
+                local text = mod[1]:lower()
+                local pattern, ranges, at = "^", { }, 1
+                while true do
+                    local s, e, lo, hi = text:find("%((%d+)%-(%d+)%)", at)
+                    if not s then break end
+                    pattern = pattern .. escape(text:sub(at, s - 1)) .. "(%d+)"
+                    ranges[#ranges + 1] = { tonumber(lo), tonumber(hi) }
+                    at = e + 1
+                end
+                pattern = pattern .. escape(text:sub(at)) .. "$"
+                if #ranges == 0 then
+                    if line == text then found = found + 1 end
+                else
+                    local values = { line:match(pattern) }
+                    if #values == #ranges then
+                        local inside = true
+                        for i, range in ipairs(ranges) do
+                            local v = tonumber(values[i])
+                            if not v or v < range[1] or v > range[2] then inside = false end
+                        end
+                        if inside then found = found + 1 end
+                    end
+                end
+            end
+        end
+    end
+    return require("dkjson").encode(found)
+end

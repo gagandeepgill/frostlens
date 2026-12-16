@@ -7,6 +7,7 @@ static class Reader {
     public static bool Ready{get{return true;}}
     public static int TestHits,TestRight;
     public static Task<Fragment[]> Scan(Bitmap input,bool second=false){return Task.FromResult(new Fragment[0]);}
+    public static Task<Fragment[]> Again(Bitmap input){return Task.FromResult(new Fragment[0]);}
     public static Task<Fragment[]> Advanced(Bitmap input,Stat[] gaps){return Task.FromResult(new Fragment[0]);}
     public static Task<Fragment[]> Heading(Bitmap b){return Task.FromResult(new[]{new Fragment{Text="Inventory",Box=new Rectangle(0,0,b.Width,b.Height)}});}
 }

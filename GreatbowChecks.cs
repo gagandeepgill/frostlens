@@ -57,8 +57,9 @@ partial class Check {
                     "Greatbow fit retains the range cost");
                 var request=result.Checklist.SwapRequest;
                 Expect(detail?request!=null && request.Contains("Quality: 40") && request.Contains("Physical Damage") &&
-                    request.Contains("Reduced Projectile Range") && request.Contains("Maximum Quality"):request==null,
-                    "only detailed comparison sends quality, weapon values and both implicits");
+                    request.Contains("Reduced Projectile Range") && request.Contains("Maximum Quality"):
+                    request!=null && result.Checklist.Plain && request.Contains("card-plain"),
+                    "detailed comparison sends quality, weapon values and both implicits; plain Shift asks the character");
             }
             foreach(var mods in new[]{new[]{quality,range},new[]{quality},new[]{range},new string[0],
                 new[]{"Quality: +40%",quality},new[]{"Quality: +40%",range},new[]{"Quality: +41%",quality,range},

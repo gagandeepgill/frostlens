@@ -14,6 +14,10 @@ ROOT = Path(__file__).resolve().parent
 EXILE = ROOT / "ExileLens-26968f47dadf71fa1e5055be8459dc069c9a4d22"
 POB = ROOT / "PathOfBuilding-PoE2-0.26.0"
 UNVERIFIED = "PoB unavailable · No verified saved pair"
+# card-plain (plain Shift): why the character could not judge, for the banner.
+PLAIN_WORN = "PoB plain · worn item not in saved character"
+PLAIN_SPARE = "PoB plain · spare not proven"
+PLAIN_NEEDS = "PoB plain · attributes too low for the spare"
 
 
 def key(line):
@@ -278,6 +282,10 @@ def card_proof(candidate, proof, root):
     """Check the card-v1 or card-v2 fields that need no engine. Return the parsed proof."""
     version = proof[0] if isinstance(proof, list) and proof else None
     size, tags_max, slots = {"card-v1": (10, 8, CARD_SLOTS), "card-v2": (16, 10, WEAPON_SLOTS)}.get(version, (0, 0, {}))
+    if version == "card-plain" and len(proof) > 1:
+        # Same fixed fields as card-v1 (card-v2 for a bow or quiver), then one
+        # "p" per modifier row: up to three implicits and six explicits.
+        size, tags_max, slots = (16 if proof[1] in WEAPON_SLOTS else 10), 9, {**CARD_SLOTS, **WEAPON_SLOTS}
     if (not size or not size + 1 <= len(proof) <= size + tags_max
             or not all(isinstance(x, str) for x in proof) or len(candidate) != len(proof) - size + 2):
         return None
@@ -315,6 +323,16 @@ def card_proof(candidate, proof, root):
             return None
     rows, labels, claimed, proven = [], set(), 0, False
     for line, tag in zip(candidate[2:], tags):
+        if version == "card-plain":
+            two, mod = TWO.fullmatch(key(line)), MODIFIER.fullmatch(key(line))
+            if tag != "p" or not (two or mod) or (mod and bool(mod[1]) != mod[4].startswith("to ")):
+                return None
+            label = "adds to " + two[3] if two else mod[3] + " " + mod[4]
+            if label in labels:
+                return None
+            labels.add(label)
+            rows.append(dict(line=line, plain=True))
+            continue
         if tag == "=":
             # A fixed base implicit (card-v2 only), before any claimed or tiered row.
             if not weapon or proven or claimed or "{" in line or not re.fullmatch(r"[a-z0-9 +%]+", key(line)):
@@ -356,9 +374,9 @@ def card_proof(candidate, proof, root):
             return None
         labels.add(label)
         rows.append(dict(line=line, low=low, high=high, tier=span[3] == "t"))
-    if not proven:
+    if not proven and version != "card-plain":
         return None
-    return dict(kind=kind, level=int(level), str=strength, dex=dexterity, int=intelligence,
+    return dict(plain=version == "card-plain", kind=kind, level=int(level), str=strength, dex=dexterity, int=intelligence,
                 quality=quality, armour=armour, evasion=evasion, shield=shield, rows=rows, **numbers)
 
 
@@ -387,6 +405,48 @@ def card_raw(engine, candidate, card):
         return None
     card["implicits"] = count
     # Always write the quality: PoB assumes a default quality for weapons otherwise.
+    quality = ["Quality: " + str(card["quality"])] if card["kind"] in ARMOUR | {"Bow", "Quiver"} else []
+    return "\n".join(["Rarity: RARE", *candidate[:2], *quality, "LevelReq: " + str(card["level"]),
+                      "Implicits: " + str(count), *candidate[2:]])
+
+
+def plain_fits(template, line):
+    """A base implicit as PoB writes it ("+(20-30)% to cold resistance") against
+    the printed row: same text, every number inside its own range."""
+    parts = re.split(r"\((\d+)-(\d+)\)", template)
+    pattern = "".join(re.escape(p) if i % 3 == 0 else ("([1-9]\\d{0,3})" if i % 3 == 1 else "")
+                      for i, p in enumerate(parts))
+    found = re.fullmatch(pattern, line)
+    if not found:
+        return False
+    bounds = [(int(parts[i]), int(parts[i + 1])) for i in range(1, len(parts), 3)]
+    return all(low <= int(v) <= high for v, (low, high) in zip(found.groups(), bounds))
+
+
+def rollable(engine, base, line):
+    """How many tiers that roll on this base have this text and hold its numbers."""
+    if not re.fullmatch(r"[a-z]+(?: [a-z]+){0,3}", key(base)) or not re.fullmatch(r"[a-z0-9 +%']+", line):
+        return None
+    return lua(engine, "return frostRollable([==[" + base + "]==], [==[" + line + "]==])", "plain row lookup")
+
+
+def plain_raw(engine, candidate, card):
+    """card-plain: implicits from the pinned base, every other row a tier PoB can roll there."""
+    base = engine._call("get_base_implicits", {"base_name": candidate[1]})
+    lines = [key(line) for line in base["lines"]]
+    count = len(lines)
+    rows = card["rows"]
+    if len(rows) - count not in range(1, 7):
+        return None
+    if not all(plain_fits(line, key(row["line"])) for line, row in zip(lines, rows)):
+        return None
+    for row in rows[count:]:
+        found = rollable(engine, candidate[1], key(row["line"]))
+        if not isinstance(found, int) or found < 1:
+            return None
+    if card["kind"] == "Bow" and card["quality"] > 20 and QUALITY not in lines:
+        return None
+    card["implicits"] = count
     quality = ["Quality: " + str(card["quality"])] if card["kind"] in ARMOUR | {"Bow", "Quiver"} else []
     return "\n".join(["Rarity: RARE", *candidate[:2], *quality, "LevelReq: " + str(card["level"]),
                       "Implicits: " + str(count), *candidate[2:]])
@@ -462,13 +522,32 @@ def attributes_met(result, card):
 
 def refusal(proof):
     """The reader's reason a new item had no proof, from a fixed list."""
+    if isinstance(proof, list) and proof[:1] in (["card-plain"], ["card-plain-none"]):
+        return PLAIN_SPARE
     if (isinstance(proof, list) and len(proof) == 2 and proof[0] == "card-none"
             and proof[1] in REASONS):
         return f"PoB unavailable · {proof[1]} · Save it in PoB to compare"
     return UNVERIFIED
 
 
-def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
+def plain_rows(seen, proof):
+    """A card-plain item's rows without the printed quality row, which must equal the proof's."""
+    if len(seen) > 2:
+        printed = re.fullmatch(r"quality: \+([1-9]|[1-3][0-9]|40)%", key(seen[2]))
+        if printed:
+            return [*seen[:2], *seen[3:]] if printed[1] == str(proof[6]) else None
+    return seen
+
+
+def plain_proof(seen, proof, root):
+    """The parsed card-plain proof of a card, or None."""
+    if not (isinstance(proof, list) and len(proof) > 6 and proof[0] == "card-plain"):
+        return None, None
+    rows = plain_rows(seen, proof)
+    return (rows, card_proof(rows, proof, root)) if rows else (None, None)
+
+
+def evaluate(engine, path, worn, candidate, proof=None, worn_proof=None, *, expected=None):
     if path.suffix.lower() != ".xml" or path.stat().st_size > 16_777_216:
         return UNVERIFIED
     # Check the exact same bytes before and after loading the engine.
@@ -477,16 +556,35 @@ def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
         return UNVERIFIED
     root = ET.fromstring(data)
     items = [x.text.strip() for x in root.findall("./Items/Item") if x.text]
+    # Plain Shift names why the character could not judge; Shift + Alt keeps its line.
+    plain = isinstance(proof, list) and proof[:1] in (["card-plain"], ["card-plain-none"])
+    spare = PLAIN_SPARE if plain else UNVERIFIED
     options = [raw for raw in items if matches(raw, candidate)]
-    if len(options) > 1 or sum(matches(raw, worn) for raw in items) != 1:
-        return UNVERIFIED
+    found = sum(matches(raw, worn) for raw in items)
+    # Plain Shift after a gear change: the worn item isn't in the save. Gear
+    # comes from FrostLens's own read instead (owner's fallback B): the worn
+    # card of this same capture, proven like a new spare. PoB then wears it
+    # first and compares the spare against it. Never a misread of a saved item.
+    worn_rows, worn_card = None, None
+    if found == 0 and plain:
+        worn_rows, worn_card = plain_proof(worn, worn_proof, root)
+        if (not worn_card or worn_card["kind"] == "Ring"
+                or any(key(worn[0]) in map(key, text.splitlines()[:3]) for text in items)):
+            return PLAIN_WORN
+    elif found != 1:
+        return PLAIN_WORN if plain else UNVERIFIED
+    if len(options) > 1:
+        return spare
     fresh = not options
     card = None
     if fresh:
         # Do not reinterpret a partial read of an existing item as a new drop.
         if any(key(candidate[0]) in map(key, text.splitlines()[:3]) for text in items):
-            return UNVERIFIED
-        card = card_proof(candidate, proof, root)
+            return spare
+        if plain:
+            rows, card = plain_proof(candidate, proof, root)
+        else:
+            rows, card = candidate, card_proof(candidate, proof, root)
         raw = card is None and new_ring(candidate, proof, root)
         if card is None and not raw:
             return refusal(proof)
@@ -496,15 +594,15 @@ def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
     if engine.loaded_source.data != data:
         return UNVERIFIED
     # Saved items with filled runes (the Greatbow keeps its own check in verify_bow).
-    saved = [text for text, seen in ((next(t for t in items if matches(t, worn)), worn),
+    saved = [text for text, seen in ((next((t for t in items if matches(t, worn)), None), worn),
                                      (None if fresh else raw, candidate))
              if text and key(seen[1]) != "greatbow" and has_runes(text)]
     if saved and (bonded_usable(engine) or not all(saved_runes_kept(engine, text) for text in saved)):
         return UNVERIFIED
     if fresh and card:
-        raw = card_raw(engine, candidate, card)
+        raw = plain_raw(engine, rows, card) if card["plain"] else card_raw(engine, candidate, card)
         if not raw:
-            return UNVERIFIED
+            return spare
     elif fresh:
         # Check the pinned engine's own base data before trusting a single implicit.
         element, low, high, _ = RINGS[key(candidate[1])]
@@ -514,20 +612,50 @@ def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
     parsed = engine.parse_item(raw)
     item = parsed.get("item") or {}
     if not parsed.get("parse_ok") or not item.get("identified") or item.get("unparsed_mod_lines") != 0:
-        return UNVERIFIED
-    if fresh and card and not card_matches(engine, raw, candidate, card, item):
-        return UNVERIFIED
+        return spare
+    if fresh and card and not card_matches(engine, raw, rows, card, item):
+        return spare
+    worn_raw = None
+    if worn_card:
+        worn_raw = plain_raw(engine, worn_rows, worn_card)
+        worn_parsed = engine.parse_item(worn_raw) if worn_raw else {}
+        worn_item = worn_parsed.get("item") or {}
+        if (not worn_raw or not worn_parsed.get("parse_ok") or not worn_item.get("identified")
+                or worn_item.get("unparsed_mod_lines") != 0 or item.get("type") != worn_card["kind"]
+                or not card_matches(engine, worn_raw, worn_rows, worn_card, worn_item)):
+            return PLAIN_WORN
     if fresh and not card and (item.get("type") != "Ring" or item.get("rarity") != "RARE"
                   or key(item.get("base_name", "")) != key(candidate[1])
                   or item.get("level_req") != int(proof[1])
                   or any(item.get("req_" + stat) != 0 for stat in ("str", "dex", "int"))):
         return UNVERIFIED
-    slots = [x["slot"] for x in engine.get_equipment()["equipment"]
-             if x.get("equipped") and x["slot"] in parsed["compatible_slots"]
-             and matches(x.get("raw") or "", worn)]
+    if worn_card:
+        # The one slot of that kind (rings, with two slots, refused above).
+        slots = [WEAPON_ENGINE_SLOT.get(worn_card["kind"], worn_card["kind"])]
+        if slots[0] not in parsed["compatible_slots"]:
+            return PLAIN_WORN
+    else:
+        slots = [x["slot"] for x in engine.get_equipment()["equipment"]
+                 if x.get("equipped") and x["slot"] in parsed["compatible_slots"]
+                 and matches(x.get("raw") or "", worn)]
+    if not worn_card and plain and len(slots) != 1:
+        # Saved somewhere in the file, but not what the character wears.
+        return PLAIN_WORN
     if len(slots) != 1 or (card and WEAPON_ENGINE_SLOT.get(card["kind"], slots[0]) != slots[0]):
         return UNVERIFIED
     range_check = "greatbow" in (key(worn[1]), key(candidate[1]))
+    if range_check and worn_card:
+        # The Greatbow range check needs the worn bow as saved.
+        return PLAIN_WORN
+    base = None
+    if worn_card:
+        # The character wearing the worn card's item: the baseline for the spare.
+        base = engine.evaluate_candidate(slots[0], worn_raw, context="MAP")
+        kept = base["candidate"]
+        if (not base["restore"]["pass"] or base["slot"] != slots[0] or base["context"] != "MAP"
+                or not kept["item_present"] or kept["primary_skill_changed"]):
+            engine.invalidate_build()
+            return PLAIN_WORN
     if range_check:
         worn_raw = next(text for text in items if matches(text, worn))
         result = bow_swap(engine, slots[0], raw, worn_raw, worn, candidate, card if fresh else None)
@@ -540,9 +668,10 @@ def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
         return UNVERIFIED
     after = result["candidate"]
     if (result["slot"] != slots[0] or result["context"] != "MAP"
-            or not after["item_present"] or after["primary_skill_changed"] or path.read_bytes() != data
-            or (fresh and card and not attributes_met(result, card))):
+            or not after["item_present"] or after["primary_skill_changed"] or path.read_bytes() != data):
         return UNVERIFIED
+    if fresh and card and not attributes_met(result, card):
+        return PLAIN_NEEDS if plain else UNVERIFIED
     label = after["primary_skill"].get("display_label") or ""
     if not re.fullmatch(r"[a-zA-Z0-9 '-]{1,24}", label):
         return UNVERIFIED
@@ -551,12 +680,17 @@ def evaluate(engine, path, worn, candidate, proof=None, *, expected=None):
     a, b = dps["current"], dps["candidate"]
     ehp = delta["defense"]["ehp"]
     c, d = ehp["current"], ehp["candidate"]
+    if base:
+        # Against the worn card's item, not the save's.
+        a, c = base["delta"]["offense"]["primary_dps"]["candidate"], base["delta"]["defense"]["ehp"]["candidate"]
     if not all(isinstance(x, (int, float)) and math.isfinite(x) and x >= 0 for x in (a, b, c, d)) or not a or not c:
         return UNVERIFIED
     if range_check:
         label += " (in range)"
     if fresh:
         label = "new item · " + label
+    if worn_card:
+        label = "worn card · " + label
     return f"PoB map · {label} DPS {(b-a)/a:+.1%} · EHP {(d-c)/c:+.1%}"
 
 

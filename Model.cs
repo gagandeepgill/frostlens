@@ -172,7 +172,14 @@ class Model {
     // or a modifier with its advanced range. Explicit rolls must match exactly
     // one tier in rolls.tsv. A leading row without a tier is the claimed implicit
     // (at most one); the worker checks it against the pinned PoB base. Nothing is filled in.
-    public void VerifyCandidate(Item item,Fragment[] rows,Bitmap frame,Rectangle crop){
+    // card-plain (plain Shift, owner's "A: my character judges every Shift"):
+    // the card prints no roll ranges and no item level. Every modifier row is
+    // then plain text ("+110 to maximum Life") tagged "p"; the worker proves
+    // the implicits against PoB's base, each other row against a tier that can
+    // roll on the base, and the printed numbers against PoB's own. The same
+    // misread risk as plain Shift has today on rows with no printed total.
+    public void VerifyPlain(Item item,Fragment[] rows,Bitmap frame,Rectangle crop){VerifyCandidate(item,rows,frame,crop,true);}
+    public void VerifyCandidate(Item item,Fragment[] rows,Bitmap frame,Rectangle crop,bool plain=false){
         if(item==null)return;
         item.CardProof=null;
         item.CardRefusal="unsupported item";
@@ -193,7 +200,8 @@ class Model {
         // Bow properties: physical low and high, elemental pairs, crit and attack rate in hundredths.
         int physLow=0,physHigh=0,crit=0,speed=0;
         string elemental="0",chaos="0";
-        var head=rows.Skip(n).TakeWhile(r=>!CardModifier(r.Text) && !(weapon && fixedRow.IsMatch(r.Text.Trim()))).ToArray();
+        var head=rows.Skip(n).TakeWhile(r=>plain?!fixedRow.IsMatch(r.Text.Trim()):
+            !CardModifier(r.Text) && !(weapon && fixedRow.IsMatch(r.Text.Trim()))).ToArray();
         var mods=rows.Skip(n+head.Length).ToArray();
         int bad=0;
         foreach(var row in head){
@@ -248,6 +256,12 @@ class Model {
             var match=advanced.Match(row.Text);
             var stat=item.Stats.FirstOrDefault(s=>s.Box==row.Box && !row.Box.IsEmpty);
             if(stat!=null)matched++;
+            if(plain){
+                // No ranges on a plain card: a row with one is a misread, not a proof.
+                if(stat==null || row.Text.Contains("(") || !fixedRow.IsMatch(row.Text.Trim()) || !Same(row.Text,stat.Text)){bad++;continue;}
+                tags.Add("p");
+                continue;
+            }
             if(weapon && !row.Text.Contains("(") && fixedRow.IsMatch(row.Text.Trim())){
                 // Fixed base implicits lead the modifiers, before any claimed or tiered row.
                 if(stat==null || !Same(row.Text,stat.Text) || proven || claimed>0){bad++;continue;}
@@ -282,9 +296,9 @@ class Model {
             return;
         }
         // One stat per modifier row: a row Read() dropped or merged is unproven.
-        if(matched!=item.Stats.Count || item.Stats.Count!=mods.Length || !proven ||
-            mods.Length-claimed-fixedRows>6 || !PobSwap.Covered(frame,crop,rows,n+head.Length+mods.Length))return;
-        var fields=new[]{weapon?"card-v2":"card-v1",item.Slot,level.ToString(),needs[0].ToString(),needs[1].ToString(),needs[2].ToString(),
+        if(matched!=item.Stats.Count || item.Stats.Count!=mods.Length || !(proven || plain && mods.Length>0) ||
+            mods.Length-claimed-fixedRows>(plain?9:6) || !PobSwap.Covered(frame,crop,rows,n+head.Length+mods.Length))return;
+        var fields=new[]{plain?"card-plain":weapon?"card-v2":"card-v1",item.Slot,level.ToString(),needs[0].ToString(),needs[1].ToString(),needs[2].ToString(),
             Math.Max(0,quality).ToString(),defences[0].ToString(),defences[1].ToString(),defences[2].ToString()};
         if(weapon)fields=fields.Concat(new[]{physLow.ToString(),physHigh.ToString(),elemental,chaos,crit.ToString(),speed.ToString()}).ToArray();
         item.CardProof=fields.Concat(tags).ToArray();
