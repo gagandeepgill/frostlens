@@ -42,7 +42,7 @@ SAVES = ('profiles.gear', 'profiles.tsv', 'profiles.pob-link.tsv')
 # Settings the owner set by hand: a change between check and verify means an install lost them.
 KEPT = ('profiles.tsv', 'profiles.pob-link.tsv')
 # Miss cases the sweep wrote (tools/miss_sweep.py). False: a case still missing on the installed build
-# too is an open miss, listed, not a FAIL (owner's choice pending on the gate card, 16 Dec 2026).
+# too is an open miss, listed, not a FAIL (owner, 16 Dec 2026: "Block only if it got worse").
 STRICT_MISSES = False
 # Saved-read fields one picture decides; the real reads row compares only those proven stable.
 READ_FIELDS = ('checked', 'saved', 'read', 'panel', 'verdict', 'worn', 'hint')
