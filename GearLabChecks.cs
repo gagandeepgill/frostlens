@@ -557,8 +557,9 @@ static class GearLabChecks {
         expect(PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,tooHigh,true),CancellationToken.None)==PobJudge.SpareNotProven,
             "a plain roll no tier can hold is refused");
         wornHelmet.Stats.RemoveAll(x=>x.Text=="+50 to Maximum Mana");
-        expect(PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,plainCrown,true),CancellationToken.None)==PobJudge.WornNotSaved,
-            "plain Shift names a worn item that isn't the saved one and has no proven card");
+        string notSaved=PobSwap.Run(PobSwap.Request(build.PobPath,wornHelmet,plainCrown,true),CancellationToken.None);
+        Console.WriteLine("worn not saved: "+notSaved);
+        expect(notSaved==PobJudge.WornNotSaved,"plain Shift names a worn item that isn't the saved one and has no proven card");
         // A gear change since the save: the worn helmet comes from its own plain card instead.
         var newWorn=Plain(model,new[]{"Glow Circlet","Beaded Circlet","Helmet","Quality: +20%","Energy Shield: 72",
             "Requires: Level 16, 25 Int","+25 to maximum Energy Shield","+31 to maximum Life","+12% to Fire Resistance","+9 to Intelligence"});
