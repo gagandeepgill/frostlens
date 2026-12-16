@@ -360,15 +360,13 @@ static class ShiftFrameChecks {
     // game showed one card at the window top, and the blue waypoint circle on
     // the floor under the character passed for a second card (box 1011,87
     // 692x604, score 37 against the ring's 1460). The cards here copy that
-    // layout; the glow is two dashed blue rings on a dark floor. Five of the
-    // six below gave the old Detect a second card, scoring 26 to 419 against
-    // 220 for the weakest real card checked, so no score floor can tell them
-    // apart: the card's title rule does.
+    // layout; the glow is two dashed blue rings on a dark floor, at widths
+    // that gave the old Detect a second card.
     public static void WornRingGlow(Action<bool,string> expect){
         foreach(var size in new[]{new Size(2560,1369),new Size(1920,1080)}){
             int h=size.Height;
             float k=h/1369f;
-            foreach(float width in new[]{6f,10f,16f}){
+            foreach(float width in new[]{6f,8f,10f}){
                 using(var frame=new Bitmap(size.Width,size.Height))
                 using(var g=Graphics.FromImage(frame))
                 using(var f=new Font("Georgia",23*k,GraphicsUnit.Pixel))

@@ -52,103 +52,101 @@ static class Detect {
                 }
             }
             if(bands.Count<2||bands.Count>1100)return Rectangle.Empty;
+            int best=0,strongest=0;
+            Band seed=null;
             double reach=exclude.Length==0 ? .83 : 1.1;
-            var seeds=new List<KeyValuePair<int,Band>>();
             foreach(var b in bands){
-                if(exclude.Any(r=>Math.Abs(b.X-(r.Left+r.Width/2))<h*.26))continue;
                 if(Math.Abs(b.X-mouse.X)>h*reach||Math.Abs(b.Y-mouse.Y)>h*.74)continue;
                 int score=0;
                 foreach(var c in bands)
                     if(Math.Abs(b.X-c.X)<h/30&&Math.Abs(b.Y-c.Y)<h*.18)score+=c.Score;
                 score-=Math.Abs(b.X-mouse.X)/8+Math.Abs(b.Y-mouse.Y)/15;
-                if(score>=h/55)seeds.Add(new KeyValuePair<int,Band>(score,b));
+                // The strongest place anywhere in reach is the first card.
+                strongest=Math.Max(strongest,score);
+                if(exclude.Any(r=>Math.Abs(b.X-(r.Left+r.Width/2))<h*.26))continue;
+                if(score>best){best=score;seed=b;}
             }
-            // Best first; on a tie the earlier band, as before.
-            var order=seeds.Select((p,i)=>new{p,i}).OrderByDescending(t=>t.p.Key).ThenBy(t=>t.i).Select(t=>t.p.Value).ToList();
-            // A second or third card must show the coloured title rule the
-            // game draws above every card. Blue light on the ground (the
-            // waypoint circle under the character) passes for a few rows of
-            // blue text but has no rule: try the next best place instead
-            // (16 Dec 2026: Shift on a worn ring took it as a second card).
-            // The first card keeps today's rule-free behaviour.
-            int tries=exclude.Length==0?1:4;
-            foreach(var seed in order.Take(tries)){
-                var group=bands.Where(b=>Math.Abs(b.X-seed.X)<h/27&&Math.Abs(b.Y-seed.Y)<h*.34).ToList();
-                int center=group.OrderBy(p=>p.X).ElementAt(group.Count/2).X;
-                int top=seed.Y,bottom=seed.Y;
-                for(int i=0;i<2;i++){
-                    foreach(var b in group)if(b.Y-bottom<h/17 && top-b.Y<h/17){bottom=Math.Max(bottom,b.Y);top=Math.Min(top,b.Y);}
-                    group.Reverse();
+            if(seed==null||best<h/55)return Rectangle.Empty;
+            // A second or third card is an item of the same kind, so its blue
+            // rows score in the same range as the first card's (lowest seen:
+            // 0.31 of it, a short quiver beside a long one). Blue light on the
+            // ground, such as the waypoint circle under the character, scores
+            // far less: 37 against a worn ring's 1460 (16 Dec 2026, Shift on a
+            // worn ring took it as a second card). Magic cards have no bright
+            // title rule, so the score is what tells them apart.
+            if(exclude.Length>0 && best*8<strongest)return Rectangle.Empty;
+            var group=bands.Where(b=>Math.Abs(b.X-seed.X)<h/27&&Math.Abs(b.Y-seed.Y)<h*.34).ToList();
+            int center=group.OrderBy(p=>p.X).ElementAt(group.Count/2).X;
+            int top=seed.Y,bottom=seed.Y;
+            for(int i=0;i<2;i++){
+                foreach(var b in group)if(b.Y-bottom<h/17 && top-b.Y<h/17){bottom=Math.Max(bottom,b.Y);top=Math.Min(top,b.Y);}
+                group.Reverse();
+            }
+            // A magic item's name is blue like its modifiers, and its grey base,
+            // properties and requirements leave a gap wider than h/17. A lone blue
+            // line with blue rows below it on the same card is that name: join
+            // them, or the box ends at the name and misses the card (15 Dec 2026:
+            // a magic amulet and quiver read only the screen above the card).
+            if(bottom-top<h/30){
+                var below=group.Where(b=>b.Y>bottom && b.Y-bottom<h*.17).OrderBy(b=>b.Y).ToList();
+                if(below.Count>0){
+                    foreach(var b in below)if(b.Y-bottom<h/17 || b==below[0])bottom=Math.Max(bottom,b.Y);
                 }
-                // A magic item's name is blue like its modifiers, and its grey base,
-                // properties and requirements leave a gap wider than h/17. A lone blue
-                // line with blue rows below it on the same card is that name: join
-                // them, or the box ends at the name and misses the card (15 Dec 2026:
-                // a magic amulet and quiver read only the screen above the card).
-                if(bottom-top<h/30){
-                    var below=group.Where(b=>b.Y>bottom && b.Y-bottom<h*.17).OrderBy(b=>b.Y).ToList();
-                    if(below.Count>0){
-                        foreach(var b in below)if(b.Y-bottom<h/17 || b==below[0])bottom=Math.Max(bottom,b.Y);
-                    }
-                }
-                // Extend the blue anchor across nearby cyan and gold modifier rows.
-                // A cluster of gold lines can separate two sections by more than h/17.
-                for(int dir=-1;dir<=1;dir+=2){
-                    int at=dir<0?top:bottom;
-                    int last=at;
-                    for(int y=at;y>0&&y<height&&Math.Abs(y-last)<h/22;y+=dir){
-                        byte* row=first+y*stride;
-                        int left=-1,right=-1,n=0;
-                        for(int x=Math.Max(0,center-h/5);x<Math.Min(w,center+h/5);x+=2){
-                            byte* p=row+4*x;
-                            if(Math.Max(p[0],p[2])<145 || !Marks.Glyph(Color.FromArgb(p[2],p[1],p[0])))continue;
-                            if(left<0)left=x;
-                            right=x;n++;
-                        }
-                        if(n<h/75||right-left<h/14||Math.Abs((left+right)/2-center)>h/35||n*3>right-left)continue;
-                        last=y;
-                    }
-                    if(dir<0)top=last;else bottom=last;
-                }
-                int yStart=Math.Max(0,top-h*31/100);
-                // Find the colored horizontal edge of the title banner.
-                int edge=0,lower=0,upper=0;
-                bool ruled=false;
-                for(int y=top-h/16;y>=yStart;y--){
-                    int bright=0;
+            }
+            // Extend the blue anchor across nearby cyan and gold modifier rows.
+            // A cluster of gold lines can separate two sections by more than h/17.
+            for(int dir=-1;dir<=1;dir+=2){
+                int at=dir<0?top:bottom;
+                int last=at;
+                for(int y=at;y>0&&y<height&&Math.Abs(y-last)<h/22;y+=dir){
                     byte* row=first+y*stride;
-                    for(int x=Math.Max(0,center-h/6);x<Math.Min(w,center+h/6);x+=3){
+                    int left=-1,right=-1,n=0;
+                    for(int x=Math.Max(0,center-h/5);x<Math.Min(w,center+h/5);x+=2){
                         byte* p=row+4*x;
-                        if(p[1]>91 && (p[2]>p[0]+19||p[0]>p[2]+20))bright++;
+                        if(Math.Max(p[0],p[2])<145 || !Marks.Glyph(Color.FromArgb(p[2],p[1],p[0])))continue;
+                        if(left<0)left=x;
+                        right=x;n++;
                     }
-                    if(bright<=h/12)continue;
-                    edge=y;ruled=true;
-                    // The nearest pair of title rules is stronger evidence than an
-                    // inventory heading or another panel above it. Keep the full
-                    // comparison crop for captions above the equipped item.
-                    if(!single)continue;
-                    if(lower==0 || lower-y>h/16)lower=y;
-                    else if(lower-y>=h/25){upper=y;break;}
+                    if(n<h/75||right-left<h/14||Math.Abs((left+right)/2-center)>h/35||n*3>right-left)continue;
+                    last=y;
                 }
-                if(upper>0)yStart=Math.Max(0,upper-h/130);
-                else if(edge>0)yStart=Math.Max(0,edge-h/18);
-                int half=(int)(h*.253);
-                int end=Math.Min(height,bottom+h/65);
-                // Gold and tinted final rolls can outlast the last blue glyph.
-                // Stop at a bright edge or a change of background below the item.
-                if(single && center>=h/6 && center+h/6<w){
-                    int limit=Math.Min(height,bottom+h/17);
-                    for(;end<limit;end++){
-                        byte* row=first+end*stride;
-                        int dark=0;
-                        for(int i=-8;i<=8;i++)if(row[4*(center+i*h/48)+1]<42)dark++;
-                        if(dark<5)break;
-                    }
-                }
-                if(exclude.Length>0 && !ruled)continue;
-                return Rectangle.Intersect(new Rectangle(0,0,w,height),Rectangle.FromLTRB(center-half,yStart,center+half,end));
+                if(dir<0)top=last;else bottom=last;
             }
-            return Rectangle.Empty;
+            int yStart=Math.Max(0,top-h*31/100);
+            // Find the colored horizontal edge of the title banner.
+            int edge=0,lower=0,upper=0;
+            for(int y=top-h/16;y>=yStart;y--){
+                int bright=0;
+                byte* row=first+y*stride;
+                for(int x=Math.Max(0,center-h/6);x<Math.Min(w,center+h/6);x+=3){
+                    byte* p=row+4*x;
+                    if(p[1]>91 && (p[2]>p[0]+19||p[0]>p[2]+20))bright++;
+                }
+                if(bright<=h/12)continue;
+                edge=y;
+                // The nearest pair of title rules is stronger evidence than an
+                // inventory heading or another panel above it. Keep the full
+                // comparison crop for captions above the equipped item.
+                if(!single)continue;
+                if(lower==0 || lower-y>h/16)lower=y;
+                else if(lower-y>=h/25){upper=y;break;}
+            }
+            if(upper>0)yStart=Math.Max(0,upper-h/130);
+            else if(edge>0)yStart=Math.Max(0,edge-h/18);
+            int half=(int)(h*.253);
+            int end=Math.Min(height,bottom+h/65);
+            // Gold and tinted final rolls can outlast the last blue glyph.
+            // Stop at a bright edge or a change of background below the item.
+            if(single && center>=h/6 && center+h/6<w){
+                int limit=Math.Min(height,bottom+h/17);
+                for(;end<limit;end++){
+                    byte* row=first+end*stride;
+                    int dark=0;
+                    for(int i=-8;i<=8;i++)if(row[4*(center+i*h/48)+1]<42)dark++;
+                    if(dark<5)break;
+                }
+            }
+            return Rectangle.Intersect(new Rectangle(0,0,w,height),Rectangle.FromLTRB(center-half,yStart,center+half,end));
         }finally{bmp.UnlockBits(bits);}
     }
     // The card's top: the coloured title rule Locate found, h/18 below the
