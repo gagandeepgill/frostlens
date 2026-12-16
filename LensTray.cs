@@ -287,17 +287,18 @@ partial class Lens {
                 var saved=File.GetLastWriteTimeUtc(dialog.FileName);
                 using(var file=File.OpenRead(dialog.FileName))gear=Equipment.Read(file,model,weaponSet);
                 var build=profiles.Selected;
-                bool linked=build.PobPath!=null;
                 var now=DateTime.UtcNow;
                 using(var owner=Front())
                 if(MessageBox.Show(owner,gear.Preview(build,saved,now),"FrostLens   /   Check your gear",MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+                bool unlinked=build.ImportDropsLink(gear.Source);
                 gear.Apply(build,Equipment.Old(saved,now));applied=true;lastAlt.Visible=false;
                 SaveGear();
-                ClosePob();
+                // A kept link warms the helper again when the game is next in front.
+                RefreshPob();
                 latest=null;
                 MenuBuilds();
-                Status(ImportStatus(gear.Count,linked));
+                Status(ImportStatus(gear.Count,unlinked));
             }
         }catch(Exception){
             using(var owner=Front())MessageBox.Show(owner,applied?
@@ -702,9 +703,10 @@ partial class Lens {
             Status("PoB open: load "+Path.GetFileNameWithoutExtension(profiles.Selected.PobPath)+", Import, then Save");
         }catch(Exception){Status("Could not open Path of Building");}
     }
-    // An import removes the preset's link (the preview says so first).
+    // An import keeps the preset's link unless it is a different character
+    // (the preview says so first).
     internal static string ImportStatus(int count,bool unlinked){
-        return count+" positions loaded"+(unlinked?"   /   PoB link removed":"");
+        return count+" positions loaded"+(unlinked?"   /   PoB link removed (different character)":"");
     }
     // Which commit this exe was built from, stamped by build.sh. A clean build shows the commit date,
     // an edited or unknown one shows when it was built.

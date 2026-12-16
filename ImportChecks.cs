@@ -99,13 +99,29 @@ static class ImportChecks {
         early.PobPath="linked.xml";
         var old=import.Preview(early,now.AddHours(-3),now);
         expect(old.Contains("(3 h ago). If you changed gear since, import again in PoB first.") &&
-            old.Contains("PoB build link will be removed"),"an old file warns and the PoB unlink is disclosed");
+            old.Contains("This preset stays linked to linked.xml in PoB.") && !old.Contains("will be removed"),"an old file warns and the kept PoB link is named");
         expect(!Equipment.Old(now.AddMinutes(-59),now) && Equipment.Old(now.AddMinutes(-61),now),"one hour threshold");
+        early.PobRevision="r1";
+        expect(!early.ImportDropsLink(import.Source),"a preset never imported keeps its link");
         import.Apply(early,true);
-        expect(early.PobPath==null && early.Restored("body armours") && early.ConfirmedPartner("body armours")==null &&
+        expect(early.PobPath=="linked.xml" && early.PobRevision=="r1" && early.Restored("body armours") && early.ConfirmedPartner("body armours")==null &&
             early.Saved("body armours")!=null,"an old import waits for the next I");
         import.Apply(early,false);
         expect(!early.Restored("body armours") && early.ConfirmedPartner("body armours")!=null,"a fresh import is trusted at once");
+        // Owner, 16 Dec 2026: an import keeps the PoB link unless the character changes.
+        var setTwo=Load(model,"Aster",2,Ring,Chest);
+        expect(!early.ImportDropsLink(setTwo.Source) && !setTwo.Preview(early,now,now).Contains("will be removed"),
+            "a weapon set switch of the same character keeps the link");
+        setTwo.Apply(early);
+        expect(early.PobPath=="linked.xml" && early.PobRevision=="r1","a same-character re-import keeps the link and its checked save");
+        var other=Load(model,"Bryn",1,Ring,Chest);
+        expect(early.ImportDropsLink(other.Source) && other.Preview(early,now,now).Contains(
+            "Different character: this preset’s PoB link to linked.xml will be removed. Link the new character’s PoB save from the tray."),
+            "a different character discloses that the link goes");
+        other.Apply(early);
+        expect(early.PobPath==null && early.PobRevision==null && !early.ImportDropsLink(other.Source),"a different character drops the link");
+        var custom=new Build("custom"){Custom=true,PobPath="linked.xml"};
+        expect(!custom.ImportDropsLink(other.Source),"a custom build is never imported into");
     }
 
     // Cases 5 and 6: never keep only one of two numbers for the same stat.
