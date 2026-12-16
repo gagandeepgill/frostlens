@@ -31,5 +31,5 @@ A saved read of Shift on a worn ring (15 Dec, 2560 × 1369, pointer 1991,377) fo
 
 - `Detect.Locate`, when looking for a second or third card, now drops a candidate that scores under 1/8 of the strongest place in reach (the first card). The two cards of a Shift pair are the same kind of item: the lowest ratio in 64 real and drawn presses is 0.31; the glow was 0.025. The first card and `Detect.Single` (Alt, I) are unchanged.
 - A title-rule gate was tried first and dropped: real magic cards (blue name) show no bright rule, so it rejected the saved magic quiver's second card.
-- `ShiftFrameChecks.WornRingGlow` (`Check.exe trace`) draws the ring card and a dashed glow at three widths, at 2560 and 1080. The old `Detect` finds a second card on four of the six; the new one finds none and `Comparison.Lone` returns the ring card.
+- `ShiftFrameChecks.WornRingGlow` (`Check.exe trace`) draws the ring card and two pixel-exact dashed glows (pen-drawn glows rendered differently on the Windows runner), at 2560 and 1080. The old `Detect` finds a second card on all four (box 1011,86 at 2560, as on the saved read); the new one finds none and `Comparison.Lone` returns the ring card.
 - 64 Shift presses on real and drawn frames (the 15 Dec clips, the audit cases and 8 saved reads) give the same cards before and after.

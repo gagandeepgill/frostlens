@@ -360,13 +360,16 @@ static class ShiftFrameChecks {
     // game showed one card at the window top, and the blue waypoint circle on
     // the floor under the character passed for a second card (box 1011,87
     // 692x604, score 37 against the ring's 1460). The cards here copy that
-    // layout; the glow is two dashed blue rings on a dark floor, at widths
-    // that gave the old Detect a second card.
+    // layout; the glow is short dashed blue strips on a dark floor (the top
+    // and bottom of the circle), drawn pixel by pixel so Windows and other
+    // renderers give the same frame. Each gave the old Detect a second card
+    // scoring 35 to 75, 0.04 to 0.08 of the ring's, near the real 0.025.
     public static void WornRingGlow(Action<bool,string> expect){
         foreach(var size in new[]{new Size(2560,1369),new Size(1920,1080)}){
             int h=size.Height;
             float k=h/1369f;
-            foreach(float width in new[]{6f,8f,10f}){
+            foreach(var glowSize in new[]{new Size(200,2),new Size(160,3)}){
+                int strips=glowSize.Height;
                 using(var frame=new Bitmap(size.Width,size.Height))
                 using(var g=Graphics.FromImage(frame))
                 using(var f=new Font("Georgia",23*k,GraphicsUnit.Pixel))
@@ -380,7 +383,7 @@ static class ShiftFrameChecks {
                 using(var body=new SolidBrush(Color.FromArgb(14,12,11)))
                 using(var header=new SolidBrush(Color.FromArgb(52,40,22)))
                 using(var rule=new Pen(Color.FromArgb(190,150,80),Math.Max(2,3*k)))
-                using(var glow=new Pen(Color.FromArgb(120,130,240),Math.Max(2,width*k))){
+                using(var glow=new SolidBrush(Color.FromArgb(120,130,240))){
                     g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                     g.FillRectangle(ground,0,0,size.Width,size.Height);
                     var rows=new[]{"ONSLAUGHT KNOT","SAPPHIRE RING","REQUIRES: LEVEL 40","+22% TO COLD RESISTANCE","+31 TO DEXTERITY","+12% TO LIGHTNING RESISTANCE","+58 TO ACCURACY RATING"};
@@ -393,16 +396,17 @@ static class ShiftFrameChecks {
                         var ink=i==0?(Brush)gold:i<3?grey:blue;
                         g.DrawString(rows[i],i==0?name:f,ink,x+w/2,(int)(24*k)+(i==0?0:(int)(20*k))+line*i,fmt);
                     }
-                    g.FillEllipse(floor,(int)(1150*k),(int)(470*k),(int)(420*k),(int)(240*k));
-                    glow.DashPattern=new float[]{1,1};
-                    g.DrawEllipse(glow,(int)(1210*k),(int)(510*k),(int)(300*k),(int)(160*k));
-                    g.DrawEllipse(glow,(int)(1250*k),(int)(530*k),(int)(220*k),(int)(120*k));
+                    int cx=(int)(1358*k),cy=(int)(590*k),span=(int)(glowSize.Width*k);
+                    g.FillRectangle(floor,cx-(int)(210*k),cy-(int)(120*k),(int)(420*k),(int)(240*k));
+                    for(int i=0;i<strips;i++)
+                        foreach(int y in new[]{cy-(int)(80*k)+6*i,cy+(int)(80*k)-6*i})
+                            for(int dx=-span/2;dx<span/2;dx+=6)g.FillRectangle(glow,cx+dx,y,2,3);
                     var mouse=new Point((int)(1991*k),(int)(377*k));
                     var ring=Detect.Find(frame,mouse,h);
-                    expect(!ring.IsEmpty && Math.Abs(ring.Left+ring.Width/2-(x+w/2))<h/40,"worn ring card found at "+h+", glow "+width+": "+ring);
+                    expect(!ring.IsEmpty && Math.Abs(ring.Left+ring.Width/2-(x+w/2))<h/40,"worn ring card found at "+h+", glow "+glowSize+": "+ring);
                     var other=ring.IsEmpty?Rectangle.Empty:Detect.Find(frame,mouse,h,ring);
-                    expect(other.IsEmpty,"waypoint glow is no second card at "+h+", glow "+width+": "+other);
-                    expect(Comparison.Lone(frame,mouse)==ring,"Shift sees one card (the worn ring) at "+h+", glow "+width);
+                    expect(other.IsEmpty,"waypoint glow is no second card at "+h+", glow "+glowSize+": "+other);
+                    expect(Comparison.Lone(frame,mouse)==ring,"Shift sees one card (the worn ring) at "+h+", glow "+glowSize);
                 }
             }
         }
