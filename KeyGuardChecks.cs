@@ -38,6 +38,23 @@ static class KeyGuardChecks {
             lens.TestDialog(false);lens.TestTick();
             expect(lens.TestStatus!="Dialog open, checks paused","the paused line clears when the dialog closes");
 
+            // --exit, a normal close and tray Exit all ask through RequestExit.
+            lens.TestAskExit();
+            expect(lens.TestExits==1,"an exit asked with no dialog open exits");
+            lens.TestDialog(true);lens.TestAskExit();lens.TestTick();
+            expect(lens.TestExits==1 && lens.TestStatus=="Exit asked: close the open dialog","an exit asked with a dialog open waits and says so");
+            lens.TestTick();
+            expect(lens.TestExits==1,"the waiting exit never closes the open dialog");
+            lens.TestDialog(false);lens.TestTick();
+            expect(lens.TestExits==2,"the waiting exit happens once the dialog closes");
+            lens.TestTick();
+            expect(lens.TestExits==2,"it happens once");
+            lens.TestDialog(true);lens.TestEndSession();
+            expect(lens.TestExits==3,"Windows ending the session exits even with a dialog open");
+            lens.TestDialog(false);
+            // Lens.AskExit is never called here: beside an installed FrostLens it
+            // would close it. tests/close_check.ps1 covers it on the runner.
+
             lens.TestPick=()=>{throw new InvalidOperationException("picker failed");};
             bool threw=false;
             try{lens.TestChoose();}catch(InvalidOperationException){threw=true;}
