@@ -54,6 +54,7 @@ sealed class Equipment {
         source=string.Join("\t","Set "+set,c.name,c.league,c.realm);
     }
     public int Count {get{return found.Count;}}
+    public string Source {get{return source;}}
     // Linked keywords arrive as [Life] or [Evasion|Evasion Rating].
     static string Plain(string value){
         return Regex.Replace(value??"", @"\[(?:[^\[\]|]{1,80}\|)?([^\[\]|]{1,80})\]", "$1");
@@ -150,7 +151,9 @@ sealed class Equipment {
                 lines.Add("   "+other.Name+": "+(loss.Count==0?"nothing saved":string.Join(", ",loss)));
             }
         }
-        if(build.PobPath!=null)lines.Add("This preset’s PoB build link will be removed. Link it again after importing in PoB.");
+        if(build.ImportDropsLink(source))
+            lines.Add("Different character: this preset’s PoB link to "+Path.GetFileName(build.PobPath)+" will be removed. Link the new character’s PoB save from the tray.");
+        else if(build.PobPath!=null)lines.Add("This preset stays linked to "+Path.GetFileName(build.PobPath)+" in PoB.");
         lines.Add("");
         foreach(var pair in slots){
             var label=pair.Key=="Ring"?"Ring 1":pair.Key=="Ring2"?"Ring 2":Reference.Label(pair.Value);

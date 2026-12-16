@@ -17,8 +17,8 @@ static class GearLabChecks {
         expect(Lens.BuildLine("unknown","15 Dec 13:40",false)=="Build unknown   /   built 15 Dec 13:40","tray build line says unknown without git");
         expect(Lens.PobLine(null)=="PoB: not linked   /   link your character below","tray PoB line says when nothing is linked");
         expect(Lens.PobLine(@"C:\Users\someone\PoB\my build.xml")=="PoB: linked to my build.xml","tray PoB line shows the file name, never the path");
-        expect(Lens.ImportStatus(10,true)=="10 positions loaded   /   PoB link removed" &&
-            Lens.ImportStatus(7,false)=="7 positions loaded","import status says when it removed the PoB link");
+        expect(Lens.ImportStatus(10,true)=="10 positions loaded   /   PoB link removed (different character)" &&
+            Lens.ImportStatus(7,false)=="7 positions loaded","import status says when a different character removed the PoB link");
         expect(BuildInfo.Sha.Length>0 && BuildInfo.Date.Length>0,"build stamp is compiled in");
         int pending=0;
         var hit=Lens.FirstFrame(Task.FromResult("result"),()=>pending++,CancellationToken.None);
@@ -72,8 +72,11 @@ static class GearLabChecks {
         expect(Lens.SwapDeadline(8000,8000,detail.Checklist)==8000,"never revive an expired comparison");
         expect(Lens.SwapDeadline(8000,350,compact.Checklist)==20000,"plain Shift waits for the character too");
         expect(Lens.SwapDeadline(8000,350,unknown.Checklist)==8000,"unsupported reads keep their timeout");
-        early.SetImport("another set");
-        expect(early.PobPath==null,"loadout change clears link");
+        early.SetImport("Set 1\tAster\tDawn\tpc");
+        early.SetImport("Set 2\tAster\tDawn\tpc");
+        expect(early.PobPath=="linked.xml","a weapon set change keeps the link");
+        early.SetImport("Set 1\tBryn\tDawn\tpc");
+        expect(early.PobPath==null,"a different character clears the link");
         foreach(var build in Build.Defaults())
             foreach(var lines in Examples.Items){
                 var item=model.Read(lines,build);

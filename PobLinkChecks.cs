@@ -100,9 +100,12 @@ static class PobLinkChecks {
         expect(File.ReadAllLines(tsv).All(l=>l.IndexOf(".xml",StringComparison.OrdinalIgnoreCase)<0),"profiles.tsv stays in the format older builds read");
         var again=new Profiles(tsv);
         expect(again.Selected.PobPath==xml && again.Selected.PobRevision==null,"the link survives a restart; the revision is checked again");
-        again.Selected.SetImport("character|1");
+        again.Selected.SetImport("Set 1\tAster\tDawn\tpc");
         again.SaveLinks();
-        expect(!File.Exists(links) && new Profiles(tsv).Selected.PobPath==null,"an import that drops the link drops it after a restart too");
+        expect(new Profiles(tsv).Selected.PobPath==xml,"an import keeps the link after a restart");
+        again.Selected.SetImport("Set 1\tBryn\tDawn\tpc");
+        again.SaveLinks();
+        expect(!File.Exists(links) && new Profiles(tsv).Selected.PobPath==null,"a different character's import drops the link after a restart too");
         File.WriteAllLines(links,new[]{"bad line","Ice Shot Early\trelative.xml","Ice Shot Early\t"+xml+"\textra"});
         expect(new Profiles(tsv).All.All(x=>x.PobPath==null),"bad link lines are skipped");
     }

@@ -49,8 +49,16 @@ partial class Build {
     }
     public int AltOnlyCount {get{return tracked.Keys.Count(key=>!references.ContainsKey(key));}}
     public int ImportedNotPendingCount {get{return references.Keys.Count(key=>!Inventory.Pending.Contains(key));}}
+    // An import keeps this preset's PoB link: since the link is remembered and
+    // a newer save is picked up, dropping it only made the owner link again
+    // (owner, 16 Dec 2026). Only an import of a different character than this
+    // preset's last import drops it, because the link belongs to that character.
+    // A preset never imported keeps its link; its character is unknown.
+    public bool ImportDropsLink(string source){
+        return PobPath!=null && !Custom && LastImportKey!=null && Character(LastImportKey)!=Character(source);
+    }
     public void SetImport(string source){
-        PobPath=PobRevision=null;
+        if(ImportDropsLink(source))PobPath=PobRevision=null;
         sourceKey=source;
         LastImportKey=source;
         if(presets==null)return;
