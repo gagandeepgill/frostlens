@@ -117,7 +117,8 @@ partial class Check {
             ShiftFrameChecks.AltSlide(Expect);
             ShiftFrameChecks.AltClick(Expect);
             ShiftFrameChecks.Misses(Expect);
-            Console.WriteLine(checks+" trace, key guard, focus, Alt slide, Alt click and Shift miss checks passed");
+            ShiftFrameChecks.MagicCards(Expect);
+            Console.WriteLine(checks+" trace, key guard, focus, Alt slide, Alt click, Shift miss and magic card checks passed");
             return;
         }
         if(args.Length>0 && args[0]=="poll-cost"){PollCost();return;}

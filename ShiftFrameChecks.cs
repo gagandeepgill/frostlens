@@ -305,6 +305,57 @@ static class ShiftFrameChecks {
             Game.Fixture=null;Game.Mock=false;
         }
     }
+    // 15 Dec 2026 saved reads: a magic card's blue name sits above grey base and
+    // requirement lines, so Detect ended the card at its name. Drawn magic and
+    // rare cards side by side at 2560 x 1369 and 1920 x 1080; no OCR needed.
+    public static void MagicCards(Action<bool,string> expect){
+        foreach(var size in new[]{new Size(2560,1369),new Size(1920,1080)}){
+            int h=size.Height;
+            float k=h/1369f;
+            using(var frame=new Bitmap(size.Width,size.Height))
+            using(var g=Graphics.FromImage(frame))
+            using(var f=new Font("Georgia",23*k,GraphicsUnit.Pixel))
+            using(var name=new Font("Georgia",25*k,GraphicsUnit.Pixel))
+            using(var fmt=new StringFormat{Alignment=StringAlignment.Center})
+            using(var blue=new SolidBrush(Color.FromArgb(136,136,255)))
+            using(var grey=new SolidBrush(Color.FromArgb(160,160,160)))
+            using(var ground=new SolidBrush(Color.FromArgb(70,58,44)))
+            using(var body=new SolidBrush(Color.FromArgb(14,12,11)))
+            using(var header=new SolidBrush(Color.FromArgb(28,28,52))){
+                g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                g.FillRectangle(ground,0,0,size.Width,size.Height);
+                Func<int,int,string[],int,int> card=(left,top,rows,blueFrom)=>{
+                    int x=(int)(left*k),y=(int)(top*k),w=(int)(560*k),line=(int)(32*k);
+                    int height=(int)(60*k)+line*rows.Length;
+                    g.FillRectangle(body,x,y,w,height);
+                    g.FillRectangle(header,x,y,w,(int)(44*k));
+                    int last=0;
+                    for(int i=0;i<rows.Length;i++){
+                        var ink=i==0 || i>=blueFrom?(Brush)blue:grey;
+                        int at=y+(int)(8*k)+(i==0?0:(int)(20*k))+line*i;
+                        g.DrawString(rows[i],i==0?name:f,ink,x+w/2,at,fmt);
+                        if(i>=blueFrom)last=at+line;
+                    }
+                    return last;
+                };
+                // Magic amulet as in the saved read: blue name, grey type and requirement, blue modifiers.
+                int end=card(1480,520,new[]{"Layered Amber Amulet of the Kiln","AMULET","REQUIRES: LEVEL 28","","+15 TO STRENGTH","19% INCREASED ARMOUR","+24% TO FIRE RESISTANCE"},4);
+                // Magic quiver: two grey property lines more before the first modifier.
+                int quiverEnd=card(780,400,new[]{"Smouldering Broadhead Quiver of the Panther","QUIVER","ADDS 1 TO 3 PHYSICAL DAMAGE","REQUIRES: LEVEL 35","","ADDS 3 TO 9 FIRE DAMAGE TO ATTACKS","+24 TO DEXTERITY"},5);
+                var amulet=Detect.Find(frame,new Point((int)(1760*k),(int)(540*k)),h);
+                expect(!amulet.IsEmpty && amulet.Bottom>=end-(int)(32*k),"magic amulet card reaches its last modifier at "+h+": "+amulet+" vs "+end);
+                var quiver=Detect.Find(frame,new Point((int)(1060*k),(int)(420*k)),h,amulet);
+                expect(!quiver.IsEmpty && quiver.Bottom>=quiverEnd-(int)(32*k),"magic quiver card reaches its last modifier at "+h+": "+quiver+" vs "+quiverEnd);
+            }
+        }
+        // The type is found past map labels above a card (Model.HeaderLines).
+        var model=new Model();
+        var labels=new[]{"Varric","Oswald","Sebastian","Alva","Well","Dorian","Reforging Bench","Ange","Waypoint","Forgemaster's Bench","Stash"};
+        var bow=model.Read(labels.Concat(new[]{"DIRE BANE","GREATBOW","BOW","QUALITY: +40%","PHYSICAL DAMAGE: 177-350","REQUIRES: LEVEL 58, 66 STR, 66 DEX",
+            "18% INCREASED PHYSICAL DAMAGE","39% INCREASED PHYSICAL DAMAGE","+131 TO ACCURACY RATING"}),Build.Defaults()[0]);
+        expect(bow!=null && bow.Slot=="bows" && bow.Base=="Greatbow","Greatbow found under 11 map labels: "+(bow==null?"none":bow.Slot+" "+bow.Base));
+        expect(model.Read(labels.Concat(new[]{"REQUIRES: LEVEL 58","GREATBOW"}),Build.Defaults()[0])==null,"a requirements line still ends the search");
+    }
     // What Shift says when it builds no comparison: fixed words for the log,
     // a note only when a card showed beside the pointer.
     public static void Misses(Action<bool,string> expect){
