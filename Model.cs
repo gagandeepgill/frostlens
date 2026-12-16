@@ -329,6 +329,7 @@ class Model {
     public static string Unread(IEnumerable<Fragment> lines){
         return lines.Any(l=>l.Text!=null && Regex.IsMatch(Key(Clean(l.Text)),"unidentified|unldentified"))?Unidentified:NoType;
     }
+    internal const int HeaderLines=16;
     public Item Read(IEnumerable<string> lines,bool crit){return Read(lines,new Build("Ice Shot"){Crit=crit});}
     public Item Read(IEnumerable<string> lines,Build build){
         return Read(lines.Select(s=>new Fragment{Text=s}),build);
@@ -340,7 +341,11 @@ class Model {
         string[] data=null; string slot=null;
         string utility=null;
         int index=-1;
-        for(int i=0;i<Math.Min(8,a.Length);i++){
+        // The type sits near the top of the card, but a Shift crop near the top
+        // of the screen can start with map labels, a stash heading or a
+        // notification (15 Dec 2026: minimap names above a Greatbow). Look past
+        // them; a requirements line still ends the search.
+        for(int i=0;i<Math.Min(HeaderLines,a.Length);i++){
             string k=Key(a[i]);
             if(k.Length<3)continue;
             if(k.StartsWith("requires")||k.StartsWith("itemlevel"))return null;

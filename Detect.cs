@@ -72,6 +72,17 @@ static class Detect {
                 foreach(var b in group)if(b.Y-bottom<h/17 && top-b.Y<h/17){bottom=Math.Max(bottom,b.Y);top=Math.Min(top,b.Y);}
                 group.Reverse();
             }
+            // A magic item's name is blue like its modifiers, and its grey base,
+            // properties and requirements leave a gap wider than h/17. A lone blue
+            // line with blue rows below it on the same card is that name: join
+            // them, or the box ends at the name and misses the card (15 Dec 2026:
+            // a magic amulet and quiver read only the screen above the card).
+            if(bottom-top<h/30){
+                var below=group.Where(b=>b.Y>bottom && b.Y-bottom<h*.17).OrderBy(b=>b.Y).ToList();
+                if(below.Count>0){
+                    foreach(var b in below)if(b.Y-bottom<h/17 || b==below[0])bottom=Math.Max(bottom,b.Y);
+                }
+            }
             // Extend the blue anchor across nearby cyan and gold modifier rows.
             // A cluster of gold lines can separate two sections by more than h/17.
             for(int dir=-1;dir<=1;dir+=2){
