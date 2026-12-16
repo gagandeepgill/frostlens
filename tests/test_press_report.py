@@ -25,6 +25,11 @@ LOG = '''2026-12-15 12:03:55.010 start build 4b05e02, I on, Alt on, Shift on, tr
 2026-12-15 12:05:00.000 exit
 2026-12-16 09:00:00.000 start build 7777777, I on, Alt on, Shift on, tracking on, reads not kept
 2026-12-16 09:00:05.000 Alt read 150 ms slot boots, item boots, outcome Saved, status Stats found • 3 matches, pending none
+2026-12-16 09:00:09.000 Shift read 260 ms item helmet, verdict check, worn left, character asked, status Release Shift to clear, pending none
+2026-12-16 09:00:09.000 Shift character not shown, the comparison closed first, answer after 6210 ms
+2026-12-16 09:00:20.000 Shift read 250 ms item helmet, verdict check, worn left, character asked, status Release Shift to clear, pending none
+2026-12-16 09:00:20.000 Shift character keep after 410 ms
+2026-12-16 09:00:30.000 Shift read 240 ms item boots, verdict keep, worn left, character skipped, a roll on a card was unclear, status Release Shift to clear, pending none
 not a log line
 '''
 
@@ -43,7 +48,13 @@ class PressReport(unittest.TestCase):
         out = self.run_report()
         lines = out.splitlines()
         self.assertIn('Build 4b05e02, 2026-12-15, 12 presses', lines)
-        self.assertIn('Build 7777777, 2026-12-16, 1 presses', lines)
+        self.assertIn('Build 7777777, 2026-12-16, 4 presses', lines)
+        # The character's answers are outcomes, never counted as presses.
+        character = next(l for l in lines if l.strip().startswith('Shift character:'))
+        self.assertIn('2 asked', character)
+        self.assertIn('1 not shown, the comparison closed first, answer', character)
+        self.assertIn('1 keep', character)
+        self.assertIn('1 skipped, a roll on a card was unclear', character)
         amulet = next(l for l in lines if l.strip().startswith('Alt amulet'))
         self.assertIn('3 presses, 3 read, 1 saved', amulet)
         self.assertIn('1 Not saved: Rolls unclear. Check the worn item.', amulet)
