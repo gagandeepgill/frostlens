@@ -187,6 +187,13 @@ static class PressLogChecks {
                 var folder=Directory.GetDirectories(lens.TestReads.Root).Select(Path.GetFileName).SingleOrDefault();
                 expect(got.Length==1 && folder!=null && got[0].EndsWith(" crop "+folder),"tick on names the saved crop folder: "+string.Join(" | ",got)+" / "+folder);
 
+                // The exit line's press count is every press line this run wrote.
+                lens.TestLog.Flush();
+                int pressLines=File.ReadAllLines(lens.TestLog.File).Select(l=>l.Length>24?l.Substring(24):l)
+                    .Count(l=>new[]{"I ","Alt ","Shift ","Shift+Alt ","Blocked "}.Any(k=>l.StartsWith(k)) && !l.StartsWith("Shift character "));
+                expect(lens.session.Presses==pressLines && lens.session.Read>=3 && lens.session.Read<lens.session.Presses,
+                    "exit line counts every press line: "+Lens.ExitLine(lens.session)+" / "+pressLines+" lines");
+
                 // An unwritable log folder never breaks a read.
                 string blocked=Path.Combine(root,"blocked-log");
                 File.WriteAllText(blocked,"x");

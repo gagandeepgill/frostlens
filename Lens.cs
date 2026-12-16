@@ -250,6 +250,23 @@ partial class Lens : ApplicationContext {
     void RefreshPob(){
         ClosePob();warmed=null;
     }
+    // A newer save of the linked build is picked up without opening the tray:
+    // each time the game comes back to the front (the owner saves in PoB, then
+    // returns), one file-time call; the save is read again only when PoB wrote
+    // it since. CheckPob closes the old helper and KeepPob warms the new one.
+    readonly PobLink.Watch pobSave=new PobLink.Watch();
+    bool pobFront;
+    void SeeNewSave(bool front){
+        if(choosing || closing)return;
+        bool back=front && !pobFront;
+        pobFront=front;
+        var b=profiles.Selected;
+        if(!back || b.Custom || b.PobPath==null || !pobSave.Changed(b.PobPath))return;
+        string before=b.PobRevision;
+        CheckPob(b);
+        if(b.PobRevision==null)pobSave.Forget();
+        if(before!=b.PobRevision)Log(DateTime.Now,"PoB save "+(b.PobRevision==null?"not usable":"picked up")+": "+Path.GetFileName(b.PobPath));
+    }
     void KeepPob(bool front){
 #if TEST
         if(Game.Mock)return;
@@ -289,7 +306,7 @@ partial class Lens : ApplicationContext {
         if(!token.IsCancellationRequested && !answer.IsCompleted)pending();
         return await answer;
     }
-    async void Simulate(Comparison pair,Build active,Rectangle box,int revision,Hold held){
+    async void Simulate(Comparison pair,Build active,Rectangle box,int revision,Hold held,SavedReads.Read read){
         var request=pair.Checklist.SwapRequest;
         if(request==null)return;
         var path=active.PobPath;
@@ -321,8 +338,11 @@ partial class Lens : ApplicationContext {
                 active!=profiles.Selected || path!=active.PobPath || hash!=active.PobRevision){
                 // Plain Shift: the comparison closed first, so the answer is not
                 // shown. Say when it came, so a slow helper reports itself.
-                if(plain)Log(asked,"Shift character not shown, the comparison closed first, "+PobJudge.Kind(result)+" after "+
-                    (int)(DateTime.Now-asked).TotalMilliseconds+" ms");
+                if(plain){
+                    string shown="not shown, the comparison closed first, "+PobJudge.Kind(result);
+                    Log(asked,"Shift character "+shown+" after "+(int)(DateTime.Now-asked).TotalMilliseconds+" ms");
+                    CharacterMissed(read,shown);
+                }
                 return;
             }
             expires=Math.Min(expires,time.ElapsedMilliseconds+8000);
@@ -331,7 +351,10 @@ partial class Lens : ApplicationContext {
                 string character=null;
                 try{character=PobJudge.Character(PobLink.Describe(path),DateTime.UtcNow);}catch(Exception){}
                 string outcome=pair.Judge(result,character);
-                if(outcome!=null)Log(asked,"Shift character "+outcome+" after "+(int)(DateTime.Now-asked).TotalMilliseconds+" ms");
+                if(outcome!=null){
+                    Log(asked,"Shift character "+outcome+" after "+(int)(DateTime.Now-asked).TotalMilliseconds+" ms");
+                    CharacterMissed(read,outcome);
+                }
             }else pair.Checklist.Simulation=result;
             try{DrawPair(pair,box);}
             catch(Exception){Reset();}
@@ -447,6 +470,7 @@ partial class Lens : ApplicationContext {
         catch(InvalidOperationException){}
         catch(System.ComponentModel.Win32Exception){}
         gameFront=front;
+        SeeNewSave(front);
         KeepPob(front);
         if(!active){
             if(Tracing)TraceChange("wait",paused?"Waiting: paused":"Waiting: "+Game.WaitReason());
@@ -744,7 +768,7 @@ partial class Lens : ApplicationContext {
                     // The press log and saved read say whether the character was asked, and why not.
                     if(comparison.Checklist.SwapRequest!=null && active.PobRevision!=null){
                         if(comparison.Checklist.Plain)Observe("character","asked");
-                        Simulate(comparison,active,box,revision,requested);
+                        Simulate(comparison,active,box,revision,requested,reading);
                     }else{
                         if(comparison.Checklist.Plain && comparison.Verdict!=null)
                             Observe("character",comparison.Judge(PobJudge.Unlinked,null));

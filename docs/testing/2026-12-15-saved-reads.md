@@ -24,7 +24,7 @@ observed pending boots,ring2
 
 Pointer and crop origin are in game-window coordinates. `observed` fields: `slot` (hovered worn slot), `item` (read item's slot; both rings read as `ring`), `outcome` (Saved, Partial, Not saved), `detail` (the Alt save's reason, such as Rolls unclear), `verdict`, `worn` and `character` (Shift; see the [press log](2026-12-15-press-log.md)), `status` (what the tray said), `pending`. There is no `expect` line, so the runner counts a saved read as unlabelled until someone writes the right answer. Copy a folder under `Documents\FrostLensReplay` to make it a case.
 
-The writer works on a background task, one read at a time, into `<name>.tmp` then renames it, so a crash never leaves a half case. After each write it deletes folders past 200, oldest name first, and any leftover `.tmp`. A failed write is skipped and never touches saved gear. Exit waits up to 2 s for a write in progress.
+The writer works on a background task, one read at a time, into `<name>.tmp` then renames it, so a crash never leaves a half case. After each write it deletes folders past 200, oldest name first, and any leftover `.tmp`. A failed write is skipped and never touches saved gear. A read that missed goes to `reads\misses` instead, apart from the 200 (see [missed reads](2026-12-16-missed-reads.md)); the tray line then reads **Open saved reads / n of 200, m missed kept**. Exit waits up to 2 s for a write in progress.
 
 ## Cost
 

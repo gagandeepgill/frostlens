@@ -59,6 +59,35 @@ static class PobLinkChecks {
         File.WriteAllText(newer,string.Format(Xml,"1_0"));
         File.SetLastWriteTimeUtc(newer,now);
         expect(PobLink.NewestSave(new[]{null,builds,Path.Combine(dir,"nope")})==newer,"the link dialog starts at the newest save");
+        // The PC layout: outputs\FrostLens-x\bin\FrostLens.exe (with the
+        // pinned engine, no exe of PoB's own) beside outputs\PathOfBuilding-PoE2-desktop.
+        string outputs=Path.Combine(dir,"outputs"),bin=Path.Combine(outputs,"FrostLens-x","bin");
+        Directory.CreateDirectory(Path.Combine(bin,"PathOfBuilding-PoE2-0.26.0","Builds"));
+        File.WriteAllText(Path.Combine(bin,"PathOfBuilding-PoE2-0.26.0","Builds","engine.xml"),"");
+        string portable=Path.Combine(outputs,"PathOfBuilding-PoE2-desktop"),portableBuilds=Path.Combine(portable,"Builds");
+        Directory.CreateDirectory(portableBuilds);
+        File.WriteAllText(Path.Combine(portable,"Path of Building-PoE2.exe"),"");
+        string label=Path.Combine(portableBuilds,"LabelDE.xml"),older=Path.Combine(portableBuilds,"Old.xml");
+        File.WriteAllText(label,string.Format(Xml,"1_0"));File.WriteAllText(older,string.Format(Xml,"1_0"));
+        File.SetLastWriteTimeUtc(older,now.AddDays(-2));File.SetLastWriteTimeUtc(label,now.AddHours(-1));
+        string documents=Path.Combine(dir,"Documents");
+        var folders=PobLink.BuildFolders(null,documents,bin+Path.DirectorySeparatorChar);
+        expect(folders.Contains(portableBuilds) && !folders.Any(f=>f.Contains("0.26.0")),
+            "the link dialog finds a portable PoB 2 two folders above FrostLens, not the engine copy: "+string.Join(" | ",folders));
+        expect(PobLink.NewestSave(folders)==label,"with no link, the dialog preselects the portable PoB's newest save");
+        File.Delete(label);File.Delete(older);
+        expect(PobLink.NewestSave(folders)==null && PobLink.StartFolder(folders,documents)==portableBuilds,
+            "an empty portable Builds folder is still where the dialog starts");
+        expect(PobLink.StartFolder(PobLink.BuildFolders(null,documents,Path.Combine(dir,"a","b","elsewhere")),documents)==documents,
+            "with no PoB folder at all the dialog starts in Documents, never the start-up folder");
+        expect(PobLink.BuildFolders(xml,documents,null)[0]==builds,"the current link's folder comes first");
+        var watch=new PobLink.Watch();
+        expect(watch.Changed(xml) && !watch.Changed(xml),"the first look reads the save, the same file time does not");
+        File.SetLastWriteTimeUtc(xml,now.AddMinutes(5));
+        expect(watch.Changed(xml) && !watch.Changed(xml),"a newer save is seen once");
+        watch.Forget();
+        expect(watch.Changed(xml),"after a failed read the save is read again");
+        expect(watch.Changed(newer),"a different linked file is read");
 
         // Round trip through the settings: path only, in its own file.
         string tsv=Path.Combine(dir,"profiles.tsv");
