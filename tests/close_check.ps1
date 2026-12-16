@@ -1,6 +1,6 @@
 # Starts the built FrostLens.exe and checks that it closes cleanly:
-#   1. a normal close (taskkill without /F) ends it, and its press log ends with "exit";
-#   2. "FrostLens.exe --exit" ends a running copy (exit code 0) and its log ends with "exit";
+#   1. a normal close (taskkill without /F) ends it, and its press log ends with the exit line;
+#   2. "FrostLens.exe --exit" ends a running copy (exit code 0) and its log ends with the exit line;
 #   3. "FrostLens.exe --exit" with none running exits 2 and starts nothing.
 # Run on the Windows CI runner (fresh profile, no private data). On the owner's PC only with
 # the game and the installed FrostLens closed: it refuses to run beside either. The only
@@ -57,7 +57,7 @@ $p = Start-Lens
 $out = & taskkill.exe /PID $p.Id 2>&1 | Out-String
 $gone = Wait-Gone $p
 $last = Last-Line
-Report 'taskkill without /F ends FrostLens' ($gone -and $last -match ' exit$') ("taskkill said: $($out.Trim()); gone=$gone; last log line: $last")
+Report 'taskkill without /F ends FrostLens' ($gone -and $last -match ' exit(, \d+ presses, \d+ read, \d+ missed)?$') ("taskkill said: $($out.Trim()); gone=$gone; last log line: $last")
 Cleanup $p
 
 # 2. --exit on a running copy
@@ -65,7 +65,7 @@ $p = Start-Lens
 $code = Run-Exit
 $gone = Wait-Gone $p
 $last = Last-Line
-Report 'FrostLens.exe --exit ends the running copy' ("$code" -eq '0' -and $gone -and $last -match ' exit$') ("--exit code $code; gone=$gone; last log line: $last")
+Report 'FrostLens.exe --exit ends the running copy' ("$code" -eq '0' -and $gone -and $last -match ' exit(, \d+ presses, \d+ read, \d+ missed)?$') ("--exit code $code; gone=$gone; last log line: $last")
 Cleanup $p
 
 # 3. --exit with none running
