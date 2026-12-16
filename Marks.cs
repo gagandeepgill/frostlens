@@ -12,8 +12,12 @@ class Glass : Form {
     protected override CreateParams CreateParams{
         get{var p=base.CreateParams;p.ExStyle|=0x08000000|0x20|0x80000|0x80;return p;}
     }
+    // A close sent to an overlay (taskkill without /F) asks FrostLens to exit
+    // instead of throwing the overlay away under a still-running app.
+    internal static Action CloseAsked;
     protected override void WndProc(ref Message m){
         if(m.Msg==0x84){m.Result=new IntPtr(-1);return;}
+        if(m.Msg==0x10){var ask=CloseAsked;if(ask!=null)ask();return;}
         base.WndProc(ref m);
     }
     public Glass(){

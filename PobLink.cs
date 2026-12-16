@@ -107,3 +107,99 @@ static class PobLink {
             .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
     }
 }
+
+// Plain Shift judged by the linked character (owner, 15 Dec 2026, "A: my
+// character judges every Shift"; picture 4 of the approved plan). Swap when
+// damage or toughness is up 2% or more and the other is not down more than
+// 1%. Anything else keeps yours, with both numbers. The 2% and 1% lines are
+// the plan's starting guess; the owner may change them.
+static class PobJudge {
+    public const double Up=2.0,Flat=1.0;
+    public const string Checking="Checking with your character…";
+    public sealed class Answer {
+        public string Skill;
+        public double Dps,Ehp;
+        public bool NewItem,WornCard;
+    }
+    static readonly Regex map=new Regex(
+        @"^PoB map · (?<worn>worn card · )?(?<new>new item · )?(?<skill>[a-zA-Z0-9 '-]{1,24})(?: \(in range\))? DPS (?<dps>[+-][0-9]+\.[0-9])% · EHP (?<ehp>[+-][0-9]+\.[0-9])%$");
+    // Only the worker's own result line; anything else is no answer.
+    public static Answer Parse(string text){
+        var m=text==null?null:map.Match(text);
+        if(m==null || !m.Success)return null;
+        double dps,ehp;
+        if(!double.TryParse(m.Groups["dps"].Value,System.Globalization.NumberStyles.AllowLeadingSign|System.Globalization.NumberStyles.AllowDecimalPoint,
+                System.Globalization.CultureInfo.InvariantCulture,out dps) ||
+            !double.TryParse(m.Groups["ehp"].Value,System.Globalization.NumberStyles.AllowLeadingSign|System.Globalization.NumberStyles.AllowDecimalPoint,
+                System.Globalization.CultureInfo.InvariantCulture,out ehp))return null;
+        return new Answer{Skill=m.Groups["skill"].Value.Trim(),Dps=dps,Ehp=ehp,NewItem=m.Groups["new"].Success,WornCard=m.Groups["worn"].Success};
+    }
+    public static bool Swap(double dps,double ehp){
+        return dps>=Up && ehp>=-Flat || ehp>=Up && dps>=-Flat;
+    }
+    static string Signed(double v){
+        return (v<0?"−":"+")+Math.Abs(v).ToString("0.0",System.Globalization.CultureInfo.InvariantCulture)+"%";
+    }
+    public static string Numbers(Answer a){
+        return a.Skill+" damage "+Signed(a.Dps)+" · toughness "+Signed(a.Ehp);
+    }
+    // The banner's reason line for the character's answer.
+    public static string Detail(Answer a,bool swap,string veto){
+        if(veto!=null)return a.Skill+" damage "+Signed(a.Dps)+", but you'd lose "+veto+".";
+        if(swap)return Numbers(a)+".";
+        if(Math.Abs(a.Dps)<Flat && Math.Abs(a.Ehp)<Flat)return "No real difference: "+Numbers(a)+".";
+        if(Math.Max(a.Dps,a.Ehp)>=Flat && Math.Min(a.Dps,a.Ehp)<=-Flat)return "A trade: "+Numbers(a)+".";
+        if(Math.Max(a.Dps,a.Ehp)<Flat)return "Worse for you: "+Numbers(a)+".";
+        return "Too small a gain: "+Numbers(a)+".";
+    }
+    // What Path of Building can't price keeps a veto: movement speed, Spirit
+    // and attributes (other gear may need them), and a spare whose
+    // requirements nothing has checked. Rarity is not read by FrostLens.
+    static readonly string[] vetoKeys={"Move speed","Spirit","Strength","Dexterity","Intelligence","All attributes"};
+    public static string Veto(Reference worn,Reference spare,GearPick pick,bool newItem){
+        foreach(var key in vetoKeys){
+            decimal have=Number(worn.Get(key)),get=Number(spare.Get(key));
+            if(have<0 || get<0 || get>=have)continue;
+            string unit=(worn.Get(key)??"").EndsWith("%")?"%":"";
+            string name=key=="Move speed"?"movement speed":key=="Spirit"?"Spirit":key.ToLowerInvariant();
+            return (have-get).ToString("0.##",System.Globalization.CultureInfo.InvariantCulture)+unit+" "+name;
+        }
+        // A new card's attributes are checked by the worker against the character.
+        if(!newItem && pick!=null && pick.Action=="Check candidate requirements first")return "the chance to wear it now (requirements unknown)";
+        return null;
+    }
+    // Missing means none; unreadable means don't use (-1).
+    static decimal Number(string v){
+        if(v==null)return 0;
+        decimal d;
+        return decimal.TryParse(v.TrimEnd('%'),System.Globalization.NumberStyles.AllowDecimalPoint,
+            System.Globalization.CultureInfo.InvariantCulture,out d)?d:-1;
+    }
+    // wornSlot: set when PoB wore the worn item from this card, because the
+    // save has other gear there (a gear change since the last import).
+    public static string By(string character,string wornSlot=null){
+        return "Judged by Path of Building with your "+(string.IsNullOrEmpty(character)?"character":character)+
+            (wornSlot==null?"":" · your "+Reference.Label(wornSlot)+" from this card");
+    }
+    // "Level 70 Deadeye, saved 2 days ago" from the linked save's header.
+    public static string Character(PobLink.Info info,DateTime now){
+        var who=((info.Level>0?"Level "+info.Level:"")+" "+info.Class).Trim();
+        return (who.Length>0?who+", ":"")+"saved "+PobLink.Age(now-info.Saved);
+    }
+    public static string Priorities(string build,bool linked){
+        return "Judged by your "+build+" priorities"+(linked?"":" · no character linked");
+    }
+    // The worker's two plain answers (pob_swap.py), and FrostLens's own for a
+    // linked save it can't use (not found, unreadable, newer passive tree).
+    public const string WornNotSaved="PoB plain · worn item not in saved character",SpareNotProven="PoB plain · spare not proven",
+        Needs="PoB plain · attributes too low for the spare",Unlinked="PoB plain · save unusable";
+    public static string Fallback(string answer,string slot){
+        return "Judged by priorities · "+(answer==WornNotSaved?"your worn "+Reference.Label(slot)+" isn't in your save and its card couldn't be checked":
+            answer==SpareNotProven?"a row on the spare couldn't be checked":
+            answer==Needs?"your saved character can't wear the spare yet":
+            answer==Unlinked?"your saved character can't be read (see the tray)":"Path of Building unavailable");
+    }
+    public static string Reason(string answer){
+        return answer==WornNotSaved?"worn not in save":answer==SpareNotProven?"spare not proven":answer==Needs?"attributes too low":answer==Unlinked?"save unusable":"PoB unavailable";
+    }
+}

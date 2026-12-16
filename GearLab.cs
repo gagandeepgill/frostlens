@@ -51,8 +51,9 @@ static class PobSwap {
     }
     static string[] Evidence(Item item){
         var head=new[]{item.Name,item.Base};
-        // Saved worn armour carries its quality. A card-v1 proof carries it in the proof instead.
-        if(item.Quality!=null && item.CardProof==null && item.Slot!="bows")
+        // Saved worn armour carries its quality. A card-v1 proof carries it in the proof instead;
+        // a card-plain item sends both, so a saved copy still matches (the worker checks they agree).
+        if(item.Quality!=null && (item.CardProof==null || item.CardProof[0]=="card-plain") && item.Slot!="bows")
             head=head.Concat(new[]{"Quality: +"+item.Quality+"%"}).ToArray();
         var rolls=item.Stats.Select(s=>s.Text);
         // A card proof carries quality and the printed properties itself.
@@ -66,16 +67,27 @@ static class PobSwap {
             rolls=rolls.Where(s=>!System.Text.RegularExpressions.Regex.IsMatch(s,@"^Bow: Item Level [0-9]+$"));
         return head.Concat(rolls).ToArray();
     }
-    public static string Request(string path,Item worn,Item candidate){
+    // plain: a plain Shift pair. The third row always says so ("card-plain" with
+    // its proof, or "card-plain-none"), so the worker names why the character
+    // could not judge instead of the Shift + Alt line. The fourth row is the
+    // worn card's own proof: when the worn item isn't in the save (a gear
+    // change since), PoB wears the item from this card instead.
+    public static string Request(string path,Item worn,Item candidate,bool plain=false){
         using(var memory=new MemoryStream()){
             var rows=new[]{Evidence(worn),Evidence(candidate)};
-            if(candidate.CardProof!=null)
+            if(plain)
+                rows=new[]{rows[0],rows[1],PlainProof(candidate),PlainProof(worn)};
+            else if(candidate.CardProof!=null)
                 rows=new[]{rows[0],rows[1],candidate.CardProof};
             else if(candidate.CardRefusal!=null)
                 rows=new[]{rows[0],rows[1],new[]{"card-none",candidate.CardRefusal}};
             new DataContractJsonSerializer(typeof(string[][])).WriteObject(memory,rows);
             return path+Environment.NewLine+Encoding.UTF8.GetString(memory.ToArray());
         }
+    }
+    static string[] PlainProof(Item item){
+        return item.CardProof!=null && item.CardProof[0]=="card-plain"?item.CardProof:
+            new[]{"card-plain-none",item.CardRefusal ?? "unsupported item"};
     }
     public static string Fingerprint(string path){
         using(var stream=File.OpenRead(path))

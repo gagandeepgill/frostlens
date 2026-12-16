@@ -25,15 +25,17 @@ Run in Git Bash on the PC, game closed, from any checkout at or past this script
 
 Exit 0 only when every row passes; then it prints the swap steps and writes the state that `verify` needs. Reports, PC check output and replay output stay on the PC in `%LOCALAPPDATA%\FrostLens\deploy\`: replay output names private cases.
 
-## The swap (by hand, unchanged from the 15 Dec deploys)
+## The swap (by hand)
 
-FrostLens exited from the tray, game closed. In the installed folder rename `FrostLens.exe`, `pob_swap.py`, `pob_range.lua` and `Path-of-Upgrading-LICENSE.txt` to `<name>.<old short>-backup`, then copy the same four from the clone's `bin`. Nothing else is copied (no Check.exe, pdb or BuildInfo.cs) and nothing is deleted; the `ExileLens` and `PathOfBuilding` folders stay. If a backup name is taken, stop and ask.
+Game closed. Close FrostLens with the installed exe: `"<installed>\FrostLens.exe" --exit`. It takes the tray Exit path (saves, flushes reads and the press log, removes the icon) and answers 0 closed, 1 still running (a FrostLens dialog is open: it exits once that closes), 2 none running, or 3 the running copy is too old for `--exit` (builds before PR "clean close"; exit it from the tray, or force-close it with the owner's OK). It never force-stops. The PC guard refuses `--exit` while the game runs. Start the new copy through Explorer, like a double-click: `explorer.exe "<installed>\FrostLens.exe"`.
+
+In the installed folder rename `FrostLens.exe`, `pob_swap.py`, `pob_range.lua` and `Path-of-Upgrading-LICENSE.txt` to `<name>.<old short>-backup`, then copy the same four from the clone's `bin`. Nothing else is copied (no Check.exe, pdb or BuildInfo.cs) and nothing is deleted; the `ExileLens` and `PathOfBuilding` folders stay. If a backup name is taken, stop and ask.
 
 ## After the swap: `bash tools/deploy_check.sh verify <commit>`
 
 Once the owner has started FrostLens again: exactly one FrostLens runs, from the installed folder; its Product version is the checked stamp; the four files are byte-identical to the checked build; `FrostLens.exe.<old>-backup` is the old exe (same SHA-256 as before); the saves are unchanged since the backup (a change is expected only if an Alt save or import happened in between).
 
-Roll back: exit FrostLens, rename each new file to `<name>.<new short>-bad`, then each `*.<old>-backup` back to its name.
+Roll back: `FrostLens.exe --exit`, rename each new file to `<name>.<new short>-bad`, then each `*.<old>-backup` back to its name.
 
 ## Limits
 

@@ -309,9 +309,14 @@ partial class Check {
             Expect(switched.Place(frame,Point.Empty)==box,"keep visible rows on a bright background");
             var low=new Rectangle(40,280,690,240);
             var compact=Comparison.Match(a,b,true,false,build,low);
-            var under=compact.Place(frame,Point.Empty);
-            Expect(under.Top==525 && under.Right<=800 && under.Bottom<=600 && under.Left+under.Right==low.Left+low.Right,
-                "keep the verdict below a low pair even with room above");
+            // The "Judged by" line (plain Shift, 15 Dec 2026) makes the banner one
+            // line taller, so the frame leaves room for it below the same low pair.
+            using(var taller=new Bitmap(800,680)){
+                using(var g=Graphics.FromImage(taller))g.Clear(Color.DarkGoldenrod);
+                var under=compact.Place(taller,Point.Empty);
+                Expect(under.Top==525 && under.Right<=800 && under.Bottom<=680 && under.Left+under.Right==low.Left+low.Right,
+                    "keep the verdict below a low pair even with room above");
+            }
             var moved=compact.Place(frame,new Point(385,530));
             Expect(!moved.IsEmpty && moved.Bottom<=low.Top && !moved.IntersectsWith(low),"blocked bottom uses safe fallback");
             Expect(Comparison.Match(a,b,true,false,build,new Rectangle(0,0,800,600)).Place(frame,Point.Empty).IsEmpty,"skip when no space");

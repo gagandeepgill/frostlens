@@ -13,8 +13,21 @@ sealed class ShiftChecklist {
     public readonly string Profile,Summary;
     public readonly GearPick Pick;
     public readonly int Left,Right,Total;
-    public readonly string Fit,SwapRequest,LeftFit,RightFit;
+    public readonly string Fit,LeftFit,RightFit;
+    string request;
+    public string SwapRequest {get{
+        if(request==null && Plain)request=PobSwap.Request(plainPath,plainWorn,PlainSpare,true);
+        return request;
+    }}
     public string Simulation;
+    // A plain Shift request: the answer goes to the banner (Comparison.Judge),
+    // not to the Shift + Alt PoB line. Built when first asked for, so
+    // Comparison.Read can prove the spare's card (Model.VerifyPlain) first.
+    public bool Plain {get;private set;}
+    public Item PlainSpare {get;private set;}
+    public Item PlainWorn {get{return plainWorn;}}
+    Item plainWorn;
+    string plainPath;
     public readonly List<KeyValuePair<string,string>> Rows=new List<KeyValuePair<string,string>>();
 
     public readonly Dictionary<int,string> Reasons=new Dictionary<int,string>();
@@ -77,10 +90,23 @@ sealed class ShiftChecklist {
                 Fit="Fit   "+x.Points+" / "+y.Points;
                 if(detailed && build.PobPath!=null && a.ExactBase && b.ExactBase && a.Name!=a.Base && b.Name!=b.Base &&
                     a.Name!=b.Name && (a.Stats.Count>=2 || a.CardProof!=null) && (b.Stats.Count>=2 || b.CardProof!=null)){
-                    SwapRequest=PobSwap.Request(build.PobPath,equipped<0?a:b,equipped<0?b:a);
+                    request=PobSwap.Request(build.PobPath,equipped<0?a:b,equipped<0?b:a);
                     Simulation="PoB   ·   Checking saved items…";
                 }
             }
+        }
+        // Plain Shift: the linked character judges the pair (owner, 15 Dec 2026,
+        // "A: my character judges every Shift"). Same gate as above, but any
+        // priority answer, so the character can also turn a "not proven" into a swap.
+        if(!detailed && Pick!=null && build.PobPath!=null && !left.Ambiguous && !right.Ambiguous &&
+            !build.DifferentImport && !build.NeedsCheck(a.Slot) &&
+            (a.Slot!="rings" || (!build.Inventory.Pending.Contains("rings") && !build.Inventory.Pending.Contains("rings2"))) &&
+            a.ExactBase && b.ExactBase && a.Name!=a.Base && b.Name!=b.Base && a.Name!=b.Name &&
+            GearScore.Rate(a,build)!=null && GearScore.Rate(b,build)!=null){
+            plainPath=build.PobPath;
+            plainWorn=equipped<0?a:b;
+            PlainSpare=equipped<0?b:a;
+            Plain=true;
         }
         if(detailed)return;
         Add(gainLabel,gain);
@@ -221,7 +247,42 @@ sealed class Comparison {
         var keys=l.Shared(r,build).ToArray();
         var checklist=new ShiftChecklist(a,b,l,r,side,build,detailed);
         if(keys.Length==0 && checklist.Total==0)return null;
-        return new Comparison(l,r,side,keys,cards,checklist,fromAlt,allowAlt && !build.Custom,manual,marked,false,problem,detailed,stage);
+        var pair=new Comparison(l,r,side,keys,cards,checklist,fromAlt,allowAlt && !build.Custom,manual,marked,false,problem,detailed,stage);
+        // Plain Shift names what judged it. Shift + Alt keeps its own PoB line.
+        if(!detailed && pair.Verdict!=null && !pair.Verdict.Question){
+            if(checklist.Plain){
+                pair.Verdict.Basis=PobJudge.Checking;
+                pair.Verdict.Reserve=true;
+            }else pair.Verdict.Basis=PobJudge.Priorities(build.Name,build.PobPath!=null);
+            pair.priorityPick=checklist.Pick;
+        }
+        return pair;
+    }
+    GearPick priorityPick;
+    // The plain Shift answer from Path of Building. Called on the UI thread;
+    // the layer keeps its size (VerdictBanner.Reserve). character: "Level 70
+    // Deadeye, saved 2 days ago", or null when the save could not be described.
+    // Returns the press log text (no numbers or names, like every log line).
+    internal string Judge(string answer,string character){
+        if(Verdict==null || Verdict.Question || !Checklist.Plain)return null;
+        var found=PobJudge.Parse(answer);
+        if(answer==PobJudge.Needs){
+            // The character can't wear it: never a swap, whatever the priorities said.
+            Verdict.Judged(GearVerdict.Keep,equipped,"Your character's attributes are too low for the spare.",PobJudge.By(character));
+            return "keep, attributes too low";
+        }
+        if(found==null){
+            Verdict.Basis=PobJudge.Fallback(answer,left.Slot);
+            return "priorities, "+PobJudge.Reason(answer);
+        }
+        var worn=equipped<0?left:right;
+        var spare=equipped<0?right:left;
+        string veto=PobJudge.Veto(worn,spare,priorityPick,found.NewItem);
+        bool swap=veto==null && PobJudge.Swap(found.Dps,found.Ehp);
+        Verdict.Judged(swap?GearVerdict.Replace:GearVerdict.Keep,equipped,PobJudge.Detail(found,swap,veto),
+            PobJudge.By(character,found.WornCard?left.Slot:null));
+        // The press log keeps no item numbers: the answer and its kind only.
+        return swap?"swap":veto!=null?"keep, a loss it can't price":"keep";
     }
 
     internal static bool Restriction(Fragment line,Item item){
@@ -343,6 +404,14 @@ sealed class Comparison {
                 var again=Match(l2,r2,Caption(first,l2),Caption(second,r2),build,cards,noMarker && altEnabled,detailed,usual);
                 if(again!=null && (pair==null || again.Keys.Length>0))pair=again;
             }
+        }
+        // Plain Shift with a linked character: prove both cards from this same
+        // capture before the request is built. The worn card is used only when
+        // the worn item isn't in the save (gear changed since the last import).
+        if(pair!=null && pair.Checklist.Plain && pair.Checklist.PlainSpare!=null){
+            bool spareRight=pair.Side<0;
+            model.VerifyPlain(pair.Checklist.PlainSpare,(spareRight?second:first).Where(line=>!Equipped(line)).ToArray(),frame,spareRight?b:a);
+            model.VerifyPlain(pair.Checklist.PlainWorn,(spareRight?first:second).Where(line=>!Equipped(line)).ToArray(),frame,spareRight?a:b);
         }
         // Each card's own box for its tag: the title rule on top, its measured
         // sides and its read bottom. Same capture; no tag without a top.
@@ -757,7 +826,7 @@ sealed class Comparison {
 // questions; red is kept for minus numbers on the card tags.
 sealed class VerdictBanner {
     public const string Swap="Swap to this",Keep="Keep yours",Which="Which one do you wear?",Again="Read your worn item again";
-    public readonly GearVerdict Kind;
+    public GearVerdict Kind {get;private set;}
     public string Title {get;private set;}
     // The one plain reason (an answer) or the one step (a question).
     public string Detail {get;private set;}
@@ -769,7 +838,11 @@ sealed class VerdictBanner {
     public string Note {get;internal set;}
     public readonly bool Question;
     // The card to wear: -1 left, +1 right, 0 none.
-    public readonly int Winner;
+    public int Winner {get;private set;}
+    // Plain Shift: what judged it ("Judged by Path of Building with your character · …").
+    public string Basis {get;internal set;}
+    // Keep room for Path of Building's answer, so the layer keeps its size.
+    internal bool Reserve;
     readonly bool detailed,rings;
     // Rings keep the wording from before 15 Dec until the owner's ring
     // recording proves the three-card layout. Only these use the facts.
@@ -827,6 +900,19 @@ sealed class VerdictBanner {
         Requirement=pick.Requirement;
     }
 
+    // Path of Building's answer replaces the priority answer, same layer.
+    internal void Judged(GearVerdict kind,int equipped,string detail,string basis){
+        Kind=kind;
+        Winner=kind==GearVerdict.Replace?-equipped:equipped;
+        if(!rings)Title=kind==GearVerdict.Replace?Swap:Keep;
+        else{
+            Title=kind==GearVerdict.Replace?"REPLACE":"KEEP";
+            Benefit=LeftFact=RightFact=Next=null;
+        }
+        Detail=detail;
+        Condition=null;
+        Basis=basis;
+    }
     static string Sentence(string text){
         text=text.Replace("  ·  ",", ").Trim();
         if(text.Length>0 && char.IsLower(text[0]))text=char.ToUpperInvariant(text[0])+text.Substring(1);
@@ -970,6 +1056,7 @@ sealed class VerdictBanner {
             add(Next,Style.Body);
             add(Requirement,Style.Small);
             if(Eligibility!=null)add(Eligibility.Replace("Eligibility unknown","Check requirements"),Style.Muted);
+            add(Basis,Style.Muted);
             return lines;
         }
         add(Detail,Style.Body);
@@ -979,6 +1066,7 @@ sealed class VerdictBanner {
         if(detailed && Eligibility!=null && !Question && Detail!=null && !Detail.StartsWith("You may not be able"))
             add("Needs "+Eligibility.Replace("  ·  "," · ").Replace("Eligibility unknown","your totals unknown"),Style.Muted);
         if(!Compact)add(Note,Style.Muted);
+        add(Basis,Style.Muted);
         return lines;
     }
     const float Pad=9,Head=30,BodyRow=22,SmallRow=19,TextLeft=22,TextWidth=464;
@@ -998,6 +1086,18 @@ sealed class VerdictBanner {
             foreach(var line in Lines())
                 using(var font=Face(line.Value))
                     y+=(line.Value==Style.Body?BodyRow:SmallRow)*Wraps(g,line.Key,font);
+            if(Reserve){
+                // The judged banner: a reason of up to two lines, the lines
+                // that stay (requirement, the side note or ring needs) and a
+                // "Judged by" line of up to two lines.
+                float judged=Pad+Head+2*BodyRow+2*SmallRow;
+                using(var small=Face(Style.Small)){
+                    if(!string.IsNullOrEmpty(Requirement))judged+=SmallRow*Wraps(g,Requirement,small);
+                    string kept=rings?(Eligibility==null?null:Eligibility.Replace("Eligibility unknown","Check requirements")):Compact?null:Note;
+                    if(!string.IsNullOrEmpty(kept))judged+=SmallRow*Wraps(g,kept,small);
+                }
+                y=Math.Max(y,judged);
+            }
             return (int)Math.Ceiling(y+Pad);
         }
     }}

@@ -197,7 +197,7 @@ partial class Lens {
             deleteReads.Enabled=count>0;
         };
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Exit FrostLens",null,(s,e)=>ExitThread());
+        menu.Items.Add("Exit FrostLens",null,(s,e)=>RequestExit(false));
         return menu;
     }
     void SetAsideGear(){
