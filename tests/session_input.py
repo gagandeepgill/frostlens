@@ -57,6 +57,32 @@ class SessionInput(unittest.TestCase):
         with self.assertRaises(UnicodeDecodeError):
             self.serve(b"\xff\xfe" + line)
 
+    def test_clean_up_after_each_reply(self):
+        # The Lua clean-up runs once per request, after that request's reply is out.
+        first, line = self.request()
+        second, again = self.request()
+        engine = MagicMock()
+        engine.__enter__.return_value = engine
+        engine.loaded_source.data = self.path.read_bytes()
+        stdin = MagicMock()
+        stdin.buffer = io.BytesIO(line + again)
+        out = io.StringIO()
+        seen = []
+        with (patch.object(swap, "create_engine", return_value=engine), patch.object(sys, "stdin", stdin),
+              patch.object(swap, "tidy", side_effect=lambda e: seen.append(out.getvalue())), redirect_stdout(out)):
+            swap.serve()
+        self.assertEqual(len(seen), 2)
+        self.assertIn(f"FROST_REPLY {first} ", seen[0])
+        self.assertNotIn(f"FROST_REPLY {second} ", seen[0])
+        self.assertIn(f"FROST_REPLY {second} ", seen[1])
+
+    def test_clean_up_frees_lua_stack(self):
+        engine = MagicMock()
+        swap.tidy(engine)
+        host = engine._session.host
+        host._dostring.assert_called_once_with('collectgarbage("collect")', "tidy")
+        host.lua.lua_settop.assert_called_once_with(host.state, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

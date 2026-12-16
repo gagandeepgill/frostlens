@@ -68,7 +68,7 @@ jobs:
           elif [[ "$EVENT" == push ]]; then range="$BEFORE..HEAD"
           else range=""; fi
           if [[ -n "$range" ]] && files=$(git diff --name-only "$range"); then
-            if ! grep -Eq '^(pob_|setup-pob\.sh$|GearLab(Checks)?\.cs$|tests/greatbow\.py$|\.github/workflows/windows-checks\.yml$)' <<<"$files"; then pob=false; fi
+            if ! grep -Eq '^(pob_|setup-pob\.sh$|GearLab(Checks)?\.cs$|tests/(greatbow|pob_memory)\.py$|\.github/workflows/windows-checks\.yml$)' <<<"$files"; then pob=false; fi
           fi
           echo "pob=$pob" >> "$GITHUB_OUTPUT"
           echo "PoB job needed: $pob"
@@ -278,6 +278,11 @@ jobs:
       - name: tests/greatbow.py
         run: python -I -B tests/greatbow.py 2>&1 | tee greatbow.out
 
+      # Peak memory of the PoB worker over 12 compares (must stay under 650 MB).
+      - name: tests/pob_memory.py
+        if: ${{ !cancelled() && steps.engines.outcome == 'success' }}
+        run: python -I -B tests/pob_memory.py 2>&1 | tee pob-memory.out
+
       - name: Check.exe gear-lab integration
         if: ${{ !cancelled() && steps.engines.outcome == 'success' }}
         run: ./bin/Check.exe gear-lab integration 2>&1 | tee integration.out
@@ -331,8 +336,9 @@ jobs:
             echo
             echo "| Step | Last line |"
             echo "| --- | --- |"
-            for name in greatbow integration; do
+            for name in greatbow pob-memory integration; do
               if [[ -s "$name.out" ]]; then line=$(tail -n 1 "$name.out" | tr -d '\r|' | cut -c1-160); else line="DID NOT RUN"; fi
+              if [[ $name == pob-memory && -s "$name.out" ]]; then line="$line · $(grep -m1 '^ready' "$name.out" | tr -d '\r|' | cut -c1-200)"; fi
               echo "| $name | $line |"
             done
           } >> "$GITHUB_STEP_SUMMARY"

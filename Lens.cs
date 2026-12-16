@@ -241,8 +241,8 @@ partial class Lens : ApplicationContext {
         if(pob!=null){pob.Dispose();pob=null;}
     }
     // The helper peaks near 650 MB with a real character, so it starts on the
-    // first Shift + Alt that needs it (Simulate), never at a start, link or
-    // preset change, and closes after five idle minutes.
+    // first Shift or Shift + Alt that needs it (Simulate), never at a start,
+    // link or preset change, and closes after five idle minutes.
     void RefreshPob(){
         ClosePob();
     }
@@ -261,12 +261,14 @@ partial class Lens : ApplicationContext {
         if(!token.IsCancellationRequested && !answer.IsCompleted)pending();
         return await answer;
     }
-    async void Simulate(Comparison pair,Build active,Rectangle box,int revision){
+    async void Simulate(Comparison pair,Build active,Rectangle box,int revision,Hold held){
         var request=pair.Checklist.SwapRequest;
         if(request==null)return;
         var path=active.PobPath;
         var hash=active.PobRevision;
         if(path==null || hash==null)return;
+        bool plain=pair.Checklist.Plain;
+        DateTime asked=DateTime.Now;
         if(pob==null || pob.Path!=path || pob.Revision!=hash){
             ClosePob();
             pob=new PobSession(path,hash);
@@ -277,18 +279,27 @@ partial class Lens : ApplicationContext {
             simulation=source;
             string result="PoB unavailable · Check saved build";
             try{
-                var answer=Task.Run(()=>session.Run(request,source.Token));
+                // Plain Shift: letting go drops the answer but not the helper,
+                // so a quick tap never kills a helper that is still starting.
+                var stop=plain?CancellationToken.None:source.Token;
+                var answer=Task.Run(()=>session.Run(request,stop));
                 result=await FirstFrame(answer,()=>{
-                    if(session!=pob || !Valid(revision,Hold.Detail) || active!=profiles.Selected ||
+                    if(session!=pob || !Valid(revision,held) || active!=profiles.Selected ||
                         path!=active.PobPath || hash!=active.PobRevision)return;
                     try{DrawPair(pair,box);}catch(Exception){Reset();}
                 },source.Token);
             }catch(Exception){/* Keep the visible gear comparison on engine failure. */}
             finally{if(simulation==source)simulation=null;}
-            if(source.IsCancellationRequested || session!=pob || !Valid(revision,Hold.Detail) ||
+            if(source.IsCancellationRequested || session!=pob || !Valid(revision,held) ||
                 active!=profiles.Selected || path!=active.PobPath || hash!=active.PobRevision)return;
             expires=Math.Min(expires,time.ElapsedMilliseconds+8000);
-            pair.Checklist.Simulation=result;
+            if(plain){
+                // The banner names the character's level, class and save age.
+                string character=null;
+                try{character=PobJudge.Character(PobLink.Describe(path),DateTime.UtcNow);}catch(Exception){}
+                string outcome=pair.Judge(result,character);
+                if(outcome!=null)Log(asked,"Shift character "+outcome+" after "+(int)(DateTime.Now-asked).TotalMilliseconds+" ms");
+            }else pair.Checklist.Simulation=result;
             try{DrawPair(pair,box);}
             catch(Exception){Reset();}
         }
@@ -690,14 +701,20 @@ partial class Lens : ApplicationContext {
                         ShowHint(ShiftHint.NoRoom,near,true);
                         return;
                     }
-                    if(detailed)expires=SwapDeadline(expires,time.ElapsedMilliseconds,comparison.Checklist);
+                    expires=SwapDeadline(expires,time.ElapsedMilliseconds,comparison.Checklist);
 #if TEST
                     if(Game.Mock){Showing=true;TestComparison=comparison;return;}
 #endif
                     box.Offset(crop.Location);
-                    if(detailed && comparison.Checklist.SwapRequest!=null && active.PobRevision!=null)
-                        Simulate(comparison,active,box,revision);
-                    else DrawPair(comparison,box);
+                    // Plain Shift: the priority verdict shows at once and the
+                    // linked character's answer replaces it while Shift is held.
+                    if(comparison.Checklist.SwapRequest!=null && active.PobRevision!=null)
+                        Simulate(comparison,active,box,revision,requested);
+                    else{
+                        if(comparison.Checklist.Plain && comparison.Verdict!=null)
+                            comparison.Judge(PobJudge.Unlinked,null);
+                        DrawPair(comparison,box);
+                    }
                     Say(detailed?"Release Shift or Alt to clear":"Release Shift to clear");
                     return;
                 }
