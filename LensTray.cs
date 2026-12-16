@@ -222,10 +222,11 @@ partial class Lens {
             using(var dialog=new OpenFileDialog{Title="Link this preset to a saved PoB 2 build",
                 Filter="PoB 2 build (*.xml)|*.xml",RestoreDirectory=true}){
                 // Start at the newest save, so linking is usually Open.
-                var newest=PobLink.NewestSave(new[]{
-                    profiles.Selected.PobPath==null?null:Path.GetDirectoryName(profiles.Selected.PobPath),
-                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"Path of Building (PoE2)","Builds")});
+                string documents=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                var folders=PobLink.BuildFolders(profiles.Selected.PobPath,documents,AppDomain.CurrentDomain.BaseDirectory);
+                var newest=PobLink.NewestSave(folders);
                 if(newest!=null){dialog.InitialDirectory=Path.GetDirectoryName(newest);dialog.FileName=Path.GetFileName(newest);}
+                else dialog.InitialDirectory=PobLink.StartFolder(folders,documents);
                 using(var owner=Front())
                 if(dialog.ShowDialog(owner)!=DialogResult.OK)return;
                 var build=profiles.Selected;

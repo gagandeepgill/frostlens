@@ -99,12 +99,37 @@ static class PobLink {
         var exe=Path.Combine(Path.GetDirectoryName(builds),"Path of Building-PoE2.exe");
         return File.Exists(exe)?exe:null;
     }
-    // Folders the link dialog looks in for the newest save: the current
-    // link's folder, then PoB 2's default Builds folder in Documents.
+    // Folders the link dialog looks in: the current link's folder, PoB 2's
+    // Builds folder in Documents, then the Builds folder of a portable PoB 2
+    // (its exe beside Builds) in FrostLens's own folder or up to two folders
+    // above it, where the PC install keeps it. Without them the dialog opened
+    // in the folder FrostLens was started from (C:\Windows\System32).
+    public static string[] BuildFolders(string linked,string documents,string appBase){
+        var folders=new List<string>();
+        if(linked!=null)folders.Add(Path.GetDirectoryName(linked));
+        if(documents!=null)folders.Add(Path.Combine(documents,"Path of Building (PoE2)","Builds"));
+        var dir=appBase==null?null:new DirectoryInfo(appBase.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar));
+        for(int up=0;up<3 && dir!=null;up++,dir=dir.Parent){
+            DirectoryInfo[] subs;
+            try{subs=dir.GetDirectories();}catch(Exception){continue;}
+            foreach(var sub in subs.OrderBy(d=>d.Name,StringComparer.OrdinalIgnoreCase)){
+                string builds=Path.Combine(sub.FullName,"Builds");
+                if(File.Exists(Path.Combine(sub.FullName,"Path of Building-PoE2.exe")) && Directory.Exists(builds))folders.Add(builds);
+            }
+        }
+        return folders.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+    // The newest save in those folders, so linking is usually Open. A folder
+    // that can't be listed is skipped.
     public static string NewestSave(IEnumerable<string> folders){
         return folders.Where(d=>d!=null && Directory.Exists(d))
-            .SelectMany(d=>Directory.GetFiles(d,"*.xml"))
+            .SelectMany(d=>{try{return Directory.GetFiles(d,"*.xml");}catch(Exception){return new string[0];}})
             .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+    }
+    // Where the dialog starts when no folder holds a save yet: the first
+    // folder that exists, else Documents. Never left to Windows.
+    public static string StartFolder(IEnumerable<string> folders,string documents){
+        return folders.FirstOrDefault(d=>d!=null && Directory.Exists(d))??documents;
     }
 }
 
