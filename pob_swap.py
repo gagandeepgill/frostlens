@@ -27,6 +27,7 @@ def key(line):
 QUALITY = "+20% to maximum quality"
 RANGE = "50% reduced projectile range"
 RUNE = "{enchant}{rune}"
+BONDED = "bonded: "
 # Source tags PoB 2's character import writes in front of a modifier. They say
 # where the modifier came from; the text after them is the row the card prints,
 # and it is still compared exactly. Any other tag refuses.
@@ -40,6 +41,21 @@ def untagged(line):
         used.add(tag)
         line = line.removeprefix(tag)
     return None if "{" in line else line
+
+
+def card_rows(mods, rows):
+    """Every saved modifier but a Bonded rune line is a card row, and the card has nothing extra.
+
+    Bonded rune lines do nothing for a build that cannot use them (checked
+    after loading). The card may show them or not, but never twice or with
+    another number.
+    """
+    extra = Counter(rows)
+    extra.subtract(line for line in mods if not line.startswith(BONDED))
+    if any(n < 0 for n in extra.values()):
+        return False
+    extra.subtract(line for line in mods if line.startswith(BONDED))
+    return all(n <= 0 for n in extra.values())
 
 
 def greatbow(raw, visible):
@@ -73,7 +89,7 @@ def greatbow(raw, visible):
             or len(mods) <= len(implicit) or mods.count(QUALITY) != 1 or mods.count(RANGE) != 1):
         return None
     rolls = [x.removeprefix(RUNE) if x.startswith(RUNE) else untagged(x) for x in mods]
-    if None in rolls or sorted(rolls) != sorted(seen[5:]):
+    if None in rolls or not card_rows(rolls, seen[5:]):
         return None
     return dict(quality=int(quality[1]), low=int(damage[1]), high=int(damage[2]), speed=float(speed[1]))
 
@@ -94,9 +110,11 @@ def verify_bow(engine, raw, visible):
     # accept that substitution just because the new modifier also parses.
     if [key(r["line"]) for r in rows["implicit"]] != [QUALITY, RANGE]:
         return False
+    # Bonded lines aside on both sides: greatbow() already held the card's
+    # Bonded rows to the saved ones, and observed() refuses a build that can use them.
     actual = [key(row["line"]) for group in ("rune", "implicit", "explicit", "enchant")
-              for row in rows[group] if not key(row["line"]).startswith("bonded: ")]
-    return sorted(actual) == sorted(map(key, visible[5:]))
+              for row in rows[group] if not key(row["line"]).startswith(BONDED)]
+    return sorted(actual) == sorted(x for x in map(key, visible[5:]) if not x.startswith(BONDED))
 
 
 def observed(row, visible, proof):
@@ -146,7 +164,6 @@ def bow_swap(engine, slot, raw, worn_raw, worn, candidate, card=None):
 # after loading, against PoB's own rebuild of that rune (saved_runes_kept).
 HEADER = re.compile(r"(item level|levelreq|implicits|charm slots|spirit|armour|evasion|energy shield|ward"
                     r"|quality): *[0-9]+|sockets: [s ]+|rune: [a-z' ]+|unique id: [0-9a-f]+")
-BONDED = "bonded: "
 
 
 def has_runes(raw):
@@ -184,15 +201,7 @@ def matches(raw, visible):
             mods.append(untagged(line))
     if saved != (int(printed[1]) if printed else 0):
         return False
-    # Bonded rune lines do nothing for a build that cannot use them (checked
-    # after loading). The card may show them or not; every other saved line
-    # must be a card row, and the card may have nothing extra.
-    extra = Counter(rows)
-    extra.subtract(line for line in mods if not line.startswith(BONDED))
-    if any(n < 0 for n in extra.values()):
-        return False
-    extra.subtract(line for line in mods if line.startswith(BONDED))
-    return all(n <= 0 for n in extra.values())
+    return card_rows(mods, rows)
 
 
 def saved_runes_kept(engine, raw):
