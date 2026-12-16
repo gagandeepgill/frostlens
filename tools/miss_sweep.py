@@ -495,10 +495,12 @@ def sweep(args):
     installed, main, notes = (None, None, ['no misses to replay']) if not any(m.folder for m in misses) \
         else checkouts(args, report)
     work = gate.DEPLOY_DATA / f'sweep-{now:%Y%m%d-%H%M%S}'
-    cases = work / 'cases'
+    # One staging folder, replaced by each sweep: copies of crops must not pile up run after run.
+    cases = gate.DEPLOY_DATA / 'sweep-cases'
     by_case, twins = stage(misses, cases)
     old = new = None
     if by_case:
+        work.mkdir(parents=True, exist_ok=True)
         old = replay_results(installed, cases, work / 'replay-installed.txt')
         new = replay_results(main, cases, work / 'replay-main.txt')
         if installed and old is None:

@@ -17,7 +17,7 @@ It never starts, stops or restarts FrostLens and captures nothing, so the PC gua
 | reads | `%LOCALAPPDATA%\FrostLens\reads\<read>\` and the pinned `reads\misses\<read>\` (step 1) | read only; never changed |
 | writes | `Documents\FrostLensReplay\misses\<kind>\<read>\frame.png + read.case` | new folders only, never over one |
 | writes | `Documents\FrostLensOwedChecks.txt` | seeded once, ticks added |
-| writes | `%LOCALAPPDATA%\FrostLens\deploy\sweep-<time>\` (staged cases, replay output), `sweep-<time>-report.txt`, `miss-kinds.tsv` | PC only |
+| writes | `%LOCALAPPDATA%\FrostLens\deploy\sweep-cases\` (copies of the misses and twins, replaced by each sweep), `sweep-<time>\` (replay output), `sweep-<time>-report.txt`, `miss-kinds.tsv` | PC only |
 
 Never the parent `FrostLens` folder, so `profiles.gear` is not read. Nothing goes to the repo or to project files.
 
