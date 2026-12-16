@@ -1,12 +1,13 @@
 # FrostLens handoff
 
-Last checked December 15, 2026. The rules are in [AGENTS.md](../AGENTS.md). Start with [the player guide](../README.md) and the [open issues](https://github.com/gagandeepgill/frostlens/issues). This file records the decisions behind the current implementation. Check the current branch and GitHub before assuming this snapshot is still current.
+Last checked December 16, 2026. The rules are in [AGENTS.md](../AGENTS.md). Start with [the player guide](../README.md) and the [open issues](https://github.com/gagandeepgill/frostlens/issues). Check the branch and GitHub before trusting this snapshot.
 
 ## Where work stopped
 
-- [PR #50](https://github.com/gagandeepgill/frostlens/pull/50) merged as `588b516` and closed [#48](https://github.com/gagandeepgill/frostlens/issues/48). To see which commit the installed copy was built from, read the second line of its tray menu or the exe's Product version ([how](build.md#which-build-is-installed)); copies built before the stamp show neither. All implementation branches were merged at handoff. The handoff itself changes documentation only.
-- The Windows tray app was running the regular build with diagnostics off. The active Ice Shot Early profile reopened with **10 complete positions, zero partial, zero pending**. There is no need to clear it or ask the player to scan all ten again. The running process and profile are local to that PC.
-- The owner wants reliable advice for a beginner, with no manual stat entry. The recurring question is “Which item should I wear, what gets better, and what do I lose?” Favor a short action, a reason and the most important downside. Keep more detail available on demand.
+- Main is at `5d3518c` (PRs 87 to 105 merged 15 to 16 Dec 2026); `b22fb16` was the installed build before the next install, so read the tray menu's second line ([how](build.md#which-build-is-installed)). Since #50: Shift names the worn side for wide 1080 bows, saved Broadhead quivers and window-edge columns (87); Alt saves amulet, rings, boots and gloves without an I first, using the saved panel outlines in `panel.tsv` (95); Shift says on screen why it cannot compare, and an Alt read outlasts a click without saving from it (96); the Shift banner answers **Keep yours** or **Swap to this** with a tag on each card (97); the PoB link survives restarts and the tray shows the character and save age (98); the belt OCR retry keeps a number when one label letter is misread (99); all OCR checks run in the one trusted CI job (100); a Shift card that gives no item is re-read and the note names the real reason, with saved reads always on (101). Plain Shift is judged by PoB with the linked character, in place on the banner (103); the PoB helper cleans up after each answer, peak about 430 MB (104); `FrostLens.exe --exit`, a normal close and sign-out take the tray Exit path, so installs stop force-closing (105; `b22fb16` still needs one force close).
+- The active preset is linked to a character saved from PoB 2 desktop (imported once on the PC; the file stays local). Character refresh is on ask: re-import in PoB 2 and save, since GGG is not accepting new API apps and PoB ignores background clicks. FrostLens does not nag about age.
+- Saves, saved reads and the press log stay on the owner's PC; check the preset's counts there before assuming a miss.
+- The owner wants reliable advice for a beginner, with no manual stat entry. The recurring question is “Which item should I wear, what gets better, and what do I lose?” Favor a short action, a reason and the main downside; keep detail on demand.
 
 ## Player experience and constraints
 
@@ -58,7 +59,7 @@ A complete reference covers supported comparison values. It does not certify eve
 2. **Reading.** Windows sometimes separated percentages and ranges from the label. Advanced cards also split life and physical damage into distinct rows. Verify line geometry, units and valid ranges before combining. Recheck a damaged range against independent pixels from the same frame. Never fill an unseen number from the save. See `WornRetryChecks.cs` and `SplitRollChecks.cs`.
 3. **Persistence.** Confirm the active preset, complete count, partial count and pending flags after reopening. Protect earlier values from weaker rereads. A genuine reroll of a protected total on a same-name item can require an explicit replacement. See `PartialGearChecks.cs`, `GearStoreChecks.cs` and `IdentityChecks.cs`.
 
-The verified ten-slot result combined nine positions from a fresh pass with two earlier chest frames that matched the stored name, base, armour and evasion and agreed on resistance. It was not a fresh ten-slot run on the final executable. Eleven temporary crops matched the known profile at 55 horizontal placements on `755f240`. Those temporary crops were deleted. Eight older frames matched at 39 of 40 placements before the last helmet fix and 40 of 40 on `aa267e7`. Private replays are not in the repository. These results do not guarantee 100% OCR accuracy.
+The verified ten-slot result combined nine fresh positions with two earlier chest frames that matched the stored name, base, armour, evasion and resistance. Eight older frames matched at 40 of 40 placements on `aa267e7`. Private replays are not in the repository. None of this guarantees 100% OCR accuracy.
 
 ## Build and check
 
@@ -73,14 +74,18 @@ bash build.sh test
 ./bin/Check.exe background
 ```
 
-The last release passed 156 focused checks and 3,068 background checks. The counts overlap. The native guide was also checked with synthetic data for partial display, Clear, Apply and reopen. There was no GitHub CI on #50; CI now runs on PRs (see AGENTS.md, CI). The [validation section](build.md) lists generated previews and native checks. For optional PoB integration use 64-bit Python 3.13 and the pinned dependencies from `bash setup-pob.sh`, then run `./bin/Check.exe gear-lab integration`, `python -B tests/new_candidate.py` `python -I -B tests/greatbow.py` and `python -I -B tests/pob_memory.py`.
+CI on the PR run is the source for check counts; they differ from the PC's and overlap. The native guide was also checked with synthetic data for partial display, Clear, Apply and reopen. There was no GitHub CI on #50; CI now runs on PRs (see AGENTS.md, CI). The [validation section](build.md) lists generated previews and native checks. For optional PoB integration use 64-bit Python 3.13 and the pinned dependencies from `bash setup-pob.sh`, then run `./bin/Check.exe gear-lab integration`, `python -B tests/new_candidate.py` and `python -I -B tests/greatbow.py`.
 
-The app is a singleton. Starting another copy can open the existing picker. To verify an authorized upgrade, check the running executable path, build hash and save state before and after restarting only that instance. Never infer a successful upgrade from the tray icon alone.
+The app is a singleton. Starting another copy can open the existing picker. To verify an authorized upgrade, check the running executable path, build hash and save state before and after restarting only that instance. The tray icon alone proves nothing.
 
 ## Open work at handoff
 
 Check the tracker before starting. No new live test is scheduled.
 
+- **Ring recording.** The audit of Shift on rings, Shift + Alt and the stash (edge-of-window worn side, stash ring false recheck, ring side, the game's own Shift + Alt chord) needs a one-minute owner recording: two rings, Shift and Shift + Alt on a spare ring, stash Shift on a first-column body armour and on a bow. The owner starts it in game.
+- **Runed Shift + Alt frame.** #34 step 3 (runes) needs a real frame of a runed item.
+- **Amulet Shift pair.** The next miss will have a saved read; it shows whether the card was unidentified or misread.
+- **Post-install checks.** Plain Shift verdict in game; Alt amulet saves on the first try after a restart; the Shift miss note shows in game; stash quiver and the 2560 bow Alt replay from saved reads.
 - [#5](https://github.com/gagandeepgill/frostlens/issues/5) covers native PoB import and Alt validation. [#16](https://github.com/gagandeepgill/frostlens/issues/16) covers the I summary and changed icons. If the player reports another miss, use the tray result and isolate that slot first.
 - [#8](https://github.com/gagandeepgill/frostlens/issues/8) covers live Shift timing, card order and placement. Test both directions, movement inside a multi-cell item and stash layouts.
 - [#34](https://github.com/gagandeepgill/frostlens/issues/34) covers candidates absent from the PoB XML. Preserve exact evidence and swap restoration.
