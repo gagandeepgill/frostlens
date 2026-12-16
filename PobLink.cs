@@ -186,18 +186,29 @@ static class PobJudge {
         var who=((info.Level>0?"Level "+info.Level:"")+" "+info.Class).Trim();
         return (who.Length>0?who+", ":"")+"saved "+PobLink.Age(now-info.Saved);
     }
-    public static string Priorities(string build,bool linked){
-        return "Judged by your "+build+" priorities"+(linked?"":" · no character linked");
+    // While the character is asked: the priority answer below is only a hint.
+    public const string Meanwhile="Until it answers, this is your priorities' answer.";
+    // A plain Shift the character did not judge, said plainly (16 Dec 2026:
+    // a fallback must never pass as the character's verdict).
+    public const string NoLink="no character linked";
+    public static string NotJudged(string why){
+        return "Your priorities' answer · "+(why==NoLink?why:"not judged by your character: "+why);
     }
     // The worker's two plain answers (pob_swap.py), and FrostLens's own for a
     // linked save it can't use (not found, unreadable, newer passive tree).
     public const string WornNotSaved="PoB plain · worn item not in saved character",SpareNotProven="PoB plain · spare not proven",
         Needs="PoB plain · attributes too low for the spare",Unlinked="PoB plain · save unusable";
+    // Why the character's answer is missing, for NotJudged.
     public static string Fallback(string answer,string slot){
-        return "Judged by priorities · "+(answer==WornNotSaved?"your worn "+Reference.Label(slot)+" isn't in your save and its card couldn't be checked":
+        return answer==WornNotSaved?"your worn "+Reference.Label(slot)+" isn't in your save and its card couldn't be checked":
             answer==SpareNotProven?"a row on the spare couldn't be checked":
             answer==Needs?"your saved character can't wear the spare yet":
-            answer==Unlinked?"your saved character can't be read (see the tray)":"Path of Building unavailable");
+            answer==Unlinked?"your saved character can't be read (see the tray)":"Path of Building didn't answer";
+    }
+    // The press log's word for any worker reply: no numbers or names.
+    public static string Kind(string answer){
+        var a=Parse(answer);
+        return a==null?Reason(answer):a.WornCard?"answer, worn from its card":"answer";
     }
     public static string Reason(string answer){
         return answer==WornNotSaved?"worn not in save":answer==SpareNotProven?"spare not proven":answer==Needs?"attributes too low":answer==Unlinked?"save unusable":"PoB unavailable";

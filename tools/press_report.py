@@ -14,7 +14,7 @@ from collections import Counter, OrderedDict
 
 LINE = re.compile(r"^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}\.\d{3}) (.*)$")
 KEYS = ("Shift+Alt", "Shift", "Alt", "I", "Blocked")
-FIELDS = ("slot", "item", "outcome", "detail", "verdict", "worn", "cards", "click", "status", "pending")
+FIELDS = ("slot", "item", "outcome", "detail", "verdict", "worn", "cards", "click", "character", "status", "pending")
 SPLIT = re.compile(r", (?=(?:%s) )" % "|".join(FIELDS))
 CROP = re.compile(r" crop (\d{8}-\d{6}-\d{3}-(?:i|alt|shift|detail)(?:-\d+)?)$")
 
@@ -52,6 +52,12 @@ def parse(line):
     if rest.startswith("start build "):
         p["kind"] = "start"
         p["build"] = rest[len("start build "):].split(",")[0].strip()
+        return p
+    # The character's answer to a plain Shift comes on its own line, after the
+    # read: an outcome, not a press.
+    if rest.startswith("Shift character "):
+        p["kind"] = "character"
+        p["outcome"] = re.sub(r",? after \d+ ms$", "", rest[len("Shift character "):]).strip()
         return p
     key = next((k for k in KEYS if rest.startswith(k + " ")), None)
     if key is None:
@@ -121,6 +127,10 @@ def report(lines, since=None):
             continue
         if p["kind"] == "start":
             build = p["build"]
+        if p["kind"] == "character":
+            b = builds.setdefault(build, {"presses": [], "days": set()})
+            b.setdefault("character", Counter())[p["outcome"]] += 1
+            continue
         if "key" not in p:
             continue
         b = builds.setdefault(build, {"presses": [], "days": set()})
@@ -156,6 +166,11 @@ def report(lines, since=None):
             if why:
                 head += ": " + ", ".join("%d %s" % (n, w) for w, n in why.most_common())
             out.append(head)
+        asked = Counter(p["fields"]["character"] for p in presses
+                        if p["kind"] == "read" and p["fields"].get("character"))
+        if asked or b.get("character"):
+            out.append("  Shift character: " + ", ".join(
+                "%d %s" % (n, w) for w, n in (asked + b.get("character", Counter())).most_common()))
         crops = [p for p in presses if went_wrong(p) and p.get("crop")]
         if crops:
             out.append("  Crops of presses that went wrong:")

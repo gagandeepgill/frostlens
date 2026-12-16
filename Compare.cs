@@ -24,6 +24,8 @@ sealed class ShiftChecklist {
     // not to the Shift + Alt PoB line. Built when first asked for, so
     // Comparison.Read can prove the spare's card (Model.VerifyPlain) first.
     public bool Plain {get;private set;}
+    // Plain Shift with a priority answer that the character won't judge: why (no names or numbers).
+    public string PlainSkip {get;private set;}
     public Item PlainSpare {get;private set;}
     public Item PlainWorn {get{return plainWorn;}}
     Item plainWorn;
@@ -98,15 +100,24 @@ sealed class ShiftChecklist {
         // Plain Shift: the linked character judges the pair (owner, 15 Dec 2026,
         // "A: my character judges every Shift"). Same gate as above, but any
         // priority answer, so the character can also turn a "not proven" into a swap.
-        if(!detailed && Pick!=null && build.PobPath!=null && !left.Ambiguous && !right.Ambiguous &&
-            !build.DifferentImport && !build.NeedsCheck(a.Slot) &&
-            (a.Slot!="rings" || (!build.Inventory.Pending.Contains("rings") && !build.Inventory.Pending.Contains("rings2"))) &&
-            a.ExactBase && b.ExactBase && a.Name!=a.Base && b.Name!=b.Base && a.Name!=b.Name &&
-            GearScore.Rate(a,build)!=null && GearScore.Rate(b,build)!=null){
-            plainPath=build.PobPath;
-            plainWorn=equipped<0?a:b;
-            PlainSpare=equipped<0?b:a;
-            Plain=true;
+        // Anything that keeps the character out says why (PlainSkip), for
+        // the banner and the press log, so a fallback never passes as its answer.
+        if(!detailed && Pick!=null){
+            PlainSkip=build.PobPath==null?PobJudge.NoLink:
+                left.Ambiguous || right.Ambiguous?"some rolls overlap":
+                build.DifferentImport?"another import is saved for this preset":
+                build.NeedsCheck(a.Slot) || a.Slot=="rings" && (build.Inventory.Pending.Contains("rings") || build.Inventory.Pending.Contains("rings2"))?
+                    "your worn "+Reference.Label(a.Slot)+" needs Alt again":
+                !a.ExactBase || !b.ExactBase?"a card's item type wasn't read exactly":
+                a.Name==a.Base || b.Name==b.Base?"a card has no rare name FrostLens could read":
+                a.Name==b.Name?"both items have the same name":
+                GearScore.Rate(a,build)==null || GearScore.Rate(b,build)==null?"a roll on a card was unclear":null;
+            if(PlainSkip==null){
+                plainPath=build.PobPath;
+                plainWorn=equipped<0?a:b;
+                PlainSpare=equipped<0?b:a;
+                Plain=true;
+            }
         }
         if(detailed)return;
         Add(gainLabel,gain);
@@ -249,11 +260,11 @@ sealed class Comparison {
         if(keys.Length==0 && checklist.Total==0)return null;
         var pair=new Comparison(l,r,side,keys,cards,checklist,fromAlt,allowAlt && !build.Custom,manual,marked,false,problem,detailed,stage);
         // Plain Shift names what judged it. Shift + Alt keeps its own PoB line.
+        // Until Path of Building answers, the headline says it is checking and
+        // the priority answer is only a hint; a pair it won't judge says why.
         if(!detailed && pair.Verdict!=null && !pair.Verdict.Question){
-            if(checklist.Plain){
-                pair.Verdict.Basis=PobJudge.Checking;
-                pair.Verdict.Reserve=true;
-            }else pair.Verdict.Basis=PobJudge.Priorities(build.Name,build.PobPath!=null);
+            if(checklist.Plain)pair.Verdict.Wait(PobJudge.Meanwhile);
+            else if(checklist.PlainSkip!=null)pair.Verdict.NotJudged(PobJudge.NotJudged(checklist.PlainSkip));
             pair.priorityPick=checklist.Pick;
         }
         return pair;
@@ -272,7 +283,7 @@ sealed class Comparison {
             return "keep, attributes too low";
         }
         if(found==null){
-            Verdict.Basis=PobJudge.Fallback(answer,left.Slot);
+            Verdict.NotJudged(PobJudge.NotJudged(PobJudge.Fallback(answer,left.Slot)));
             return "priorities, "+PobJudge.Reason(answer);
         }
         var worn=equipped<0?left:right;
@@ -648,7 +659,7 @@ sealed class Comparison {
     // answer. The other card: what it would gain and lose against it.
     // A question: plain "Left card" and "Right card", no green.
     void DrawTag(Graphics g,Rectangle box,int side){
-        bool win=!Verdict.Question && Verdict.Winner==side;
+        bool win=!Verdict.Question && !Verdict.Checking && Verdict.Winner==side;
         var parts=TagParts(side);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
@@ -692,6 +703,17 @@ sealed class Comparison {
         Action<string,Color> add=(t,c)=>parts.Add(new KeyValuePair<string,Color>(t,c));
         if(Verdict.Question){
             add(side<0?"Left card":"Right card",VerdictBanner.Ivory);
+            return parts;
+        }
+        // Checking with the character: no answer on the cards yet, only
+        // which one is yours and what the spare would change.
+        if(Verdict.Checking){
+            if(side==equipped){add("Yours",VerdictBanner.Ivory);return parts;}
+            add("Spare",VerdictBanner.Muted);
+            string up,down;
+            TagChange(side<0?left:right,side<0?right:left,out up,out down);
+            if(up!=null){add(" · ",VerdictBanner.Muted);add(up,VerdictBanner.Green);}
+            if(down!=null){add(" · ",VerdictBanner.Muted);add(down,VerdictBanner.Minus);}
             return parts;
         }
         bool swap=Verdict.Kind==GearVerdict.Replace;
@@ -843,6 +865,13 @@ sealed class VerdictBanner {
     public string Basis {get;internal set;}
     // Keep room for Path of Building's answer, so the layer keeps its size.
     internal bool Reserve;
+    // Plain Shift waiting for the character: the headline says so and the
+    // priority answer is not shown as one (no tick, no winner tag).
+    public bool Checking {get;private set;}
+    // The character did not judge this pair: Basis says why, in gold, not grey.
+    public bool Unjudged {get;private set;}
+    internal void Wait(string basis){Checking=true;Reserve=true;Unjudged=false;Basis=basis;}
+    internal void NotJudged(string basis){Checking=false;Unjudged=true;Basis=basis;}
     readonly bool detailed,rings;
     // Rings keep the wording from before 15 Dec until the owner's ring
     // recording proves the three-card layout. Only these use the facts.
@@ -912,6 +941,7 @@ sealed class VerdictBanner {
         Detail=detail;
         Condition=null;
         Basis=basis;
+        Checking=Unjudged=false;
     }
     static string Sentence(string text){
         text=text.Replace("  ·  ",", ").Trim();
@@ -1035,6 +1065,7 @@ sealed class VerdictBanner {
 
     // The headline the player reads. Without card tags the words say which card.
     public string Headline {get{
+        if(Checking)return PobJudge.Checking;
         if(rings || Question || Tagged || Winner==0)return Title;
         string side=Winner<0?"left":"right";
         return Kind==GearVerdict.Replace?"Swap to the "+side+" card":"Keep yours: the "+side+" card";
@@ -1056,7 +1087,7 @@ sealed class VerdictBanner {
             add(Next,Style.Body);
             add(Requirement,Style.Small);
             if(Eligibility!=null)add(Eligibility.Replace("Eligibility unknown","Check requirements"),Style.Muted);
-            add(Basis,Style.Muted);
+            add(Basis,Unjudged?Style.Small:Style.Muted);
             return lines;
         }
         add(Detail,Style.Body);
@@ -1066,7 +1097,7 @@ sealed class VerdictBanner {
         if(detailed && Eligibility!=null && !Question && Detail!=null && !Detail.StartsWith("You may not be able"))
             add("Needs "+Eligibility.Replace("  ·  "," · ").Replace("Eligibility unknown","your totals unknown"),Style.Muted);
         if(!Compact)add(Note,Style.Muted);
-        add(Basis,Style.Muted);
+        add(Basis,Unjudged?Style.Small:Style.Muted);
         return lines;
     }
     const float Pad=9,Head=30,BodyRow=22,SmallRow=19,TextLeft=22,TextWidth=464;
@@ -1103,7 +1134,7 @@ sealed class VerdictBanner {
     }}
     public static readonly Color Green=Color.FromArgb(143,224,167),Amber=Color.FromArgb(255,209,112),
         Minus=Color.FromArgb(244,153,130),Ivory=Color.FromArgb(240,228,204),Muted=Color.FromArgb(185,178,164),Gold=Color.FromArgb(232,200,140);
-    public Color Tone {get{return Question || rings && Kind==GearVerdict.CheckFirst?Amber:Green;}}
+    public Color Tone {get{return Question || Checking || rings && Kind==GearVerdict.CheckFirst?Amber:Green;}}
 
     // Left-aligned: a colour bar, the headline, one reason and one note.
     public void Draw(Graphics g){
@@ -1113,7 +1144,7 @@ sealed class VerdictBanner {
         using(var fmt=new StringFormat(StringFormat.GenericTypographic){Trimming=StringTrimming.EllipsisCharacter})
         using(var one=new StringFormat(fmt){FormatFlags=StringFormatFlags.NoWrap}){
             g.FillRectangle(bar,2,2,6,height-2);
-            Symbol(g,Tone,TextLeft+9,Pad+Head/2-1,!Question && !(rings && Kind==GearVerdict.CheckFirst));
+            Symbol(g,Tone,TextLeft+9,Pad+Head/2-1,!Question && !Checking && !(rings && Kind==GearVerdict.CheckFirst));
             g.DrawString(Headline,title,bar,new RectangleF(TextLeft+24,Pad,TextWidth-24,Head),one);
             float y=Pad+Head;
             foreach(var line in Lines())

@@ -59,7 +59,8 @@ static class GearLabChecks {
         var detail=Comparison.Match(next,old,false,true,early,Rectangle.Empty,true,true);
         expect(compact.Checklist.Fit!=null && compact.Checklist.Plain && compact.Checklist.Simulation==null &&
             compact.Checklist.SwapRequest.Contains("card-plain-none"),"plain Shift asks the linked character, no PoB line");
-        expect(compact.Verdict.Basis==PobJudge.Checking,"plain Shift says it is checking with the character");
+        expect(compact.Verdict.Checking && compact.Verdict.Headline==PobJudge.Checking &&
+            compact.Verdict.Basis==PobJudge.Meanwhile,"plain Shift says it is checking with the character");
         expect(detail.Checklist.SwapRequest!=null && detail.Checklist.LeftFit==compact.Checklist.RightFit,"detail follows caption");
         expect(detail.Checklist.SwapRequest.IndexOf(old.Name)<detail.Checklist.SwapRequest.IndexOf(next.Name),"request order");
         using(var layer=detail.Render(new Size(500,410)))expect(layer.Height==410,"single detailed surface");
@@ -240,13 +241,16 @@ static class GearLabChecks {
             "No real difference: Ice Shot damage +0.4% · toughness −0.2%.","no real difference");
         expect(PobJudge.Detail(PobJudge.Parse("PoB map · Ice Shot DPS +1.5% · EHP +0.5%"),false,null)==
             "Too small a gain: Ice Shot damage +1.5% · toughness +0.5%.","small gain");
-        expect(PobJudge.Priorities("Ice Shot · Early",false)=="Judged by your Ice Shot · Early priorities · no character linked","no character linked");
+        expect(PobJudge.NotJudged(PobJudge.NoLink)=="Your priorities' answer · no character linked","no character linked");
         expect(PobJudge.Fallback(PobJudge.WornNotSaved,"body armours")==
-            "Judged by priorities · your worn body armour isn't in your save and its card couldn't be checked","worn not in the save, card unproven");
+            "your worn body armour isn't in your save and its card couldn't be checked","worn not in the save, card unproven");
+        expect(PobJudge.Kind("PoB map · worn card · Ice Shot DPS +2.5% · EHP +0.1%")=="answer, worn from its card" &&
+            PobJudge.Kind("PoB map · Ice Shot DPS +2.5% · EHP +0.1%")=="answer" && PobJudge.Kind(null)=="PoB unavailable" &&
+            PobJudge.Kind(PobJudge.SpareNotProven)=="spare not proven","press log kind of a worker reply, no numbers");
         var c=PobJudge.Parse("PoB map · worn card · new item · Ice Shot DPS +2.5% · EHP +0.1%");
         expect(c!=null && c.WornCard && c.NewItem && PobJudge.By("Level 70 Deadeye, saved 3 h ago","boots")==
             "Judged by Path of Building with your Level 70 Deadeye, saved 3 h ago · your boots from this card","worn item taken from its card");
-        expect(PobJudge.Fallback("PoB unavailable · Local engine missing","boots")=="Judged by priorities · Path of Building unavailable","engine missing");
+        expect(PobJudge.Fallback("PoB unavailable · Local engine missing","boots")=="Path of Building didn't answer","engine missing");
         expect(PobJudge.Character(new PobLink.Info{Level=70,Class="Deadeye",Saved=new DateTime(2026,12,13,12,0,0,DateTimeKind.Utc)},
             new DateTime(2026,12,15,13,0,0,DateTimeKind.Utc))=="Level 70 Deadeye, saved 2 days ago","character line");
         // A plain pair, worn boots known, linked character.
@@ -257,14 +261,18 @@ static class GearLabChecks {
         var slow=model.Read(new[]{"Dull Step","Bound Boots","10% increased Movement Speed","+120 to maximum Life","+40% to Fire Resistance"},early);
         Func<Item,Comparison> pair=next=>Comparison.Match(worn,next,true,false,early,Rectangle.Empty);
         var p=pair(spare);
-        expect(p!=null && p.Checklist.Plain && p.Verdict!=null && p.Verdict.Basis==PobJudge.Checking && p.Verdict.Reserve,"plain pair waits for the character");
+        expect(p!=null && p.Checklist.Plain && p.Verdict!=null && p.Verdict.Checking && p.Verdict.Reserve &&
+            p.Verdict.Headline==PobJudge.Checking && p.Verdict.Tone==VerdictBanner.Amber &&
+            p.Verdict.Basis=="Until it answers, this is your priorities' answer.","plain pair waits for the character");
+        // No answer on the cards while checking: no green tag, no KEEP WEARING.
+        expect(p.TagParts(-1).Count==1 && p.TagParts(-1)[0].Key=="Yours" && p.TagParts(1)[0].Key=="Spare","checking: the cards name yours and the spare only");
         int height=p.Verdict.Height;
         var log=p.Judge("PoB map · Ice Shot DPS +0.3% · EHP +2.6%","Level 70 Deadeye, saved 2 days ago");
         expect(p.Verdict.Kind==GearVerdict.Replace && p.Verdict.Title==VerdictBanner.Swap && p.Verdict.Winner==1 &&
             p.Verdict.Detail=="Ice Shot damage +0.3% · toughness +2.6%." &&
             p.Verdict.Basis=="Judged by Path of Building with your Level 70 Deadeye, saved 2 days ago","character says swap");
         expect(log=="swap","press log line holds no numbers");
-        expect(p.Verdict.Height==height,"the banner keeps the size it was placed with");
+        expect(p.Verdict.Height==height && !p.Verdict.Checking && p.Verdict.Headline!=PobJudge.Checking,"the banner keeps the size it was placed with");
         p.Verdict.Tagged=true;
         expect(p.TagParts(1)[0].Key.StartsWith("SWAP TO THIS"),"the spare's tag follows the character");
         var q=pair(spare);
@@ -277,18 +285,30 @@ static class GearLabChecks {
         var w=pair(spare);
         string title=w.Verdict.Title,detail=w.Verdict.Detail;
         w.Judge(PobJudge.WornNotSaved,null);
-        expect(w.Verdict.Title==title && w.Verdict.Detail==detail && w.Verdict.Basis.StartsWith("Judged by priorities · your worn "),"no answer keeps the priority verdict and says why");
+        expect(w.Verdict.Title==title && w.Verdict.Detail==detail && !w.Verdict.Checking && w.Verdict.Unjudged &&
+            w.Verdict.Basis=="Your priorities' answer · not judged by your character: your worn boots isn't in your save and its card couldn't be checked",
+            "no answer keeps the priority verdict and says plainly the character did not judge it");
+        expect(w.Verdict.Height==height,"a fallback keeps the size it was placed with");
         var n=pair(spare);
         n.Judge(PobJudge.Needs,null);
         expect(n.Verdict.Kind==GearVerdict.Keep && n.Verdict.Winner==-1 && n.Verdict.Detail=="Your character's attributes are too low for the spare.",
             "attributes too low keeps yours");
         var u=pair(spare);
         u.Judge(PobJudge.Unlinked,null);
-        expect(u.Verdict.Basis=="Judged by priorities · your saved character can't be read (see the tray)","unusable save");
+        expect(u.Verdict.Unjudged && u.Verdict.Basis=="Your priorities' answer · not judged by your character: your saved character can't be read (see the tray)","unusable save");
         early.PobPath=null;
         var none=pair(spare);
         expect(none!=null && !none.Checklist.Plain && none.Checklist.SwapRequest==null &&
-            none.Verdict.Basis=="Judged by your Ice Shot · Early priorities · no character linked" && !none.Verdict.Reserve,"no character linked: today's verdict, said plainly");
+            none.Checklist.PlainSkip==PobJudge.NoLink && none.Verdict.Unjudged && !none.Verdict.Checking &&
+            none.Verdict.Basis=="Your priorities' answer · no character linked" &&
+            !none.Verdict.Reserve,"no character linked: today's verdict, said plainly");
+        early.PobPath="linked.xml";
+        // Each gate that keeps the character out names itself (press log and banner).
+        var magic=model.Read(new[]{"Bound Boots","20% increased Movement Speed","+105 to maximum Life","+38% to Fire Resistance"},early);
+        var noName=pair(magic);
+        expect(noName!=null && !noName.Checklist.Plain && noName.Checklist.PlainSkip=="a card has no rare name FrostLens could read" && noName.Verdict!=null &&
+            noName.Verdict.Basis=="Your priorities' answer · not judged by your character: a card has no rare name FrostLens could read","a card without a rare name says so");
+        early.PobPath=null;
         var detailed=Comparison.Match(worn,spare,true,false,Build.Defaults()[0],Rectangle.Empty,true,true);
         expect(detailed.Verdict==null || detailed.Verdict.Basis==null,"Shift + Alt keeps its own PoB line");
     }

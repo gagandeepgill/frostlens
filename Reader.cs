@@ -18,6 +18,11 @@ enum Hold { None, Alt, Shift, Detail, Inventory, Blocked }
 static class Game {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr w,out Rectangle rc);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr w);
+    // The game's window as last seen in front, so the PoB helper can close
+    // with the game (Lens.KeepPob). One IsWindow call: no capture, no process lookup.
+    public static IntPtr Window {get;private set;}
+    public static bool Open(IntPtr w){return w!=IntPtr.Zero && IsWindow(w);}
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr w,ref Point p);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w,out int id);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr w,StringBuilder text,int length);
@@ -122,6 +127,7 @@ static class Game {
         var w=GetForegroundWindow();
         if(!GameTitle(Title(w)) || !GameProcess(w)) return false;
         front=true;
+        Window=w;
         Point point=Point.Empty;
         Rectangle client;
         if(!GetClientRect(w,out client)||!ClientToScreen(w,ref point))return false;

@@ -236,15 +236,43 @@ partial class Lens : ApplicationContext {
     }
     CancellationTokenSource simulation;
     PobSession pob;
-    long retirePob;
     void ClosePob(){
         if(pob!=null){pob.Dispose();pob=null;}
     }
-    // The helper peaks near 650 MB with a real character, so it starts on the
-    // first Shift or Shift + Alt that needs it (Simulate), never at a start,
-    // link or preset change, and closes after five idle minutes.
+    // Ready before you press (owner, 16 Dec 2026, option A): when the game is
+    // in front and the preset has a usable link, the helper starts once and
+    // loads the character, so the first Shift after a break is answered in
+    // about half a second. It stays until the game window closes (one
+    // IsWindow call per tick while it runs), not five idle minutes as before.
+    // About 300 MB while the game runs; no timer of its own.
+    IntPtr pobGame;
+    string warmed;
     void RefreshPob(){
+        ClosePob();warmed=null;
+    }
+    void KeepPob(bool front){
+#if TEST
+        if(Game.Mock)return;
+#endif
+        if(pob!=null && simulation==null && pobGame!=IntPtr.Zero && !Game.Open(pobGame)){
+            ClosePob();warmed=null;pobGame=IntPtr.Zero;
+            Log(DateTime.Now,"character helper closed with the game");
+            return;
+        }
+        if(!front || paused || !shiftEnabled || closing || choosing)return;
+        pobGame=Game.Window;
+        var b=profiles.Selected;
+        if(b.Custom || b.PobPath==null || b.PobRevision==null)return;
+        if(pob!=null && pob.Path==b.PobPath && pob.Revision==b.PobRevision)return;
+        string key=b.PobPath+"\n"+b.PobRevision;
+        if(warmed==key)return;
+        warmed=key;
         ClosePob();
+        var session=pob=new PobSession(b.PobPath,b.PobRevision);
+        var at=DateTime.Now;
+        Task.Run(()=>{try{return session.Warm();}catch(Exception){return null;}}).ContinueWith(t=>
+            Log(at,"character helper "+(t.Result=="ready"?"ready":"not ready, "+PobJudge.Kind(t.Result))+" after "+
+                (int)(DateTime.Now-at).TotalMilliseconds+" ms"),TaskScheduler.Default);
     }
     // Only a linked swap needs
     // more time, and a late result must never revive an expired hold.
@@ -273,7 +301,6 @@ partial class Lens : ApplicationContext {
             ClosePob();
             pob=new PobSession(path,hash);
         }
-        retirePob=time.ElapsedMilliseconds+300000;
         var session=pob;
         using(var source=new CancellationTokenSource()){
             simulation=source;
@@ -291,7 +318,13 @@ partial class Lens : ApplicationContext {
             }catch(Exception){/* Keep the visible gear comparison on engine failure. */}
             finally{if(simulation==source)simulation=null;}
             if(source.IsCancellationRequested || session!=pob || !Valid(revision,held) ||
-                active!=profiles.Selected || path!=active.PobPath || hash!=active.PobRevision)return;
+                active!=profiles.Selected || path!=active.PobPath || hash!=active.PobRevision){
+                // Plain Shift: the comparison closed first, so the answer is not
+                // shown. Say when it came, so a slow helper reports itself.
+                if(plain)Log(asked,"Shift character not shown, the comparison closed first, "+PobJudge.Kind(result)+" after "+
+                    (int)(DateTime.Now-asked).TotalMilliseconds+" ms");
+                return;
+            }
             expires=Math.Min(expires,time.ElapsedMilliseconds+8000);
             if(plain){
                 // The banner names the character's level, class and save age.
@@ -397,7 +430,6 @@ partial class Lens : ApplicationContext {
         if(exitAsk.WaitOne(0))exitPending=true;
         if(exitPending){RequestExit(false);if(closing)return;}
         if(choosing){Status(exitPending?"Exit asked: close the open dialog":"Dialog open, checks paused");return;}
-        if(pob!=null && simulation==null && time.ElapsedMilliseconds>=retirePob)ClosePob();
 #if TEST
         if(!Game.Mock)
 #endif
@@ -415,6 +447,7 @@ partial class Lens : ApplicationContext {
         catch(InvalidOperationException){}
         catch(System.ComponentModel.Win32Exception){}
         gameFront=front;
+        KeepPob(front);
         if(!active){
             if(Tracing)TraceChange("wait",paused?"Waiting: paused":"Waiting: "+Game.WaitReason());
             NotRead(paused?"paused in the tray":"game lost focus");
@@ -708,11 +741,15 @@ partial class Lens : ApplicationContext {
                     box.Offset(crop.Location);
                     // Plain Shift: the priority verdict shows at once and the
                     // linked character's answer replaces it while Shift is held.
-                    if(comparison.Checklist.SwapRequest!=null && active.PobRevision!=null)
+                    // The press log and saved read say whether the character was asked, and why not.
+                    if(comparison.Checklist.SwapRequest!=null && active.PobRevision!=null){
+                        if(comparison.Checklist.Plain)Observe("character","asked");
                         Simulate(comparison,active,box,revision,requested);
-                    else{
+                    }else{
                         if(comparison.Checklist.Plain && comparison.Verdict!=null)
-                            comparison.Judge(PobJudge.Unlinked,null);
+                            Observe("character",comparison.Judge(PobJudge.Unlinked,null));
+                        else if(comparison.Checklist.PlainSkip!=null && comparison.Verdict!=null && !comparison.Verdict.Question)
+                            Observe("character","skipped, "+comparison.Checklist.PlainSkip);
                         DrawPair(comparison,box);
                     }
                     Say(detailed?"Release Shift or Alt to clear":"Release Shift to clear");
