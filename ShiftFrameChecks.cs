@@ -356,6 +356,61 @@ static class ShiftFrameChecks {
         expect(bow!=null && bow.Slot=="bows" && bow.Base=="Greatbow","Greatbow found under 11 map labels: "+(bow==null?"none":bow.Slot+" "+bow.Base));
         expect(model.Read(labels.Concat(new[]{"REQUIRES: LEVEL 58","GREATBOW"}),Build.Defaults()[0])==null,"a requirements line still ends the search");
     }
+    // Shift on a worn ring (saved read, 15 Dec 2026 20:51, 2560 x 1369): the
+    // game showed one card at the window top, and the blue waypoint circle on
+    // the floor under the character passed for a second card (box 1011,87
+    // 692x604, score 37 against the ring's 1460). The cards here copy that
+    // layout; the glow is short dashed blue strips on a dark floor (the top
+    // and bottom of the circle), drawn pixel by pixel so Windows and other
+    // renderers give the same frame. Each gave the old Detect a second card
+    // scoring 35 to 75, 0.04 to 0.08 of the ring's, near the real 0.025.
+    public static void WornRingGlow(Action<bool,string> expect){
+        foreach(var size in new[]{new Size(2560,1369),new Size(1920,1080)}){
+            int h=size.Height;
+            float k=h/1369f;
+            foreach(var glowSize in new[]{new Size(200,2),new Size(160,3)}){
+                int strips=glowSize.Height;
+                using(var frame=new Bitmap(size.Width,size.Height))
+                using(var g=Graphics.FromImage(frame))
+                using(var f=new Font("Georgia",23*k,GraphicsUnit.Pixel))
+                using(var name=new Font("Georgia",25*k,GraphicsUnit.Pixel))
+                using(var fmt=new StringFormat{Alignment=StringAlignment.Center})
+                using(var blue=new SolidBrush(Color.FromArgb(136,136,255)))
+                using(var grey=new SolidBrush(Color.FromArgb(160,160,160)))
+                using(var gold=new SolidBrush(Color.FromArgb(230,200,120)))
+                using(var ground=new SolidBrush(Color.FromArgb(70,58,44)))
+                using(var floor=new SolidBrush(Color.FromArgb(22,24,30)))
+                using(var body=new SolidBrush(Color.FromArgb(14,12,11)))
+                using(var header=new SolidBrush(Color.FromArgb(52,40,22)))
+                using(var rule=new Pen(Color.FromArgb(190,150,80),Math.Max(2,3*k)))
+                using(var glow=new SolidBrush(Color.FromArgb(120,130,240))){
+                    g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                    g.FillRectangle(ground,0,0,size.Width,size.Height);
+                    var rows=new[]{"ONSLAUGHT KNOT","SAPPHIRE RING","REQUIRES: LEVEL 40","+22% TO COLD RESISTANCE","+31 TO DEXTERITY","+12% TO LIGHTNING RESISTANCE","+58 TO ACCURACY RATING"};
+                    int x=(int)(1730*k),w=(int)(560*k),line=(int)(32*k),height=(int)(76*k)+line*rows.Length;
+                    g.FillRectangle(body,x,0,w,height);
+                    g.FillRectangle(header,x,0,w,(int)(56*k));
+                    // The title rule, 15 px below the window top as on the saved frame.
+                    g.DrawLine(rule,x,(int)(15*k),x+w,(int)(15*k));
+                    for(int i=0;i<rows.Length;i++){
+                        var ink=i==0?(Brush)gold:i<3?grey:blue;
+                        g.DrawString(rows[i],i==0?name:f,ink,x+w/2,(int)(24*k)+(i==0?0:(int)(20*k))+line*i,fmt);
+                    }
+                    int cx=(int)(1358*k),cy=(int)(590*k),span=(int)(glowSize.Width*k);
+                    g.FillRectangle(floor,cx-(int)(210*k),cy-(int)(120*k),(int)(420*k),(int)(240*k));
+                    for(int i=0;i<strips;i++)
+                        foreach(int y in new[]{cy-(int)(80*k)+6*i,cy+(int)(80*k)-6*i})
+                            for(int dx=-span/2;dx<span/2;dx+=6)g.FillRectangle(glow,cx+dx,y,2,3);
+                    var mouse=new Point((int)(1991*k),(int)(377*k));
+                    var ring=Detect.Find(frame,mouse,h);
+                    expect(!ring.IsEmpty && Math.Abs(ring.Left+ring.Width/2-(x+w/2))<h/40,"worn ring card found at "+h+", glow "+glowSize+": "+ring);
+                    var other=ring.IsEmpty?Rectangle.Empty:Detect.Find(frame,mouse,h,ring);
+                    expect(other.IsEmpty,"waypoint glow is no second card at "+h+", glow "+glowSize+": "+other);
+                    expect(Comparison.Lone(frame,mouse)==ring,"Shift sees one card (the worn ring) at "+h+", glow "+glowSize);
+                }
+            }
+        }
+    }
     // What Shift says when it builds no comparison: fixed words for the log,
     // a note only when a card showed beside the pointer.
     public static void Misses(Action<bool,string> expect){
