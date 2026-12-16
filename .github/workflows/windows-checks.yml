@@ -154,6 +154,12 @@ jobs:
         if: ${{ !cancelled() && steps.checks.outcome == 'success' && steps.probe.outputs.ocr == 'true' }}
         run: ./bin/Check.exe background 2>&1 | tee background.out
 
+      # Starts the real FrostLens.exe on the runner (fresh profile, no private
+      # data) and checks a normal close, --exit, and --exit with none running.
+      - name: FrostLens closes cleanly (needs OCR to start)
+        if: ${{ !cancelled() && steps.checks.outcome == 'success' && steps.probe.outputs.ocr == 'true' }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/close_check.ps1 2>&1 | tee close.out; exit ${PIPESTATUS[0]}
+
       # Drawn 1920x1080 cards (no play), replayed with real OCR. Report only:
       # the wide bow cases are WRONG until the card width fix merges. Make it
       # gate (drop continue-on-error) once that and the I and Alt fix are in.
@@ -205,7 +211,7 @@ jobs:
             echo
             echo "| Step | Last line |"
             echo "| --- | --- |"
-            for name in gear-lab gear-store focused background replay-cards slots trace poll-cost import new-candidate session-input pc-guard record deploy-check press-report; do
+            for name in gear-lab gear-store focused background close replay-cards slots trace poll-cost import new-candidate session-input pc-guard record deploy-check press-report; do
               if [[ -s "$name.out" ]]; then line=$(tail -n 1 "$name.out" | tr -d '\r|' | cut -c1-160); else line="DID NOT RUN"; fi
               echo "| $name | $line |"
             done

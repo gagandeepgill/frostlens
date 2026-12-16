@@ -75,7 +75,9 @@ class GuardTest(unittest.TestCase):
 
     def test_stopping_the_app_refused_beside_game(self):
         for command in ('taskkill /IM FrostLens.exe /F', 'Stop-Process -Name FrostLens',
-                        'Get-Process FrostLens | Stop-Process -Name FrostLens'):
+                        'Get-Process FrostLens | Stop-Process -Name FrostLens',
+                        '"C:\\Apps\\FrostLens\\bin\\FrostLens.exe" --exit', './bin/FrostLens.exe --exit',
+                        'cd bin && ./FrostLens --exit'):
             self.refused(command, 'stops FrostLens')
             self.allowed(command, game=False)
 

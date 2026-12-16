@@ -26,6 +26,12 @@ partial class Lens : ApplicationContext {
     readonly ToolStripMenuItem status=new ToolStripMenuItem("Waiting for Path of Exile 2"){Enabled=false};
     bool paused,busy,closing,choosing;
     readonly EventWaitHandle request=new EventWaitHandle(false, EventResetMode.AutoReset,@"Local\FrostLensPicker");
+    // "FrostLens.exe --exit" sets this. Checked in the existing tick, no new timer.
+    internal const string ExitName=@"Local\FrostLensExit",RunningName=@"Local\FrostLensIceShot";
+    readonly EventWaitHandle exitAsk=new EventWaitHandle(false,EventResetMode.AutoReset,ExitName);
+    // An exit asked while a FrostLens dialog is open waits for the dialog to close.
+    bool exitPending;
+    CloseWindow closeWindow;
     long previewUntil,expires;
     Point anchor;
     Rectangle holdArea,travel;
@@ -111,11 +117,12 @@ partial class Lens : ApplicationContext {
         if(tray.Visible)tray.ShowBalloonTip(5000,"Gear not saved",profiles.GearProblem??"Windows could not update saved gear. Check the FrostLens tray menu.",ToolTipIcon.Warning);
     }
     [STAThread] static void Main(string[] args){
+        if(args.Contains("--exit")){Environment.ExitCode=AskExit(10000);return;}
         bool dpi=Game.SetProcessDpiAwarenessContext(new IntPtr(-4));
         Application.EnableVisualStyles();
         bool tracing=args.Contains("--check-hover");
         bool first;
-        using(var mutex=new Mutex(true,@"Local\FrostLensIceShot",out first)){
+        using(var mutex=new Mutex(true,RunningName,out first)){
             if(!first){
                 if(tracing)HoverTrace.Append(HoverTrace.DefaultPath,"Second start with --check-hover ignored: FrostLens is already running. Exit it from the tray first.");
                 // The running copy says it is already running. It opens no window,
@@ -136,6 +143,26 @@ partial class Lens : ApplicationContext {
                 Application.Run(app);
             }catch(Exception ex){MessageBox.Show(ex.Message,"FrostLens could not start");}
         }
+    }
+    // "FrostLens.exe --exit": ask the running copy to take its tray Exit path
+    // and wait for it. 0 closed, 1 still running (a FrostLens dialog is open:
+    // it exits when that closes), 2 none running, 3 the running copy is older
+    // than --exit (exit it from the tray). Never force-stops anything.
+    internal static int AskExit(int waitMs){
+        Mutex running;
+        if(!Mutex.TryOpenExisting(RunningName,out running))return 2;
+        running.Dispose();
+        EventWaitHandle ask;
+        if(!EventWaitHandle.TryOpenExisting(ExitName,out ask))return 3;
+        using(ask)ask.Set();
+        var watch=Stopwatch.StartNew();
+        // A one-off wait in this short-lived process, not in the running app.
+        while(watch.ElapsedMilliseconds<waitMs){
+            Thread.Sleep(100);
+            if(!Mutex.TryOpenExisting(RunningName,out running))return 0;
+            running.Dispose();
+        }
+        return 1;
     }
 #if TEST
     public Lens(bool preview,bool test,string testProfile=null){
@@ -170,6 +197,9 @@ partial class Lens : ApplicationContext {
     public string TestStatus {get{return status.Text;}}
     public string TestNotice {get;private set;}
     public void TestSecondStart(){askedAgain=true;}
+    public int TestExits;
+    public void TestAskExit(){RequestExit(false);}
+    public void TestEndSession(){RequestExit(true);}
     public Func<Build> TestPick;
     public void TestChoose(){Choose();}
     public bool TestThrowOnce;
@@ -184,6 +214,10 @@ partial class Lens : ApplicationContext {
         tray.Icon=MakeIcon();tray.Text="FrostLens  •  Alt to check  /  Shift to compare";
         tray.ContextMenuStrip=menu;tray.Visible=true;
         tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)Choose();};
+        // A normal close (taskkill without /F) or a Windows sign-out reaches
+        // these windows, never a main form: make it the tray Exit.
+        closeWindow=new CloseWindow(RequestExit);
+        Glass.CloseAsked=()=>RequestExit(false);
         if(profiles.GearError)tray.ShowBalloonTip(5000,"Saved gear unavailable","The original profiles.gear file was kept. Changes are temporary.",ToolTipIcon.Warning);
         else tray.ShowBalloonTip(5000,"FrostLens","I checks inventory icons. Alt reads one item. Shift compares two. Shift + Alt shows details. Each press can capture one screen area, including while typing or closing inventory. Gear saves on this PC for each build. Turn checks off in the tray.",ToolTipIcon.Info);
         LogStart();
@@ -339,6 +373,7 @@ partial class Lens : ApplicationContext {
         if(!due && !outside && time.ElapsedMilliseconds<nextTick && gesture==lastGesture)return;
         lastGesture=gesture;
         Tick(sender,e);
+        if(closing)return;
         TraceHoldEnd();
         nextTick=time.ElapsedMilliseconds+60;
         timer.Interval=(!lastGame.IsEmpty || gameFront) && FastPoll?15:65;
@@ -356,7 +391,12 @@ partial class Lens : ApplicationContext {
         ticks++;
         TraceWindow();
         if(Tracing)TraceChange("dialog",choosing?"Dialog open (build picker or a tray dialog), keys ignored":"Dialog closed");
-        if(choosing){Status("Dialog open, checks paused");return;}
+#if TEST
+        if(!Game.Mock)
+#endif
+        if(exitAsk.WaitOne(0))exitPending=true;
+        if(exitPending){RequestExit(false);if(closing)return;}
+        if(choosing){Status(exitPending?"Exit asked: close the open dialog":"Dialog open, checks paused");return;}
         if(pob!=null && simulation==null && time.ElapsedMilliseconds>=retirePob)ClosePob();
 #if TEST
         if(!Game.Mock)
@@ -719,10 +759,44 @@ partial class Lens : ApplicationContext {
             if(!closing && revision==version){Reset();TraceHover(ex.GetType().Name);Say("Check failed");}
         }finally{if(!closing)SaveGear();busy=false;HandRead(shot,revision,requested,pressed);}
     }
+    // The one way out: tray Exit, --exit, a normal close and a Windows
+    // sign-out all come here. An open dialog delays it (a pending exit is
+    // retried each tick), except when Windows is ending the session.
+    void RequestExit(bool now){
+        if(closing)return;
+        if(choosing && !now){exitPending=true;return;}
+#if TEST
+        if(Game.Mock){TestExits++;exitPending=false;return;}
+#endif
+        ExitThread();
+    }
     protected override void ExitThreadCore(){
+        if(closing)return;
         EndTrace("FrostLens exited");
-        closing=true;Game.StopFocus();profiles.SaveGear();reads.Flush(2000);Exiting();version++;if(simulation!=null)simulation.Cancel();ClosePob();timer.Stop();timer.Dispose();marks.Dispose();panel.Dispose();request.Dispose();
+        closing=true;Game.StopFocus();profiles.SaveGear();reads.Flush(2000);Exiting();version++;if(simulation!=null)simulation.Cancel();ClosePob();timer.Stop();timer.Dispose();marks.Dispose();panel.Dispose();request.Dispose();exitAsk.Dispose();Glass.CloseAsked=null;
         tray.Visible=false;tray.Icon.Dispose();tray.ContextMenuStrip.Dispose();tray.Dispose();
         base.ExitThreadCore();
+    }
+}
+
+// A hidden top-level window that exists only to hear Windows ask FrostLens to
+// close. FrostLens has no main form, so a normal close (taskkill without /F)
+// used to reach only the tray's own window, which destroyed itself and took
+// the icon with it while the program kept running.
+sealed class CloseWindow : NativeWindow {
+    const int WM_CLOSE=0x10,WM_QUERYENDSESSION=0x11,WM_ENDSESSION=0x16;
+    readonly Action<bool> exit;
+    public CloseWindow(Action<bool> exit){
+        this.exit=exit;
+        CreateHandle(new CreateParams{Caption="FrostLens"});
+    }
+    protected override void WndProc(ref Message m){
+        switch(m.Msg){
+            case WM_CLOSE: exit(false); return;
+            case WM_QUERYENDSESSION: m.Result=new IntPtr(1); return;
+            // Windows ends the process once this returns: save first.
+            case WM_ENDSESSION: if(m.WParam!=IntPtr.Zero)exit(true); m.Result=IntPtr.Zero; return;
+        }
+        base.WndProc(ref m);
     }
 }

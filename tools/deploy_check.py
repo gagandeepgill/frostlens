@@ -497,15 +497,17 @@ def backup(report, sha):
 
 
 def swap_steps(installed, checkout, old, sha):
-    lines = ['', 'Swap (by hand, FrostLens exited from the tray, game closed). Nothing is deleted:']
+    lines = ['', 'Swap (by hand, game closed). First close FrostLens: '
+             f'"{installed / "FrostLens.exe"}" --exit  (0 closed; 3 = too old for --exit, use the tray Exit).',
+             'Nothing is deleted:']
     for f in SWAP_FILES:
         lines.append(f'  rename {installed / f}  ->  {f}.{old}-backup')
     for f in SWAP_FILES:
         lines.append(f'  copy   {checkout / "bin" / f}  ->  {installed}')
     lines += ['If a *-backup name is already taken, stop and ask: never overwrite a backup.',
-              'Then start FrostLens the usual way and run:',
+              f'Then start FrostLens through Explorer: explorer.exe "{installed / "FrostLens.exe"}", and run:',
               f'  bash tools/deploy_check.sh verify {sha[:7]}',
-              f'Roll back: exit FrostLens, rename each new file to <name>.{sha[:7]}-bad, then each *.{old}-backup '
+              f'Roll back: FrostLens.exe --exit, rename each new file to <name>.{sha[:7]}-bad, then each *.{old}-backup '
               'back to its name.']
     return '\n'.join(lines)
 

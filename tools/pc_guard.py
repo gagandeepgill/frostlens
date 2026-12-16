@@ -16,7 +16,7 @@ Refused whether or not the game runs:
 
 Refused while the game runs:
 - starting any FrostLens.exe (a second copy or a test build);
-- stopping FrostLens (taskkill, Stop-Process, kill);
+- stopping FrostLens (taskkill, Stop-Process, kill, FrostLens.exe --exit);
 - Check.exe in any mode but gear-store, background, gear-lab and replay (saved frames, mocked
   keys and screen): the others open windows or are not known to be offline;
 - the game's name on a line with a process tool (Get-Process, tasklist, wmic and the like);
@@ -254,7 +254,8 @@ def why_refused(command, cwd, open_now, used=in_use):
                 if reason:
                     found.append(reason + ' (a recording beside the game)')
                 continue
-            if KILLERS.match(name) and re.search(r'frostlens', segment, re.I):
+            if (KILLERS.match(name) and re.search(r'frostlens', segment, re.I) or
+                    re.search(r'frostlens(?:\.exe)?["\']?\s.*--exit\b', segment, re.I)):
                 found.append('it stops FrostLens; never restart the running app while the owner plays')
             elif name in APP or (first[0].lower() in STARTERS and any(base(w) == APP[0] for w in words)):
                 found.append('it starts FrostLens.exe, a second copy beside the installed one')
