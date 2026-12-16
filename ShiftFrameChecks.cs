@@ -411,6 +411,61 @@ static class ShiftFrameChecks {
             }
         }
     }
+    // Shift on spare magic boots beside worn rare ones (saved read, 16 Dec 2026
+    // 08:22, 2560 x 1369, issue 119): the magic card had one blue modifier row,
+    // so it scored 177 against the rare card's 1996 (0.089), under the 1/8 bar
+    // the glow check above set, and Shift said it needed two readable items.
+    // The cards copy that layout: the rare card left, the magic card right with
+    // its pale blue name (151,185,255 on the saved frame, too green to count
+    // as a modifier row) and one blue row. The rare card has eight rows and the
+    // magic row is shorter, so the drawn share (about 0.07) stays under 1/8
+    // whatever renders the text: the old Detect fails both sizes here.
+    public static void OneRowMagic(Action<bool,string> expect){
+        foreach(var size in new[]{new Size(2560,1369),new Size(1920,1080)}){
+            int h=size.Height;
+            float k=h/1369f;
+            using(var frame=new Bitmap(size.Width,size.Height))
+            using(var g=Graphics.FromImage(frame))
+            using(var f=new Font("Georgia",23*k,GraphicsUnit.Pixel))
+            using(var name=new Font("Georgia",25*k,GraphicsUnit.Pixel))
+            using(var fmt=new StringFormat{Alignment=StringAlignment.Center})
+            using(var blue=new SolidBrush(Color.FromArgb(136,136,255)))
+            using(var grey=new SolidBrush(Color.FromArgb(160,160,160)))
+            using(var gold=new SolidBrush(Color.FromArgb(230,200,120)))
+            using(var magicName=new SolidBrush(Color.FromArgb(151,185,255)))
+            using(var ground=new SolidBrush(Color.FromArgb(70,58,44)))
+            using(var body=new SolidBrush(Color.FromArgb(14,12,11)))
+            using(var rareHeader=new SolidBrush(Color.FromArgb(52,40,22)))
+            using(var magicHeader=new SolidBrush(Color.FromArgb(28,28,52)))
+            using(var rule=new Pen(Color.FromArgb(190,150,80),Math.Max(2,3*k))){
+                g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                g.FillRectangle(ground,0,0,size.Width,size.Height);
+                Func<int,int,int,string[],int,bool,int> card=(left,top,width,rows,blueFrom,rare)=>{
+                    int x=(int)(left*k),y=(int)(top*k),w=(int)(width*k),line=(int)(30*k);
+                    g.FillRectangle(body,x,y,w,(int)(70*k)+line*rows.Length);
+                    g.FillRectangle(rare?rareHeader:magicHeader,x,y,w,(int)(56*k));
+                    if(rare)g.DrawLine(rule,x,y,x+w,y);
+                    for(int i=0;i<rows.Length;i++){
+                        var ink=i<(rare?2:1)?(rare?(Brush)gold:magicName):i>=blueFrom?blue:grey;
+                        g.DrawString(rows[i],i<2?name:f,ink,x+w/2,y+(int)(10*k)+(i<2?0:(int)(30*k))+line*i,fmt);
+                    }
+                    return x+w/2;
+                };
+                int worn=card(715,255,920,new[]{"NEMESIS TRACK","CINCHED BOOTS","BOOTS","EVASION RATING: 440","REQUIRES: LEVEL 65, 86 DEX",
+                    "35% INCREASED MOVEMENT SPEED","98% INCREASED EVASION RATING","+151 TO MAXIMUM LIFE","+21% TO LIGHTNING RESISTANCE",
+                    "GAIN DEFLECTION RATING EQUAL TO 23% OF EVASION RATING","+9 TO STRENGTH AND DEXTERITY",
+                    "+18% TO COLD RESISTANCE AND +12% TO FIRE RESISTANCE","+44 TO EVASION RATING AND +20 TO MAXIMUM MANA"},5,true);
+                int spare=card(1660,325,560,new[]{"Healthy Pious Leggings","BOOTS","ARMOUR: 126","ENERGY SHIELD: 35","REQUIRES: LEVEL 61, 45 STR, 45 INT",
+                    "+9 TO DEXTERITY"},5,false);
+                var mouse=new Point((int)(1943*k),(int)(1017*k));
+                var a=Detect.Find(frame,mouse,h);
+                var b=a.IsEmpty?Rectangle.Empty:Detect.Find(frame,mouse,h,a);
+                expect(!a.IsEmpty && Math.Abs(a.Left+a.Width/2-worn)<h/40,"worn rare boots card found at "+h+": "+a);
+                expect(!b.IsEmpty && Math.Abs(b.Left+b.Width/2-spare)<h/40,"one-row magic boots card is the second card at "+h+": "+b);
+                expect(b.IsEmpty || Detect.Find(frame,mouse,h,a,b).IsEmpty,"no third card at "+h);
+            }
+        }
+    }
     // What Shift says when it builds no comparison: fixed words for the log,
     // a note only when a card showed beside the pointer.
     public static void Misses(Action<bool,string> expect){
