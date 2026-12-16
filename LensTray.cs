@@ -378,7 +378,8 @@ partial class Lens {
     // A plain Shift whose linked character did not judge it, known after the read.
     void CharacterMissed(SavedReads.Read read,string outcome){
         if(!SavedReads.CharacterMissed(outcome))return;
-        session.Misses++;
+        // One press is one miss in the count, even if it was already dropped.
+        if(read==null || read.Missed.Count==0)session.Misses++;
         reads.Pin(read,SavedReads.ShiftCharacter,outcome);
     }
     void StartPress(Hold key){
