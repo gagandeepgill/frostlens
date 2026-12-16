@@ -39,7 +39,7 @@ Never the parent `FrostLens` folder, so `profiles.gear` is not read. Nothing goe
 | character answer missing | the comparison showed, the character's answer didn't | the gate's character row |
 | no saved read | the read rolled away or the press had no crop | counted only |
 
-Confirmed labels (the first three statuses) are written as cases under `FrostLensReplay\misses\<kind>\`, so the deploy gate's replay runs them from then on.
+Confirmed labels (the first three statuses) are written as cases under `FrostLensReplay\misses\<kind>\`, so the deploy gate's replay runs them from then on. The gate's `check` runs the sweep itself (row `miss sweep`) with its two clean builds, before its replay, and judges these cases in its `miss cases` row ([deploy gate](2026-12-15-deploy-gate.md)).
 
 ## Owed checks
 

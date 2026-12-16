@@ -16,9 +16,14 @@ Run in Git Bash on the PC, game closed, from any checkout at or past this script
 | CI OCR job | from PR 99 there is none: the build job runs gear-store, Check.exe and background (info row). For an older commit: success, or failed only on the known runner case (`advanced ranged percent recovery for belt`); if the log can't be read, the PC rows judge |
 | new build, new stamp | `bash build.sh` prints `Build <short> (<date>)` with no "local changes" and the exe's Product version says the same |
 | PC gear-store, Check.exe, background, gear-lab | each exits 0 on this PC with real Windows OCR |
+| installed test build | the installed build's commit is cloned and built (`build.sh test` only), before the replay, so the sweep and every comparison can use it |
+| miss sweep | `tools/miss_sweep.py` ([miss sweep](2026-12-16-miss-sweep.md)) with the installed build and this one: new labelled misses are written under `<replay>\misses` before the replay runs them. Shows the sweep's summary; fails only if the sweep fails. Info when there is no log or saved read yet |
 | replay | `bin/Check.exe replay Documents\FrostLensReplay` (or `--replay DIR`) exits 0: no WRONG, no broken |
-| vs installed | the installed build's commit is cloned and built (`build.sh test` only) and replayed on the same cases; no case is worse than it was (pass to retry, anything to WRONG or broken). An installed build without `replay` is reported, not compared |
-| save backup | `profiles.gear` and `profiles.tsv` (whichever exist) copied to `Documents\FrostLensBackups\<date-time>-<short>\` with `SHA256SUMS`; each copy re-hashed. Never writes into an earlier backup |
+| vs installed | the installed build replayed on the same cases; no case is worse than it was (pass to retry, anything to WRONG or broken). An installed build without `replay` is reported, not compared |
+| miss cases | every case under `misses` answers. One the installed build passed and this one doesn't fails; one that misses on both is listed as open (a fail too if `STRICT_MISSES` is set: the owner's choice on the gate card, pending 16 Dec 2026). Without the installed build's results, any miss case that doesn't pass fails |
+| real reads | the saved reads (`%LOCALAPPDATA%\FrostLens\reads`, the last 200 and the pinned misses) replayed on this build and the installed one, comparing only `checked saved read panel verdict worn hint`. The first check replays them twice on this build and writes the fields that came out the same to `deploy\real-reads-stable.txt`; that run is info. After it, a read that loses an answer on a stable field (an Alt save gone, a panel gone, a worn side to unknown, fewer slots checked) fails. A different answer is counted, not failed |
+| character ready | the active preset's PoB link (`profiles.tsv` first line, `profiles.pob-link.tsv`): this build's `pob_swap.py`, on the installed folder's PoB engine and Python, starts and loads the character (`ready`), with the engine and character times. Info when no preset has a link or the active one has none; fails when the linked file is gone, the engine is missing or the answer isn't `ready`. It loads the character only; judging a pair is the CI `pob` job's |
+| save backup | `profiles.gear`, `profiles.tsv` and `profiles.pob-link.tsv` (whichever exist) copied to `Documents\FrostLensBackups\<date-time>-<short>\` with `SHA256SUMS`; each copy re-hashed. Never writes into an earlier backup |
 | saved gear readable | the new build's `Check.exe gear-load` reads the backup copy of `profiles.gear` (read-only) and prints each preset's stored, pending and partial counts. Fails when it can't read it; info when there is no save |
 | saved gear vs installed | the installed build's `gear-load` on the same copy gives the same counts. Info when the installed build has no `gear-load` (before the save safety PR) or wasn't built here. A row `saved gear copy` fails if the copy's SHA-256 changed |
 | swap files | the build has the four files below |
@@ -33,7 +38,7 @@ In the installed folder rename `FrostLens.exe`, `pob_swap.py`, `pob_range.lua` a
 
 ## After the swap: `bash tools/deploy_check.sh verify <commit>`
 
-Once the owner has started FrostLens again: exactly one FrostLens runs, from the installed folder; its Product version is the checked stamp; the four files are byte-identical to the checked build; `FrostLens.exe.<old>-backup` is the old exe (same SHA-256 as before); the saves are unchanged since the backup (a change is expected only if an Alt save or import happened in between).
+Once the owner has started FrostLens again: exactly one FrostLens runs, from the installed folder; its Product version is the checked stamp; the four files are byte-identical to the checked build; `FrostLens.exe.<old>-backup` is the old exe (same SHA-256 as before); `profiles.gear` is unchanged since the backup (a change is expected only if an Alt save or import happened in between); **link kept**: `profiles.tsv` and `profiles.pob-link.tsv` are unchanged (or a link, preset choice or import happened in between); **owed checks**: the owed in-game checks are ticked from the press log and the open ones listed (info).
 
 Roll back: `FrostLens.exe --exit`, rename each new file to `<name>.<new short>-bad`, then each `*.<old>-backup` back to its name.
 
@@ -45,4 +50,4 @@ Roll back: `FrostLens.exe --exit`, rename each new file to `<name>.<new short>-b
 
 ## Tests
 
-`python -I -B tests/test_deploy_check.py` (cloud and the Windows CI build job): a local git repo whose `build.sh` writes stand-in exes, a folder standing in for the GitHub API and a JSON process list (`FROSTLENS_DEPLOY_*` settings, tests only). Nothing is built, captured or started.
+`python -I -B tests/test_deploy_check.py` (cloud and the Windows CI build job): a local git repo whose `build.sh` writes stand-in exes, a folder standing in for the GitHub API and a JSON process list (`FROSTLENS_DEPLOY_*` settings, tests only). Nothing is built, captured or started. The miss-loop rows have their own tests there: a miss case worse than the installed build, an open miss, the sweep before the replay, real reads info then judged, the character link states and a stub helper's ready time, link kept and owed checks in `verify`.

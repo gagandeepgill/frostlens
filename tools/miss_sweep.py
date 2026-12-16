@@ -558,6 +558,12 @@ def render(report, all_presses, misses, fresh, written, owed, notes):
         out += ['', f'New miss cases ({len(written)}):'] + [f'  {w}' for w in written]
     out += ['', 'Owed checks:']
     out += [f'  [{"x" if d else " "}] {w}' + (f'  ({s})' if s else '') for d, w, s in owed] or ['  none']
+    still = sum(m.status == 'still missing' for m in misses)
+    fixed = sum(m.status == 'fixed on main' for m in misses)
+    owing = sum(not d for d, _, _ in owed)
+    # Last line: the deploy gate's "miss sweep" row shows it.
+    out += ['', f'Summary: {len(misses)} misses in {len(groups)} kinds ({len(fresh)} new), {still} still missing, '
+                f'{fixed} fixed on main, {len(written)} new cases, {owing} owed checks open']
     return '\n'.join(out)
 
 
