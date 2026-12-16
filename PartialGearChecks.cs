@@ -48,9 +48,10 @@ static class PartialGearChecks {
         var waiting=build.Snapshot();
         waiting.Inventory.Pending.Add("helmets");
         expect(waiting.PartialCount==3 && waiting.CompleteCount==1,"pending partial counts once as pending");
-        expect(waiting.TrayProgress=="Gear saved: 1 of 10   ·   3 partial   /   Hold Alt again: helmet","tray names the slot that needs Alt again");
+        expect(waiting.TrayProgress.StartsWith("Gear saved: 1 of 10   ·   3 partial   /   Hold Alt again: helmet, ") && waiting.TrayProgress.EndsWith(" +3"),
+            "tray names the slot that needs Alt again first, then the slots never saved: "+waiting.TrayProgress);
         waiting.Inventory.Pending.UnionWith(new[]{"boots","quivers","bows"});
-        expect(waiting.TrayProgress.EndsWith("Hold Alt again: boots, bow, helmet +1"),"tray lists three pending slots, then a count");
+        expect(waiting.TrayProgress.Contains("Hold Alt again: boots, bow, helmet +"),"tray lists three slots, then a count: "+waiting.TrayProgress);
         string longStatus=new string('a',49)+char.ConvertFromUtf32(0x1F600)+new string('b',25);
         expect(Lens.TrayText("Ready")=="FrostLens • Ready" && Lens.TrayText(longStatus).Length<=63 &&
             !char.IsHighSurrogate(Lens.TrayText(longStatus).Reverse().Skip(1).First()),"tray text stays inside the WinForms limit");

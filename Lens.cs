@@ -109,6 +109,7 @@ partial class Lens : ApplicationContext {
         bool failed=profiles.GearError;
         profiles.SaveGear();
         if(!failed && profiles.GearError)WarnSave();
+        healthDirty=true;
         // An import or clear that dropped a link must not bring it back at the next start.
         SaveLinks();
     }
@@ -220,6 +221,9 @@ partial class Lens : ApplicationContext {
         Glass.CloseAsked=()=>RequestExit(false);
         if(profiles.GearError)tray.ShowBalloonTip(5000,"Saved gear unavailable","The original profiles.gear file was kept. Changes are temporary.",ToolTipIcon.Warning);
         else tray.ShowBalloonTip(5000,"FrostLens","I checks inventory icons. Alt reads one item. Shift compares two. Shift + Alt shows details. Each press can capture one screen area, including while typing or closing inventory. Gear saves on this PC for each build. Turn checks off in the tray.",ToolTipIcon.Info);
+        // Last run's exit line, read before this run writes its start line.
+        if(log!=null)lastSession=Health.LastSession(log.File);
+        RefreshHealth();
         LogStart();
         timer.Tick+=Pulse;
         timer.Start();
@@ -287,9 +291,13 @@ partial class Lens : ApplicationContext {
         ClosePob();
         var session=pob=new PobSession(b.PobPath,b.PobRevision);
         var at=DateTime.Now;
-        Task.Run(()=>{try{return session.Warm();}catch(Exception){return null;}}).ContinueWith(t=>
+        // The answer goes back to the UI thread for the tray health line.
+        var ui=SynchronizationContext.Current;
+        Task.Run(()=>{try{return session.Warm();}catch(Exception){return null;}}).ContinueWith(t=>{
             Log(at,"character helper "+(t.Result=="ready"?"ready":"not ready, "+PobJudge.Kind(t.Result))+" after "+
-                (int)(DateTime.Now-at).TotalMilliseconds+" ms"),TaskScheduler.Default);
+                (int)(DateTime.Now-at).TotalMilliseconds+" ms");
+            if(ui!=null)ui.Post(_=>Warmed(session,key,t.Result),null);
+        },TaskScheduler.Default);
     }
     // Only a linked swap needs
     // more time, and a late result must never revive an expired hold.
@@ -332,6 +340,8 @@ partial class Lens : ApplicationContext {
                         path!=active.PobPath || hash!=active.PobRevision)return;
                     try{DrawPair(pair,box);}catch(Exception){Reset();}
                 },source.Token);
+                // The helper answered after all: the tray stops saying it did not start.
+                if(helperFailed!=null && session==pob && PobJudge.Parse(result)!=null){helperFailed=null;healthDirty=true;}
             }catch(Exception){/* Keep the visible gear comparison on engine failure. */}
             finally{if(simulation==source)simulation=null;}
             if(source.IsCancellationRequested || session!=pob || !Valid(revision,held) ||
@@ -452,6 +462,7 @@ partial class Lens : ApplicationContext {
 #endif
         if(exitAsk.WaitOne(0))exitPending=true;
         if(exitPending){RequestExit(false);if(closing)return;}
+        if(healthDirty && current==Hold.None && !busy)RefreshHealth();
         if(choosing){Status(exitPending?"Exit asked: close the open dialog":"Dialog open, checks paused");return;}
 #if TEST
         if(!Game.Mock)

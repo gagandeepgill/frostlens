@@ -115,7 +115,7 @@ sealed class PobSession : IDisposable {
 #if TEST
     public string TestScratch {get{return scratch;}}
 #endif
-    const string Changed="PoB build changed · Relink XML";
+    internal const string Changed="PoB build changed · Relink XML";
     const string Missing="PoB unavailable · Local engine missing";
     public PobSession(string path,string revision){Path=path;Revision=revision;}
 

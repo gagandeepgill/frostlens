@@ -56,6 +56,8 @@ partial class Lens {
         try{profiles.Save();}catch(Exception){using(var owner=Front())MessageBox.Show(owner,"The profile is active for this session. Windows could not save it.","FrostLens");}
         if(!failed && profiles.GearError)WarnSave();
         MenuBuilds();
+        pobText=profiles.Selected.PobPath==null?PobLine(null):CheckPob(profiles.Selected);
+        RefreshHealth();
     }
     void MenuBuilds(){
         builds.Text="Switch build    /    "+profiles.Selected.Name;
@@ -67,12 +69,16 @@ partial class Lens {
         }
         builds.DropDownItems.Add("Manage custom builds…",null,(s,e)=>Choose());
     }
-    static Icon MakeIcon(){
+    // The whole icon turns amber when something needs the owner: a badge is
+    // unreadable at tray size (owner, 16 Dec 2026, "Go, as mocked").
+    internal static readonly Color Amber=Color.FromArgb(240,168,40),AmberText=Color.FromArgb(160,82,0),Green=Color.FromArgb(46,160,67);
+    internal static Icon MakeIcon(bool amber=false){
         using(var b=new Bitmap(32,32))
         using(var g=Graphics.FromImage(b))
-        using(var p=new Pen(Color.FromArgb(127,224,255),2.6f)){
+        using(var fill=new SolidBrush(amber?Amber:Color.MidnightBlue))
+        using(var p=new Pen(amber?Color.MidnightBlue:Color.FromArgb(127,224,255),2.6f)){
             g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            g.FillEllipse(Brushes.MidnightBlue,0,0,32,32);
+            g.FillEllipse(fill,0,0,32,32);
             g.TranslateTransform(16,16);
             for(int n=0;n<6;n++){g.DrawLine(p,0,0,13,0);g.DrawLine(p,7,0,10,-4);g.DrawLine(p,7,0,10,4);g.RotateTransform(60);}
             IntPtr ptr=b.GetHicon();
@@ -82,12 +88,18 @@ partial class Lens {
     [DllImport("user32.dll")]static extern bool DestroyIcon(IntPtr icon);
     ContextMenuStrip TrayMenu(){
         var menu=new ContextMenuStrip();
-        menu.Items.Add("FrostLens   /   Gear highlights").Enabled=false;
+        // The verdict line, with its dot in the tick gutter. Enabled so the dot
+        // keeps its colour; clicking it does nothing.
+        headline=new ToolStripMenuItem("FrostLens   /   Ready");
+        menu.Items.Add(headline);
         menu.Items.Add(BuildLine(BuildInfo.Sha,BuildInfo.Date,BuildInfo.Dirty)).Enabled=false;
         menu.Items.Add(status);
+        checksRow=new ToolStripMenuItem{Visible=false};
+        menu.Items.Add(checksRow);
         menu.Items.Add(gearStatus);
-        var pobStatus=new ToolStripMenuItem{Enabled=false};
+        pobStatus=new ToolStripMenuItem{Enabled=false};
         menu.Items.Add(pobStatus);
+        int afterPob=menu.Items.Count;
         var setAside=menu.Items.Add("Set the unreadable gear file aside and save again…",null,(s,e)=>SetAsideGear());
         menu.Items.Add(lastAlt);
         var clear=menu.Items.Add("Clear saved gear for this build…",null,(s,e)=>ClearPreset());
@@ -96,9 +108,13 @@ partial class Lens {
         import.DropDownItems.Add("Weapon set 2…",null,(s,e)=>ImportGear(2));
         menu.Items.Add(import);
         var refresh=menu.Items.Add("Refresh my character in PoB…",null,(s,e)=>OpenPob());
+        helperRow=new ToolStripMenuItem(Health.HelperRow){Visible=false};
+        lastSessionRow=new ToolStripMenuItem{Enabled=false,Visible=false};
+        menu.Items.Insert(afterPob,lastSessionRow);
+        menu.Items.Insert(afterPob,helperRow);
         menu.Items.Add("Link saved PoB build for Shift + Alt…",null,(s,e)=>LinkPob());
         menu.Items.Add("Unlink PoB build",null,(s,e)=>{
-            Reset();profiles.Selected.PobPath=profiles.Selected.PobRevision=null;ClosePob();SaveLinks();
+            Reset();profiles.Selected.PobPath=profiles.Selected.PobRevision=null;ClosePob();SaveLinks();RefreshHealth();
         });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Show sample for 12 seconds",null,(s,e)=>Preview());
@@ -111,10 +127,10 @@ partial class Lens {
             finally{choosing=false;}
         };
         var alt=new ToolStripMenuItem("Check one item on Alt"){Checked=true,CheckOnClick=true};
-        alt.Click+=(s,e)=>{altEnabled=alt.Checked;Reset();};
+        alt.Click+=(s,e)=>{altEnabled=alt.Checked;Reset();RefreshHealth();};
         menu.Items.Add(alt);
         var shift=new ToolStripMenuItem("Compare visible items on Shift"){Checked=true,CheckOnClick=true};
-        shift.Click+=(s,e)=>{shiftEnabled=shift.Checked;Reset();};
+        shift.Click+=(s,e)=>{shiftEnabled=shift.Checked;Reset();RefreshHealth();};
         menu.Items.Add(shift);
         var left=new ToolStripMenuItem("Guess the worn Shift card from where the item is"){
             CheckOnClick=true,Checked=guessSide,
@@ -123,7 +139,7 @@ partial class Lens {
         menu.Items.Add(left);
         shift.ToolTipText="Hold Shift + Alt for detailed comparisons with both checks enabled. Clicking clears the details.";
         var scan=new ToolStripMenuItem("Check inventory on I"){Checked=true,CheckOnClick=true};
-        scan.Click+=(s,e)=>{inventoryKey=scan.Checked;Reset();};
+        scan.Click+=(s,e)=>{inventoryKey=scan.Checked;Reset();RefreshHealth();};
         menu.Items.Add(scan);
         var track=new ToolStripMenuItem("Track equipped gear"){Checked=trackEquipped,CheckOnClick=true};
         track.Click+=(s,e)=>{
@@ -132,11 +148,11 @@ partial class Lens {
                     "Track equipped gear")){
                 track.Checked=true;return;
             }
-            scan.Enabled=track.Checked;SetTracking(track.Checked);
+            scan.Enabled=track.Checked;SetTracking(track.Checked);RefreshHealth();
         };
         menu.Items.Add(track);
         var pause=new ToolStripMenuItem("Pause all item checks"){CheckOnClick=true};
-        pause.Click+=(s,e)=>{paused=pause.Checked; Reset();RefreshPob();Status(paused?"Paused":"Waiting for Path of Exile 2");};
+        pause.Click+=(s,e)=>{paused=pause.Checked; Reset();RefreshPob();Status(paused?"Paused":"Waiting for Path of Exile 2");RefreshHealth();};
         menu.Items.Add(pause);
         var highlight=new ToolStripMenuItem("Highlight priorities inside tooltip"){Checked=true,CheckOnClick=true};
         highlight.Click+=(s,e)=>{inline=highlight.Checked;Reset();};
@@ -168,6 +184,7 @@ partial class Lens {
             stage.Visible=!b.Custom && (b.Hybrid || b.Crit);
             stage.Text=b.Hybrid?"I use Ghost Dance now":"I use critical hits now";
             stage.Checked=b.StageConfirmed;
+            RefreshHealth();
         };
         stage.Click+=(s,e)=>{Reset();profiles.Selected.StageConfirmed=stage.Checked;};
         menu.Items.Add(stage);
@@ -195,6 +212,8 @@ partial class Lens {
             openReads.Visible=deleteReads.Visible=reads.On || count+missed>0;
             openReads.Text=ReadsLine(count,missed);
             deleteReads.Enabled=count+missed>0;
+            lastSessionRow.Text=Health.SessionRow(lastSession,missed)??"";
+            lastSessionRow.Visible=lastSession!=null;
         };
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit FrostLens",null,(s,e)=>RequestExit(false));
@@ -509,11 +528,130 @@ partial class Lens {
     void Status(string message){
         if(time.ElapsedMilliseconds<failedUntil)return;
         if(status.Text==message)return;
-        status.Text=message;tray.Text=TrayText(message);
+        status.Text=message;tray.Text=TrayText(health!=null && health.NeedsYou?health.Hover:message);
+    }
+
+    // Tray health (owner, 16 Dec 2026, "Go, as mocked"; rules in Health.cs).
+    ToolStripMenuItem headline,checksRow,helperRow,lastSessionRow,pobStatus;
+    Health health;
+    bool amberIcon;
+    // Set where a read or save may have changed the answer; the tick applies it
+    // once no key is held, so nothing runs during a hold.
+    bool healthDirty;
+    // The selected preset's PoB line from its last CheckLink.
+    string pobText;
+    // The link (path and revision) whose helper did not get ready, if any.
+    string helperFailed;
+    // Pop-ups already shown this run, one per problem.
+    readonly System.Collections.Generic.HashSet<string> warned=new System.Collections.Generic.HashSet<string>();
+    // The previous run, from the press log's tail, read once at start.
+    Health.Session lastSession;
+    static Bitmap amberDot,greenDot;
+#if TEST
+    public Health TestHealth {get{return health;}}
+    public bool TestAmberIcon {get{return amberIcon;}}
+    public System.Collections.Generic.List<string> TestBalloons=new System.Collections.Generic.List<string>();
+    public void TestHelper(bool ready){Warmed(null,LinkKey(profiles.Selected),ready?"ready":"PoB unavailable · Local engine missing");}
+    public void TestRefreshHealth(){RefreshHealth();}
+    public void TestLinkLine(string line){pobText=line;}
+    // The real tray menu, built as at start, with the start icon.
+    public ContextMenuStrip TestMenu(){
+        var menu=TrayMenu();tray.ContextMenuStrip=menu;
+        if(tray.Icon==null){tray.Icon=MakeIcon();amberIcon=false;}
+        RefreshHealth();
+        return menu;
+    }
+    public Icon TestIcon {get{return tray.Icon;}}
+    public string TestTrayText {get{return tray.Text;}}
+    public ToolStripMenuItem[] TestRows {get{return new[]{headline,status,checksRow,gearStatus,pobStatus,helperRow,lastSessionRow};}}
+    public void TestLastSession(Health.Session s){lastSession=s;}
+    public void TestMarkHealth(){healthDirty=true;}
+    public bool TestHealthDirty {get{return healthDirty;}}
+    public void TestSelect(Build b){if(!profiles.All.Contains(b))profiles.All.Add(b);SelectBuild(b);}
+#endif
+    static string LinkKey(Build b){return b.PobPath+"\n"+b.PobRevision;}
+    Health.Facts HealthFacts(){
+        var b=profiles.Selected;
+        return new Health.Facts{GearError=profiles.GearError,Custom=b.Custom,Paused=paused,
+            AltOn=altEnabled,ShiftOn=shiftEnabled,IOn=inventoryKey,TrackOn=trackEquipped,
+            AltAsk=b.Custom?null:b.AltAsk,Linked=b.PobPath!=null,LinkUsable=b.PobRevision!=null,
+            HelperFailed=b.PobPath!=null && helperFailed==LinkKey(b),PobLine=pobText};
+    }
+    void RefreshHealth(){
+        healthDirty=false;
+        if(closing)return;
+        var h=Health.Of(HealthFacts());
+        health=h;
+        if(headline!=null){
+            headline.Text=h.Headline;
+            headline.Image=Dot(h.NeedsYou);
+            headline.ForeColor=h.NeedsYou?AmberText:SystemColors.ControlText;
+            status.Visible=h.Checks==null;
+            checksRow.Visible=h.Checks!=null;
+            if(h.Checks!=null)checksRow.Text=h.Checks;
+            Paint(checksRow,h.Checks!=null);
+            Paint(gearStatus,h.GearAmber);
+            Paint(pobStatus,h.PobAmber);
+            helperRow.Visible=h.Helper!=null;
+            Paint(helperRow,h.Helper!=null);
+        }
+        // Swap the icon only when the level changes, and free the old one.
+        bool was=amberIcon;
+        if(h.NeedsYou!=amberIcon && tray.Icon!=null){
+            var old=tray.Icon;
+            tray.Icon=MakeIcon(h.NeedsYou);
+            old.Dispose();
+        }
+        amberIcon=h.NeedsYou;
+        // Hover names the first problem; back to the status line once all is fine.
+        if(h.NeedsYou)tray.Text=TrayText(h.Hover);
+        else if(was)tray.Text=TrayText(status.Text);
+        var b=profiles.Selected;
+        if(!b.Custom && b.PobPath!=null){
+            var link=b.PobRevision==null?Health.LinkBalloon(pobText,b.PobPath):null;
+            if(link!=null)Balloon("link "+b.PobPath+" "+link[0],link);
+            else if(h.Helper!=null)Balloon("helper "+LinkKey(b),Health.HelperBalloon);
+        }
+    }
+    void Balloon(string key,string[] tip){
+        if(!warned.Add(key))return;
+#if TEST
+        TestBalloons.Add(tip[0]);
+#endif
+        if(tray.Visible)tray.ShowBalloonTip(5000,tip[0],tip[1],ToolTipIcon.Warning);
+    }
+    // An amber row is enabled so its colour shows (a disabled item draws grey);
+    // it has no action. A grey row is disabled as before.
+    static void Paint(ToolStripMenuItem row,bool amber){
+        row.Enabled=amber;
+        row.ForeColor=amber?AmberText:SystemColors.ControlText;
+        row.Image=amber?Dot(true):null;
+    }
+    static Bitmap Dot(bool amber){
+        if(amber && amberDot!=null)return amberDot;
+        if(!amber && greenDot!=null)return greenDot;
+        var b=new Bitmap(16,16);
+        using(var g=Graphics.FromImage(b))
+        using(var fill=new SolidBrush(amber?Amber:Green)){
+            g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.FillEllipse(fill,4,4,8,8);
+        }
+        if(amber)amberDot=b;else greenDot=b;
+        return b;
+    }
+    // The warm task's answer, on the UI thread. Only the helper still in use
+    // counts: one closed by a build switch or the game closing is not a fault.
+    void Warmed(PobSession session,string key,string result){
+        if(closing || session!=pob)return;
+        bool ready=result=="ready";
+        // A save changed under it: the next game focus picks the new save up.
+        if(!ready && result!=null && result.StartsWith(PobSession.Changed,StringComparison.Ordinal))return;
+        helperFailed=ready?null:key;
+        healthDirty=true;
     }
     // The selected preset's PoB link, file name only.
     internal static string PobLine(string path){
-        return path==null?"PoB: not linked   /   Shift + Alt shows no PoB lines":"PoB: linked to "+Path.GetFileName(path);
+        return path==null?"PoB: not linked   /   link your character below":"PoB: linked to "+Path.GetFileName(path);
     }
     static string latestTree;
     static string LatestTree(){
@@ -543,10 +681,14 @@ partial class Lens {
     string CheckPob(Build b){
         string before=b.PobRevision;
         string line=CheckLink(b,LatestTree(),DateTime.UtcNow);
-        if(b==profiles.Selected && before!=b.PobRevision)ClosePob();
+        if(b==profiles.Selected){
+            if(before!=b.PobRevision)ClosePob();
+            pobText=line;healthDirty=true;
+        }
         return line;
     }
     void SaveLinks(){
+        healthDirty=true;
         try{profiles.SaveLinks();}catch(Exception){Status("PoB link kept for this session only");}
     }
     // Opens PoB 2 so the owner can press Import and Save; FrostLens never
