@@ -183,7 +183,7 @@ partial class Lens {
         // Always on (owner, 15 Dec 2026: "have it on always"): no tick. The line
         // says what is kept; Delete still clears them.
         var keep=new ToolStripMenuItem("Keeping the last "+SavedReads.Keep+" reads on this PC"){Enabled=false,
-            ToolTipText="Each I, Alt or Shift press saves the screen area it already read, with where the pointer was and what FrostLens said. On this PC only. The oldest is deleted after "+SavedReads.Keep+"."};
+            ToolTipText="Each I, Alt or Shift press saves the screen area it already read, with where the pointer was and what FrostLens said. On this PC only. The oldest is deleted after "+SavedReads.Keep+". A read that missed is kept apart in the misses folder, newest "+SavedReads.KeepMisses+"."};
         var openReads=new ToolStripMenuItem("Open saved reads",null,(s,e)=>OpenReads());
         var deleteReads=new ToolStripMenuItem("Delete saved reads…",null,(s,e)=>DeleteReads());
         menu.Items.Add(keep);
@@ -191,14 +191,19 @@ partial class Lens {
         menu.Items.Add(deleteReads);
         menu.Items.Add("Open press log",null,(s,e)=>OpenLog());
         menu.Opening+=(s,e)=>{
-            int count=reads.Count();
-            openReads.Visible=deleteReads.Visible=reads.On || count>0;
-            openReads.Text="Open saved reads   /   "+count+" of "+SavedReads.Keep;
-            deleteReads.Enabled=count>0;
+            int count=reads.Count(),missed=reads.MissCount();
+            openReads.Visible=deleteReads.Visible=reads.On || count+missed>0;
+            openReads.Text=ReadsLine(count,missed);
+            deleteReads.Enabled=count+missed>0;
         };
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit FrostLens",null,(s,e)=>RequestExit(false));
         return menu;
+    }
+    internal static string DeleteAsk(int count,int missed){
+        string reads=count+" saved read"+(count==1?"":"s");
+        if(missed==0)return "Delete the "+reads+" on this PC?";
+        return "Delete the "+reads+" and the "+missed+" kept missed read"+(missed==1?"":"s")+" on this PC? Kept misses are what the next log check learns from.";
     }
     void SetAsideGear(){
         if(choosing || closing || !profiles.GearBlocked)return;
@@ -289,7 +294,7 @@ partial class Lens {
         using(var stream=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("license"))){
             f.Controls.Add(new TextBox{Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
                 Font=new Font("Segoe UI",11),BackColor=Color.FromArgb(18,29,42),ForeColor=Color.AliceBlue,
-                Text="FrostLens is independent and has no affiliation with or endorsement from Grinding Gear Games.\r\n\r\nPress I once to open inventory. After a short delay FrostLens checks the ten supported slots on the right. It uses saved stats and flags icon changes. Hidden modifiers require a PoB import or a tooltip. Pressing I in chat or to close inventory can also trigger one local capture. Disable Check inventory on I in the tray to stop it.\r\n\r\nHold Shift over an item to compare two visible English tooltips. Hold Shift + Alt for a detailed comparison with both checks enabled. Adding the second key starts a new comparison if the first check already ran. Release either key or click to clear details. Release both before checking again. Each new hold can read one local screen crop, even if no items are visible. Turn this off in the tray menu. Alt and Shift check visible equipment icons in that same crop. Changed icons flag old stats for review. Hold Alt over the equipped item to refresh it. The left ring is Ring 1 and the right is Ring 2. Shift can remember a marked equipped item outside the ring slots. Turning tracking off restores only unchanged manual and imported references.\r\n\r\nHover an identified item and hold Alt alone. Each hold reads at most one local screen crop, including outside inventory. Keep the pointer still. Release Alt to clear, then hold again for another item. Movement or an eight-second timeout also clears the highlights. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Import equipped gear from the tray using Path of Building 2, or check one equipped item by holding Alt. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to save the item for this build on this PC. Press I after a restart to check for changed icons. Use Alt again after a swap, especially when two items look alike. Future checks compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Shift can refresh the reference on your next comparison.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nThe screen area each press read stays in your FrostLens folder on this PC, newest 200 only (Delete saved reads in the tray clears them). A text line per press is kept on this PC. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
+                Text="FrostLens is independent and has no affiliation with or endorsement from Grinding Gear Games.\r\n\r\nPress I once to open inventory. After a short delay FrostLens checks the ten supported slots on the right. It uses saved stats and flags icon changes. Hidden modifiers require a PoB import or a tooltip. Pressing I in chat or to close inventory can also trigger one local capture. Disable Check inventory on I in the tray to stop it.\r\n\r\nHold Shift over an item to compare two visible English tooltips. Hold Shift + Alt for a detailed comparison with both checks enabled. Adding the second key starts a new comparison if the first check already ran. Release either key or click to clear details. Release both before checking again. Each new hold can read one local screen crop, even if no items are visible. Turn this off in the tray menu. Alt and Shift check visible equipment icons in that same crop. Changed icons flag old stats for review. Hold Alt over the equipped item to refresh it. The left ring is Ring 1 and the right is Ring 2. Shift can remember a marked equipped item outside the ring slots. Turning tracking off restores only unchanged manual and imported references.\r\n\r\nHover an identified item and hold Alt alone. Each hold reads at most one local screen crop, including outside inventory. Keep the pointer still. Release Alt to clear, then hold again for another item. Movement or an eight-second timeout also clears the highlights. Use English and windowed or borderless mode.\r\n\r\nDiamonds mark build priorities. Green means damage, blue defense, purple build priority and yellow situational. Other stats keep their original color. Use the tray menu to toggle the marks or a compact card. A match describes the stat type. Compare actual numbers and your resistance caps before swapping. Click the snowflake to open the gear guide. Import equipped gear from the tray using Path of Building 2, or check one equipped item by holding Alt. Check the numbers and choose Use as my item. For rings, select Ring 1 or Ring 2. Apply changes to save the item for this build on this PC. Press I after a restart to check for changed icons. Use Alt again after a swap, especially when two items look alike. Future checks compare the same stat types, with more details in the guide. The arrow goes from your saved item to the one under the cursor. Shift can refresh the reference on your next comparison.\r\n\r\nThe reference is Fubgun’s Ice Shot Deadeye. Turn on critical hit priority only after your crit swap. Aim for 75% fire, cold and lightning resistance. Check Spirit requirements before changing amulets.\r\n\r\n≈ compares visible values with standard roll ranges. T1 is strongest. A sum uses both damage endpoints. Combined mods, runes or poor text recognition can mislead. Hold Alt in game to verify.\r\n\r\nThe screen area each press read stays in your FrostLens folder on this PC, newest 200 only, plus up to 100 reads that missed (Delete saved reads in the tray clears them). A text line per press is kept on this PC. No clipboard or game input. The Greatbow estimate uses Dec 14 asking prices from Conquerors of Wraeclast for 24 hours. Open comparisons in your browser from the tray to verify.\r\n\r\nItem data from Lailloken / Exile-UI, 9685d011\r\n"+stream.ReadToEnd().Replace("\r","").Replace("\n","\r\n")});
             f.ShowDialog();
         }
     }
@@ -320,12 +325,26 @@ partial class Lens {
             long ms=time.ElapsedMilliseconds-pressed.At;
             string key=PressLog.Key(pressed.Key);
             string line;
-            if(pressed.Error!=null)line=key+" check failed "+pressed.Error+" after "+ms+" ms";
+            string[] miss=null;
+            if(pressed.Error!=null){line=key+" check failed "+pressed.Error+" after "+ms+" ms";miss=new[]{SavedReads.Failed,pressed.Error};}
             else if(shot==null)line=key+" no read "+Invalid(revision,requested);
-            else if(!Valid(revision,requested))line=key+" read dropped, "+(revision!=version && stopped!=null?stopped:Invalid(revision,requested))+", after "+ms+" ms";
-            else line=key+" read "+ms+" ms "+Answer(read);
+            else if(!Valid(revision,requested)){
+                string why=revision!=version && stopped!=null?stopped:Invalid(revision,requested);
+                line=key+" read dropped, "+why+", after "+ms+" ms";
+                miss=new[]{SavedReads.Dropped,why};
+            }else{
+                line=key+" read "+ms+" ms "+Answer(read);
+                if(read!=null)miss=SavedReads.Miss(requested,read.Observed);
+            }
             if(keep)line+=" crop "+SavedReads.FolderName(read);
             Log(pressed.When,line);
+            session.Presses++;
+            if(line.StartsWith(key+" read ") && !line.StartsWith(key+" read dropped"))session.Read++;
+            if(miss!=null){
+                session.Misses++;
+                // Before the hand-over: Save puts it with the kept misses.
+                if(read!=null)reads.Pin(read,miss[0],miss[1]);
+            }
         }
         if(shot==null)return;
         if(!keep){shot.Dispose();return;}
@@ -352,9 +371,19 @@ partial class Lens {
     Hold seen;
     Size foundGame;
     void Log(DateTime at,string text){if(log!=null)log.Write(at,text);}
+    // This run's presses for the exit line: every press line, the reads that
+    // gave an answer (a miss included), and the misses (each also kept in reads\misses when it has a crop).
+    internal sealed class Session {public int Presses,Read,Misses;}
+    internal Session session=new Session();
+    // A plain Shift whose linked character did not judge it, known after the read.
+    void CharacterMissed(SavedReads.Read read,string outcome){
+        if(!SavedReads.CharacterMissed(outcome))return;
+        session.Misses++;
+        reads.Pin(read,SavedReads.ShiftCharacter,outcome);
+    }
     void StartPress(Hold key){
         // Should not happen: a waiting press is always closed before the next hold.
-        if(press!=null)Log(press.When,PressLog.Key(press.Key)+" no read a new press started first");
+        if(press!=null){Log(press.When,PressLog.Key(press.Key)+" no read a new press started first");session.Presses++;}
         press=new Press{Key=key,At=time.ElapsedMilliseconds,When=DateTime.Now};
     }
     // Why the running read was cancelled: the first reason given after it started.
@@ -366,11 +395,13 @@ partial class Lens {
         if(press==null)return;
         var p=press;press=null;
         Log(p.When,PressLog.Key(p.Key)+" no read "+why+(busy?", previous read still running":""));
+        session.Presses++;
     }
     // A key that starts no hold. Other keys (Space, Enter, typing) are never logged.
     void Unread(Hold down,string why){
         if(down==Hold.Blocked && !Game.OwnKey)return;
         Log(DateTime.Now,PressLog.Key(down)+" no read "+why);
+        session.Presses++;
     }
     string Refused(Hold down){
         if(down==Hold.Blocked)return "blocked chord (Ctrl, Win, Tab, Esc, Space, Enter, F4, Print Screen, I with a modifier, or a click with Alt)";
@@ -436,8 +467,15 @@ partial class Lens {
             ", Shift "+(shiftEnabled?"on":"off")+", tracking "+(trackEquipped?"on":"off")+", reads "+(reads.On?"kept":"not kept"));
     }
     void Exiting(){
-        Log(DateTime.Now,"exit");
+        Log(DateTime.Now,ExitLine(session));
         if(log!=null)log.Flush(1000);
+    }
+    internal static string ReadsLine(int count,int missed){
+        return "Open saved reads   /   "+count+" of "+SavedReads.Keep+(missed>0?", "+missed+" missed kept":"");
+    }
+    // "exit, 42 presses, 35 read, 3 missed": the sweep and press_report read it.
+    internal static string ExitLine(Session s){
+        return "exit, "+s.Presses+" presses, "+s.Read+" read, "+s.Misses+" missed";
     }
     void OpenLog(){
         try{
@@ -454,12 +492,12 @@ partial class Lens {
     }
     void DeleteReads(){
         if(choosing || closing)return;
-        int count=reads.Count();
-        if(count==0)return;
+        int count=reads.Count(),missed=reads.MissCount();
+        if(count+missed==0)return;
         choosing=true;Reset();
         try{
             using(var owner=Front())
-            if(MessageBox.Show(owner,"Delete the "+count+" saved read"+(count==1?"":"s")+" on this PC?","Delete saved reads",
+            if(MessageBox.Show(owner,DeleteAsk(count,missed),"Delete saved reads",
                 MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             if(reads.DeleteAll()>0)using(var owner=Front())MessageBox.Show(owner,"Some saved reads are in use and were kept. Close the folder and try again.","FrostLens");
         }finally{choosing=false;}

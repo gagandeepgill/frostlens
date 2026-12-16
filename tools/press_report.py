@@ -4,8 +4,9 @@
 Usage: python -I -B tools/press_report.py presses.1.log presses.log [--since 2026-12-15]
 
 Groups presses by build stamp, then by key and slot, counts reads, saves and
-the reasons a press was not read, and lists the saved crop folders of the
-presses that went wrong. Line format: docs/testing/2026-12-15-press-log.md.
+the reasons a press was not read, sums the exit lines (presses, reads, misses
+per run), and lists the saved crop folders of the presses that went wrong. A
+missed read's folder is kept in reads\misses\<folder>, others in reads\<folder>. Line format: docs/testing/2026-12-15-press-log.md.
 Logs stay on the PC or in private project files, never in the repo.
 """
 import re
@@ -55,6 +56,11 @@ def parse(line):
         return p
     # The character's answer to a plain Shift comes on its own line, after the
     # read: an outcome, not a press.
+    m = re.match(r"exit, (\d+) presses, (\d+) read, (\d+) missed$", rest)
+    if m:
+        p["kind"] = "exit"
+        p["presses"], p["read"], p["missed"] = (int(g) for g in m.groups())
+        return p
     if rest.startswith("Shift character "):
         p["kind"] = "character"
         p["outcome"] = re.sub(r",? after \d+ ms$", "", rest[len("Shift character "):]).strip()
@@ -127,6 +133,14 @@ def report(lines, since=None):
             continue
         if p["kind"] == "start":
             build = p["build"]
+        if p["kind"] == "exit":
+            b = builds.setdefault(build, {"presses": [], "days": set()})
+            e = b.setdefault("exits", [0, 0, 0, 0])
+            e[0] += 1
+            e[1] += p["presses"]
+            e[2] += p["read"]
+            e[3] += p["missed"]
+            continue
         if p["kind"] == "character":
             b = builds.setdefault(build, {"presses": [], "days": set()})
             b.setdefault("character", Counter())[p["outcome"]] += 1
@@ -141,6 +155,9 @@ def report(lines, since=None):
         presses = b["presses"]
         days = ", ".join(sorted(b["days"]))
         out.append("Build %s, %s, %d presses" % (name, days, len(presses)))
+        if b.get("exits"):
+            runs, n, read, missed = b["exits"]
+            out.append("  Runs that exited: %d, %d presses, %d read, %d missed" % (runs, n, read, missed))
         groups = OrderedDict()
         for p in presses:
             label = p["key"]

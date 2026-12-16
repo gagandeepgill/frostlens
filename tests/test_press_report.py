@@ -29,7 +29,9 @@ LOG = '''2026-12-15 12:03:55.010 start build 4b05e02, I on, Alt on, Shift on, tr
 2026-12-16 09:00:09.000 Shift character not shown, the comparison closed first, answer after 6210 ms
 2026-12-16 09:00:20.000 Shift read 250 ms item helmet, verdict check, worn left, character asked, status Release Shift to clear, pending none
 2026-12-16 09:00:20.000 Shift character keep after 410 ms
+2026-12-16 09:00:25.000 Shift character priorities, Path of Building didn't answer after 900 ms
 2026-12-16 09:00:30.000 Shift read 240 ms item boots, verdict keep, worn left, character skipped, a roll on a card was unclear, status Release Shift to clear, pending none
+2026-12-16 09:01:00.000 exit, 5 presses, 4 read, 1 missed
 not a log line
 '''
 
@@ -49,11 +51,14 @@ class PressReport(unittest.TestCase):
         lines = out.splitlines()
         self.assertIn('Build 4b05e02, 2026-12-15, 12 presses', lines)
         self.assertIn('Build 7777777, 2026-12-16, 4 presses', lines)
+        # A bare "exit" from older builds is not a run summary; the new exit line is.
+        self.assertEqual([l for l in lines if 'Runs that exited' in l], ['  Runs that exited: 1, 5 presses, 4 read, 1 missed'])
         # The character's answers are outcomes, never counted as presses.
         character = next(l for l in lines if l.strip().startswith('Shift character:'))
         self.assertIn('2 asked', character)
         self.assertIn('1 not shown, the comparison closed first, answer', character)
         self.assertIn('1 keep', character)
+        self.assertIn('1 priorities, Path of Building didn\'t answer', character)
         self.assertIn('1 skipped, a roll on a card was unclear', character)
         amulet = next(l for l in lines if l.strip().startswith('Alt amulet'))
         self.assertIn('3 presses, 3 read, 1 saved', amulet)
