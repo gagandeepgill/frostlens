@@ -126,6 +126,21 @@ static class PobLink {
             .SelectMany(d=>{try{return Directory.GetFiles(d,"*.xml");}catch(Exception){return new string[0];}})
             .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
     }
+    // Remembers the linked save's file time, so FrostLens reads the save again
+    // only when PoB wrote it since the last look. One file-time call per look.
+    public sealed class Watch {
+        string path;
+        DateTime at;
+        public bool Changed(string file){
+            DateTime now;
+            try{now=File.GetLastWriteTimeUtc(file);}catch(Exception){return false;}
+            if(string.Equals(file,path,StringComparison.OrdinalIgnoreCase) && now==at)return false;
+            path=file;at=now;
+            return true;
+        }
+        // After a read that failed (PoB still writing), look again next time.
+        public void Forget(){path=null;}
+    }
     // Where the dialog starts when no folder holds a save yet: the first
     // folder that exists, else Documents. Never left to Windows.
     public static string StartFolder(IEnumerable<string> folders,string documents){

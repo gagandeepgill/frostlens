@@ -81,6 +81,13 @@ static class PobLinkChecks {
         expect(PobLink.StartFolder(PobLink.BuildFolders(null,documents,Path.Combine(dir,"a","b","elsewhere")),documents)==documents,
             "with no PoB folder at all the dialog starts in Documents, never the start-up folder");
         expect(PobLink.BuildFolders(xml,documents,null)[0]==builds,"the current link's folder comes first");
+        var watch=new PobLink.Watch();
+        expect(watch.Changed(xml) && !watch.Changed(xml),"the first look reads the save, the same file time does not");
+        File.SetLastWriteTimeUtc(xml,now.AddMinutes(5));
+        expect(watch.Changed(xml) && !watch.Changed(xml),"a newer save is seen once");
+        watch.Forget();
+        expect(watch.Changed(xml),"after a failed read the save is read again");
+        expect(watch.Changed(newer),"a different linked file is read");
 
         // Round trip through the settings: path only, in its own file.
         string tsv=Path.Combine(dir,"profiles.tsv");
